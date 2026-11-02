@@ -6,10 +6,10 @@ import { X, Save, CheckCircle2, ChevronDown } from "lucide-react";
 import AssigneePicker from "@/components/AssigneePicker";
 import { useEscapeKey } from "@/lib/use-escape";
 
-export default function AssignTaskModal({ clientName, clientId, clientTable, onClose }: { clientName: string; clientId?: number; clientTable?: string; onClose: () => void }) {
+export default function AssignTaskModal({ clientName, clientId, clientTable, defaultTitle = "", defaultDescription = "", onClose }: { clientName: string; clientId?: number; clientTable?: string; defaultTitle?: string; defaultDescription?: string; onClose: () => void }) {
   useEscapeKey(onClose);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [title, setTitle] = useState(defaultTitle);
+  const [description, setDescription] = useState(defaultDescription);
   const [due, setDue] = useState("");
   const [priority, setPriority] = useState("Средний");
   const [assigneeIds, setAssigneeIds] = useState<number[]>([]);

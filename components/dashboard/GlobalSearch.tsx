@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Search, Loader2, User, Handshake, Building2, ListTodo } from "lucide-react";
+import { Search, Loader2, User, UserRound, Handshake, Building2, ListTodo, Globe } from "lucide-react";
+import { SEARCH_SCOPE } from "@/lib/search-scope";
 
 interface Hit {
   kind: string;
@@ -13,7 +14,9 @@ interface Hit {
 
 const KIND_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   "Клиент": User,
+  "Собственник": UserRound,
   "Сделка": Handshake,
+  "Krisha": Globe,
   "Объект": Building2,
   "Задача": ListTodo,
 };
@@ -26,6 +29,8 @@ export default function GlobalSearch() {
   const [loading, setLoading] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Устаревший запрос отменяем: ответ на «ива» не должен перетереть ответ на «иван»
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -35,33 +40,38 @@ export default function GlobalSearch() {
     return () => {
       document.removeEventListener("mousedown", onClick);
       if (timer.current) clearTimeout(timer.current);
+      abortRef.current?.abort();
     };
   }, []);
 
   const run = (value: string) => {
     setQ(value);
     if (timer.current) clearTimeout(timer.current);
+    abortRef.current?.abort();
     if (value.trim().length < 2) {
       setHits([]);
-      setOpen(false);
+      // пустой запрос — показываем подсказку, что именно ищет поиск
+      setOpen(true);
       setLoading(false);
       return;
     }
     setLoading(true);
     timer.current = setTimeout(async () => {
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
       try {
-        const res = await fetch("/api/search?q=" + encodeURIComponent(value.trim()));
+        const res = await fetch("/api/search?q=" + encodeURIComponent(value.trim()), { signal: ctrl.signal });
         const json = await res.json();
         if (Array.isArray(json)) {
           setHits(json);
           setOpen(true);
         }
-      } catch {
-        // тихо: поиск не должен мешать
-      } finally {
         setLoading(false);
+      } catch (e) {
+        // отменённый запрос — это не ошибка; остальное тихо: поиск не должен мешать
+        if (!(e instanceof DOMException && e.name === "AbortError")) setLoading(false);
       }
-    }, 300);
+    }, 200);
   };
 
   const go = (h: Hit) => {
@@ -78,16 +88,28 @@ export default function GlobalSearch() {
         <input
           value={q}
           onChange={e => run(e.target.value)}
-          onFocus={() => { if (hits.length > 0) setOpen(true); }}
+          onFocus={() => setOpen(true)}
           onKeyDown={e => { if (e.key === "Enter" && hits.length > 0) go(hits[0]); if (e.key === "Escape") setOpen(false); }}
-          placeholder="Поиск: клиент, сделка, объект, телефон…"
+          placeholder="Поиск: клиент, телефон, собственник, адрес, ЖК, договор…"
+          title={"Ищет: " + SEARCH_SCOPE.join(", ")}
           className="w-full bg-transparent outline-none text-sm text-gray-800 placeholder:text-gray-400"
         />
       </div>
       {open && (
         <div className="absolute left-0 right-0 top-11 bg-white rounded-xl shadow-xl border z-40 max-h-96 overflow-y-auto p-2">
-          {hits.length === 0 ? (
-            <p className="px-3 py-6 text-center text-sm text-gray-400">Ничего не найдено</p>
+          {q.trim().length < 2 ? (
+            <div className="px-3 py-3">
+              <p className="text-xs font-medium text-gray-500 mb-2">Поиск ищет по:</p>
+              <div className="flex flex-wrap gap-1.5">
+                {SEARCH_SCOPE.map(s => (
+                  <span key={s} className="text-xs bg-gray-100 text-gray-600 rounded-full px-2.5 py-1">{s}</span>
+                ))}
+              </div>
+              <p className="text-xs text-gray-400 mt-2">Введите минимум 2 символа</p>
+            </div>
+          ) : hits.length === 0 ? (
+            loading ? <p className="px-3 py-6 text-center text-sm text-gray-400">Ищем…</p>
+            : <p className="px-3 py-6 text-center text-sm text-gray-400">Ничего не найдено</p>
           ) : (
             hits.map((h, i) => {
               const Icon = KIND_ICONS[h.kind] || Search;

@@ -11,6 +11,7 @@ import { formatPhone, phoneToWa } from "@/components/PhoneInput";
 import { parseTags } from "@/lib/client-status";
 import { fileViewHref } from "@/lib/file-links";
 import { type Client, completedColors, getInitials } from "@/lib/client-types";
+import ClientObjectsBlock from "@/components/ClientObjectsBlock";
 import type { ActivityEntry } from "@/lib/activity";
 import { type LucideIcon, CalendarDays, CheckCircle2, ListTodo, Edit3, X, History, Loader2, Trash2, Home, MapPin, Building, Ruler, FileText, Banknote, Briefcase, Phone, User, Users, Paperclip, Send, Eye, ListChecks, PawPrint, ArrowRightCircle } from "lucide-react";
 
@@ -449,6 +450,9 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
                 return null;
               }
             })())}
+
+            {/* Предложенные объекты: связь с разделом Krisha (ТЗ п.16) — внизу справа */}
+            <ClientObjectsBlock clientTable={clientTable} clientId={client.id} onChanged={loadActivity} />
           </div>
         </div>
       </div>

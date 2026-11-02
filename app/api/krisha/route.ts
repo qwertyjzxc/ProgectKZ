@@ -22,6 +22,15 @@ export async function GET(request: NextRequest) {
     budgetFrom: sp.get("budgetFrom") || "",
     budgetTo: sp.get("budgetTo") || "",
     owner: sp.get("owner") || "",
+    areaFrom: sp.get("areaFrom") || "",
+    areaTo: sp.get("areaTo") || "",
+    floorFrom: sp.get("floorFrom") || "",
+    floorTo: sp.get("floorTo") || "",
+    yearFrom: sp.get("yearFrom") || "",
+    yearTo: sp.get("yearTo") || "",
+    condition: sp.get("condition") || "",
+    buildingType: sp.get("buildingType") || "",
+    seller: sp.get("seller") || "",
   };
   const page = Math.max(1, Math.min(MAX_KRISHA_PAGES, parseInt(sp.get("page") || "1", 10) || 1));
 

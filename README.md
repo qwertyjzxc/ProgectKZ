@@ -3,7 +3,7 @@
 Next.js 16 (App Router) + React 19 + Supabase (Postgres, Auth, Storage) + Tailwind 4.
 
 Разделы: Главная → Клиенты (аренда/продажа, воронка статусов) → Объекты
-(Krisha-парсинг, «Наши объекты», Собственники) → Сделки (admin) → Задачи →
+(Krisha.kz — каталог и подборки клиентам, «Наши объекты», Собственники) → Сделки (admin) → Задачи →
 Журнал → Аналитика/Профили (admin) → Настройки (справочники районов и ЖК).
 
 Ключевой флоу: клиент → «Завершить сделку» → `PUT /api/clients/*` +
@@ -60,6 +60,15 @@ CRON_SECRET=                 # Bearer-секрет для /api/objects/sync, /ap
     падает с «permission denied for table clients_arenda». Включает
     диагностику дрейфа (NOTICE + SELECT до/после)
 
+11. `supabase-search-indexes.sql` — триграммные GIN-индексы под глобальный поиск
+    (`/api/search`: ФИО клиента/собственника, телефон, адрес, ЖК, номер договора, ID сделки/объекта).
+    Без них поиск работает, но полным проходом по таблицам; с ними — быстро и на больших базах
+12. `supabase-krisha-clients.sql` — Krisha и подборки: `objects.removed_at` (дата снятия:
+    объект не удаляется, а получает статус «снят»), `objects.district/complex_name/listing_updated`,
+    таблица `client_objects` (связь «клиент ↔ объект»: подобран → отправлен → просмотрен;
+    закрыта для браузера, доступ только через `/api/client-objects`). Запускать ДО использования
+    «Отправить клиенту»; код синхронизации совместим и до запуска (колонки отбрасываются с warn)
+
 ## Правила для кода
 
 - Категории сделок — канон `arenda | pokupka` (`normalizeDealCategory` в `lib/deal-types.ts`);
@@ -68,6 +77,10 @@ CRON_SECRET=                 # Bearer-секрет для /api/objects/sync, /ap
 - GET-ручки не пишут в БД (чистка — в `GET /api/cleanup` по крону).
 - Пароли — в Supabase Auth + обратимая копия `profiles.password_enc` (AES, `APP_PASSWORD_KEY`) для просмотра админом в «Управлении профилями».
 - API-доступ: `requireUser` / `requireAdmin` / `requireCronOrAdmin` из `lib/route-auth.ts`.
+- Файлы `app/**/route.ts` экспортируют только HTTP-методы (иначе падает `next build`): общие типы и константы — в `lib/`.
+- Сроки задач без часового пояса — это Алматы (UTC+5): парсить только через `lib/almaty.ts`, не `Date.parse`.
+- Значения фильтров Krisha (`condition`, `buildingType`, `seller`, slug-и новых типов) живут в `lib/krisha-filters.ts`;
+  при смене разметки Krisha правится только он и парсер в `lib/krisha.ts`.
 
 ## Крон (vercel.json)
 

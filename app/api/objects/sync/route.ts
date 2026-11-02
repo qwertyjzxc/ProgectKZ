@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireCronOrAdmin } from "@/lib/route-auth";
 import { serviceClient } from "@/lib/supabase/service";
+import { upsertWithColumnFallback } from "@/lib/supabase-column-fallback";
 import {
   fetchAllKrishaListings,
   KRISHA_CATEGORIES,
@@ -26,32 +27,43 @@ async function syncCategory(dealType: string, propType: string, maxPages: number
     maxPages,
     async ({ items }) => {
       if (items.length === 0) return;
-      const rows: (KrishaListing & { is_active: boolean; last_seen_at: string })[] = items.map(it => ({
+      // removed_at: null — объявление вернулось на Krisha, «снят» больше не показываем
+      const rows: Array<KrishaListing & { is_active: boolean; last_seen_at: string; removed_at: null }> = items.map(it => ({
         ...it,
         is_active: true,
         last_seen_at: runStarted,
+        removed_at: null,
       }));
-      const { error } = await serviceClient.from("objects").upsert(rows, { onConflict: "krisha_id" });
-      if (error) throw new Error(error.message);
+      const { error } = await upsertWithColumnFallback(serviceClient, "objects", rows as unknown as Array<Record<string, unknown>>, "krisha_id");
+      if (error) throw new Error((error as { message?: string }).message || "Ошибка записи объявлений");
     },
     stopByMs
   );
 
   // Снимаем с публикации объявления категории, которых больше нет на krisha.kz.
+  // Объект не удаляется, а получает статус «снят» и дату снятия (removed_at) —
+  // потом в карточке видно «Объект снят 24.10.2026» (ТЗ п.15.4–5).
   // Деактивация выполняется ТОЛЬКО если категория была обойдена полностью
-  // (иначе неполный обход «удалит» объявления со страниц, которые не успели скачать).
+  // (иначе неполный обход «снимет» объявления со страниц, которые не успели скачать).
   let deactivated = 0;
   const completed = batch.totalPages > 0 && batch.pagesFetched >= batch.totalPages;
   if (completed && batch.items.length > 0) {
-    const { data, error } = await serviceClient
+    const removeQuery = (withDate: boolean) => serviceClient
       .from("objects")
-      .update({ is_active: false })
+      .update(withDate ? { is_active: false, removed_at: new Date().toISOString() } : { is_active: false })
       .eq("deal_type", dealType)
       .eq("prop_type", propType)
+      .eq("is_active", true) // дату снятия не перезаписываем у уже снятых
       .lt("last_seen_at", runStarted)
       .select("id");
-    if (error) throw new Error(error.message);
-    deactivated = data?.length ?? 0;
+    let res = await removeQuery(true);
+    // миграция supabase-krisha-clients.sql ещё не применена — снимаем без даты
+    if (res.error && /removed_at/.test(res.error.message)) {
+      console.warn('[schema-drift] таблица "objects": колонка "removed_at" отсутствует в БД. Примените supabase-krisha-clients.sql.');
+      res = await removeQuery(false);
+    }
+    if (res.error) throw new Error(res.error.message);
+    deactivated = res.data?.length ?? 0;
   }
 
   return {

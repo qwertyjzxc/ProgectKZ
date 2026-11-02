@@ -41,3 +41,23 @@ export async function updateWithColumnFallback<T = any, E = any>(
   if (res.error) return { data: null, error: res.error };
   return { data: firstRow<T>(res.data), error: null };
 }
+
+// Upsert пачки строк: если миграция с новыми колонками ещё не применена, сбрасываем
+// отсутствующую колонку у ВСЕХ строк (с warn) и повторяем — синхронизация Krisha
+// не должна падать целиком из-за неприменённой миграции.
+export async function upsertWithColumnFallback<E = any>( // eslint-disable-line @typescript-eslint/no-explicit-any
+  supabase: { from: (table: string) => any }, // eslint-disable-line @typescript-eslint/no-explicit-any
+  table: string,
+  rows: Array<Record<string, unknown>>,
+  onConflict: string
+): Promise<{ error: E | null }> {
+  let res = await supabase.from(table).upsert(rows, { onConflict });
+  while (res.error) {
+    const m = String(res.error?.message || "").match(COLUMN_MISSING_RE);
+    if (!m) break;
+    console.warn(`[schema-drift] таблица "${table}": колонка "${m[1]}" отсутствует в БД, значение сброшено. Примените миграцию.`);
+    for (const r of rows) delete r[m[1]];
+    res = await supabase.from(table).upsert(rows, { onConflict });
+  }
+  return { error: res.error || null };
+}

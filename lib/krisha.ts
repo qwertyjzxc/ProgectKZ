@@ -1,3 +1,8 @@
+import {
+  KRISHA_BUILDING_TYPES, KRISHA_CONDITIONS, KRISHA_SELLERS,
+} from "./krisha-filters";
+export { OWN_KRISHA_PROFILE_ID, KRISHA_PROP_TYPES, KRISHA_PROP_TYPE_LABELS } from "./krisha-filters";
+
 export interface KrishaListing {
   krisha_id: number;
   owner_id: number | null;
@@ -13,6 +18,10 @@ export interface KrishaListing {
   description: string;
   image_url: string;
   krisha_url: string;
+  // Поля карточки (ТЗ п.15.9): берутся из карточки выдачи, если Krisha их отдаёт
+  district: string;
+  complex_name: string;
+  listing_updated: string;
 }
 
 export interface KrishaParams {
@@ -24,6 +33,16 @@ export interface KrishaParams {
   budgetFrom?: string;
   budgetTo?: string;
   owner?: string;
+  // Расширенные фильтры (ТЗ п.15.8)
+  areaFrom?: string;
+  areaTo?: string;
+  floorFrom?: string;
+  floorTo?: string;
+  yearFrom?: string;
+  yearTo?: string;
+  condition?: string;
+  buildingType?: string;
+  seller?: string;
 }
 
 export interface KrishaBatch {
@@ -58,6 +77,11 @@ const PROP_CATEGORIES: Record<string, string> = {
   "Дом": "doma-dachi",
   "Участок": "uchastkov",
   "Помещение": "kommercheskaya-nedvizhimost",
+  // slug-и ниже сверены по памяти (см. примечание у KRISHA_BUILDING_TYPES)
+  "Гараж": "garazhi",
+  "Бизнес": "biznes",
+  "База": "bazy-zavody",
+  "Зарубежная": "zarubezhnaya-nedvizhimost",
 };
 
 const DISTRICTS: Record<string, string> = {
@@ -86,6 +110,15 @@ export function buildKrishaUrl(params: KrishaParams, page = 1): string {
   if (params.budgetFrom) search.set("das[price][from]", params.budgetFrom);
   if (params.budgetTo) search.set("das[price][to]", params.budgetTo);
   if (params.jc) search.set("das[words]", params.jc);
+  if (params.areaFrom) search.set("das[live.square][from]", params.areaFrom);
+  if (params.areaTo) search.set("das[live.square][to]", params.areaTo);
+  if (params.floorFrom) search.set("das[flat.floor][from]", params.floorFrom);
+  if (params.floorTo) search.set("das[flat.floor][to]", params.floorTo);
+  if (params.yearFrom) search.set("das[house.year][from]", params.yearFrom);
+  if (params.yearTo) search.set("das[house.year][to]", params.yearTo);
+  if (params.buildingType && KRISHA_BUILDING_TYPES[params.buildingType]) search.set("das[flat.building]", KRISHA_BUILDING_TYPES[params.buildingType]);
+  if (params.condition && KRISHA_CONDITIONS[params.condition]) search.set("das[flat.renovation]", KRISHA_CONDITIONS[params.condition]);
+  if (params.seller && KRISHA_SELLERS[params.seller]) search.set("das[who]", KRISHA_SELLERS[params.seller]);
 
   const districtSlug = DISTRICTS[params.district || ""];
   const base = `https://krisha.kz/${section}/${category}/${params.owner ? params.owner + "/" : ""}${CITY}/`;
@@ -133,6 +166,14 @@ export function parseKrishaListings(
       ? parseInt((priceMatch[1].replace(/&nbsp;|\s+/g, "").match(/\d{4,}/) || ["0"])[0], 10) || 0
       : 0;
 
+    const stripTags = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+    const address = subtitleMatch ? subtitleMatch[1].trim() : "";
+    // Район: «Абайский р-н» в адресе; ЖК: «ЖК Otau City» в заголовке/описании/адресе
+    const districtMatch = address.match(/([А-ЯЁA-Zа-яё\-]+ский\s*р-?н(?:\.|айон)?)/i);
+    const complexMatch = (title + " " + address + " " + stripTags(descMatch ? descMatch[1] : "")).match(/ЖК\s*[«"]?([^,.;·«»"<\n]{2,40})/i);
+    // Дата обновления в карточке выдачи (блок статистики/даты) — если Krisha её отдаёт
+    const statsMatch = chunk.match(/class="(?:card-stats__item|a-card__stats-item|a-card__date)[^"]*"[^>]*>([\s\S]*?)<\/(?:div|span)>/);
+
     const roomsMatch = title.match(/(\d+)-комнатн/);
     const areaMatch = title.match(/·\s*([\d.,]+)\s*м²/);
     const floorMatch = title.match(/в\s+(\d+)\s*\/\s*(\d+)/);
@@ -151,10 +192,13 @@ export function parseKrishaListings(
       rooms: roomsMatch ? roomsMatch[1] + "-комн." : "",
       area: areaMatch ? areaMatch[1].replace(",", ".") + " м²" : "",
       floor: floorMatch ? floorMatch[1] + "/" + floorMatch[2] : "",
-      address: subtitleMatch ? subtitleMatch[1].trim() : "",
+      address,
       description: descMatch ? descMatch[1].replace(/<[^>]+>/g, "").trim() : "",
       image_url: imageUrl,
       krisha_url: urlMatch ? "https://krisha.kz" + urlMatch[1] : "",
+      district: districtMatch ? districtMatch[1].trim() : "",
+      complex_name: complexMatch ? complexMatch[1].trim() : "",
+      listing_updated: statsMatch ? stripTags(statsMatch[1]).slice(0, 40) : "",
     });
   }
 
@@ -243,4 +287,69 @@ export async function fetchAllKrishaListings(
     pagesFetched,
     totalPages,
   };
+}
+
+
+// ── Страница объявления (ТЗ п.15.11: описание, фото, даты, состояние) ────────
+export interface KrishaDetails {
+  description: string;
+  photos: string[];
+  published: string;
+  updated: string;
+  // «Состояние», «Год постройки», «Тип дома» и т.п. — как подписано на Krisha
+  attrs: Record<string, string>;
+}
+
+const decodeEntities = (t: string) =>
+  t.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&laquo;/g, "«").replace(/&raquo;/g, "»");
+const cleanText = (h: string) =>
+  decodeEntities(h.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ")).replace(/[ \t]+/g, " ").replace(/\n\s+/g, "\n").trim();
+
+// Разбор HTML страницы /a/show/<id>. Структура Krisha могла измениться, поэтому
+// каждое поле берётся по нескольким признакам и при неудаче остаётся пустым —
+// карточка объекта в CRM показывает только то, что удалось найти.
+export function parseKrishaDetails(html: string): KrishaDetails {
+  const attrs: Record<string, string> = {};
+  const attrRe = /offer__info-title">\s*([^<]+?)\s*<[\s\S]{0,300}?offer__advert-short-info">\s*([\s\S]*?)\s*<\/div>/g;
+  let m: RegExpExecArray | null;
+  while ((m = attrRe.exec(html)) !== null) {
+    const k = cleanText(m[1]);
+    const v = cleanText(m[2]);
+    if (k && v && !attrs[k]) attrs[k] = v;
+  }
+
+  let description = "";
+  const descBlock = html.match(/class="[^"]*(?:offer__description|js__description)[^"]*"[^>]*>([\s\S]*?)<\/div>/);
+  if (descBlock) description = cleanText(descBlock[1]);
+  if (!description) {
+    const og = html.match(/<meta[^>]+(?:property="og:description"|name="description")[^>]+content="([^"]*)"/i)
+      || html.match(/<meta[^>]+content="([^"]*)"[^>]+(?:property="og:description"|name="description")/i);
+    if (og) description = decodeEntities(og[1]).trim();
+  }
+
+  // Фото: уникальные по «базе» адреса (без суффикса размера), до 12 штук
+  const photos: string[] = [];
+  const seen = new Set<string>();
+  const photoRe = /https?:\\?\/\\?\/[^"'\s<>]+?\.(?:jpe?g|webp)/gi;
+  while ((m = photoRe.exec(html)) !== null && photos.length < 12) {
+    const url = m[0].replace(/\\\//g, "/").replace(/\\u002F/gi, "/");
+    if (!/photos?|alafoto|krisha|kcdn|alma/i.test(url)) continue;
+    const base = url.replace(/-(?:\d+x\d+|full|small|thumb)\.(?:jpe?g|webp)$/i, "");
+    if (seen.has(base)) continue;
+    seen.add(base);
+    photos.push(url.replace(/-(?:\d+x\d+|small|thumb)\.(jpe?g|webp)$/i, "-750x470.$1"));
+  }
+
+  const pick = (re: RegExp) => { const x = html.match(re); return x ? x[1] : ""; };
+  const published = pick(/"(?:addedAt|publishedAt|createdAt|dateAdded)"\s*:\s*"([^"]+)"/)
+    || pick(/(?:Размещено|Опубликовано)[^<\d]{0,20}(\d{1,2}\s+[а-яё]+\.?\s*(?:\d{4})?)/i);
+  const updated = pick(/"(?:updatedAt|renewedAt|dateUpdated|updated)"\s*:\s*"([^"]+)"/)
+    || pick(/Обновлено[^<\d]{0,20}(\d{1,2}\s+[а-яё]+\.?\s*(?:\d{4})?)/i);
+
+  return { description, photos, published, updated, attrs };
+}
+
+export async function fetchKrishaDetails(krishaId: number): Promise<KrishaDetails> {
+  const html = await fetchKrishaHtml(`https://krisha.kz/a/show/${krishaId}`);
+  return parseKrishaDetails(html);
 }

@@ -12,9 +12,9 @@ export const OWNER_CATEGORY_LABELS: Record<OwnerCategory, string> = {
 };
 
 export const OWNER_CATEGORIES: { id: OwnerCategory; label: string; subtitle: string; icon: LucideIcon }[] = [
-  { id: "kvartiry", label: "Квартиры", subtitle: "Квартиры в жилых комплексах", icon: Building },
-  { id: "pomescheniya", label: "Коммерция", subtitle: "Коммерческие площади, офисы", icon: Building2 },
-  { id: "doma", label: "Дома", subtitle: "Частные дома, таунхаусы", icon: Home },
+  { id: "kvartiry", label: "Квартиры", subtitle: "Квартиры и апартаменты", icon: Building },
+  { id: "pomescheniya", label: "Коммерция", subtitle: "Офисы, помещения, здания, склады", icon: Building2 },
+  { id: "doma", label: "Дома", subtitle: "Частные дома, коттеджи, таунхаусы", icon: Home },
   { id: "zemlya", label: "Участки", subtitle: "Земельные участки", icon: MapPin },
 ];
 

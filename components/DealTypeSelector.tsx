@@ -3,8 +3,8 @@
 import { Building, Building2, Home, type LucideIcon } from "lucide-react";
 
 const DEAL_TYPES: { id: string; label: string; subtitle: string; icon: LucideIcon }[] = [
-  { id: "kvartiry", label: "Квартиры", subtitle: "Квартиры в жилых комплексах", icon: Building },
-  { id: "pomescheniya", label: "Помещения", subtitle: "Коммерческие площади, офисы", icon: Building2 },
+  { id: "kvartiry", label: "Квартиры", subtitle: "Квартиры и апартаменты", icon: Building },
+  { id: "pomescheniya", label: "Помещения", subtitle: "Офисы, помещения, здания, склады", icon: Building2 },
   { id: "zemlya", label: "Земля", subtitle: "Коммерческие участки, участки", icon: Home },
 ];
 
@@ -43,7 +43,7 @@ export default function DealTypeSelector({
               <Icon className="w-8 h-8" />
             </div>
             <h2 className="text-lg font-bold text-gray-900 group-hover:text-blue-600 transition-colors duration-200">{getDealTypeLabel(id, category)}</h2>
-            <p className="text-sm text-gray-500 mt-1">{id === "zemlya" && category === "arenda" ? "Частные дома, таунхаусы" : subtitle}</p>
+            <p className="text-sm text-gray-500 mt-1">{id === "zemlya" && category === "arenda" ? "Частные дома, коттеджи, таунхаусы" : subtitle}</p>
           </button>
         ))}
       </div>

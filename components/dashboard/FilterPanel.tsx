@@ -2,8 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Search } from "lucide-react";
-import { parseBudgetRange } from "@/lib/budget-range";
+import { Search, ChevronDown } from "lucide-react";
+import {
+  KRISHA_BUILDING_TYPES, KRISHA_CONDITIONS, KRISHA_SELLERS,
+  KRISHA_PROP_TYPES, KRISHA_PROP_TYPE_LABELS,
+} from "@/lib/krisha-filters";
 
 export interface SearchFilters {
   dealType: string;
@@ -15,6 +18,42 @@ export interface SearchFilters {
   budgetTo: string;
   areaFrom: string;
   areaTo: string;
+  floorFrom: string;
+  floorTo: string;
+  yearFrom: string;
+  yearTo: string;
+  condition: string;
+  buildingType: string;
+  seller: string;
+}
+
+export const EMPTY_FILTERS: SearchFilters = {
+  dealType: "", propType: "", district: "", jc: "", rooms: null,
+  budgetFrom: "", budgetTo: "", areaFrom: "", areaTo: "",
+  floorFrom: "", floorTo: "", yearFrom: "", yearTo: "",
+  condition: "", buildingType: "", seller: "",
+};
+
+// «40000000» → «40 000 000»: поле хранит только цифры, на экране — с разрядами
+const onlyDigits = (v: string) => v.replace(/\D/g, "");
+const group = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+
+const selectCls = "w-full h-9 rounded-lg border border-gray-200 px-3 py-1 text-sm bg-white focus:border-blue-400 outline-none";
+
+function NumberField({ value, onChange, placeholder, grouped = false }: { value: string; onChange: (v: string) => void; placeholder: string; grouped?: boolean }) {
+  return (
+    <Input
+      inputMode="numeric"
+      value={grouped ? group(value) : value}
+      onChange={e => onChange(onlyDigits(e.target.value))}
+      placeholder={placeholder}
+      className="h-9 bg-gray-50 text-sm"
+    />
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div><label className="text-xs text-gray-500 mb-1.5 block">{label}</label>{children}</div>;
 }
 
 export default function FilterPanel({
@@ -24,19 +63,11 @@ export default function FilterPanel({
   onSearch?: (filters: SearchFilters) => void;
   autoApply?: boolean;
 }) {
-  const [dealType, setDealType] = useState("");
-  const [propType, setPropType] = useState("");
-  const [district, setDistrict] = useState("");
-  const [jc, setJc] = useState("");
-  const [rooms, setRooms] = useState<string | null>(null);
-  const [budgetFrom, setBudgetFrom] = useState("");
-  const [budgetTo, setBudgetTo] = useState("");
-  const [budgetInput, setBudgetInput] = useState("");
-  const [areaFrom, setAreaFrom] = useState("");
-  const [areaTo, setAreaTo] = useState("");
-
+  const [f, setF] = useState<SearchFilters>(EMPTY_FILTERS);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [districtOptions, setDistrictOptions] = useState<string[]>([]);
   const [complexOptions, setComplexOptions] = useState<string[]>([]);
+  const set = <K extends keyof SearchFilters>(k: K, v: SearchFilters[K]) => setF(prev => ({ ...prev, [k]: v }));
 
   useEffect(() => {
     fetch("/api/districts")
@@ -61,76 +92,117 @@ export default function FilterPanel({
       firstRender.current = false;
       return;
     }
-    const timer = setTimeout(() => {
-      onSearchRef.current?.({
-        dealType,
-        propType,
-        district,
-        jc,
-        rooms,
-        budgetFrom,
-        budgetTo,
-        areaFrom,
-        areaTo,
-      });
-    }, 600);
+    const timer = setTimeout(() => onSearchRef.current?.(f), 600);
     return () => clearTimeout(timer);
-  }, [autoApply, dealType, propType, district, jc, rooms, budgetFrom, budgetTo, areaFrom, areaTo]);
+  }, [autoApply, f]);
 
-  // Одно поле бюджета: "1500" → ровно 1500, "1500-2000" → диапазон от и до
-  const onBudgetChange = (text: string) => {
-    setBudgetInput(text);
-    const r = parseBudgetRange(text);
-    setBudgetFrom(r.min);
-    setBudgetTo(r.max);
-  };
-
-  const handleSearch = () => {
-    onSearchRef.current?.({
-      dealType,
-      propType,
-      district,
-      jc,
-      rooms,
-      budgetFrom,
-      budgetTo,
-      areaFrom,
-      areaTo,
-    });
-  };
-
-  const handleReset = () => {
-    setDealType("");
-    setPropType("");
-    setDistrict("");
-    setJc("");
-    setRooms(null);
-    setBudgetFrom("");
-    setBudgetTo("");
-    setBudgetInput("");
-    setAreaFrom("");
-    setAreaTo("");
-  };
+  const rent = f.dealType === "Аренда";
+  // Единица цены зависит от сделки (ТЗ п.15.7): продажа — ₸, аренда — ₸/мес
+  const unit = rent ? "₸/мес" : "₸";
+  const ph = rent ? ["300 000", "500 000"] : ["40 000 000", "60 000 000"];
+  const advancedCount = [f.areaFrom, f.areaTo, f.floorFrom, f.floorTo, f.yearFrom, f.yearTo, f.condition, f.buildingType, f.seller].filter(Boolean).length;
 
   return (
     <div className="bg-white rounded-xl shadow-sm border p-5">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-semibold text-gray-800">Фильтры</h2>
-        <Button variant="ghost" size="sm" onClick={handleReset} className="text-xs">Сбросить</Button>
+        <Button variant="ghost" size="sm" onClick={() => setF(EMPTY_FILTERS)} className="text-xs">Сбросить</Button>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-4">
-        <div><label className="text-xs text-gray-500 mb-1.5 block">Тип сделки</label><select value={dealType} onChange={e => setDealType(e.target.value)} className="w-full h-9 rounded-lg border border-gray-200 px-3 py-1 text-sm bg-white focus:border-blue-400 outline-none"><option value="">Все</option><option>Продажа</option><option>Аренда</option></select></div>
-        <div><label className="text-xs text-gray-500 mb-1.5 block">Тип недвижимости</label><select value={propType} onChange={e => setPropType(e.target.value)} className="w-full h-9 rounded-lg border border-gray-200 px-3 py-1 text-sm bg-white focus:border-blue-400 outline-none"><option value="">Все</option><option>Квартира</option><option>Помещение</option><option>Участок</option><option>Дом</option></select></div>
-        <div><label className="text-xs text-gray-500 mb-1.5 block">Район</label><select value={district} onChange={e => setDistrict(e.target.value)} className="w-full h-9 rounded-lg border border-gray-200 px-3 py-1 text-sm bg-white focus:border-blue-400 outline-none"><option value="">Любой</option>{districtOptions.map(d => <option key={d}>{d}</option>)}</select></div>
-        <div><label className="text-xs text-gray-500 mb-1.5 block">Жилой комплекс</label><select value={jc} onChange={e => setJc(e.target.value)} className="w-full h-9 rounded-lg border border-gray-200 px-3 py-1 text-sm bg-white focus:border-blue-400 outline-none"><option value="">Любой</option>{complexOptions.map(c => <option key={c}>{c}</option>)}</select></div>
-        <div><label className="text-xs text-gray-500 mb-1.5 block">Кол-во комнат</label><div className="flex gap-1">{["1","2","3","4","5+"].map(v => (<button key={v} type="button" onClick={() => setRooms(rooms === v ? null : v)} className={"flex-1 h-9 rounded-lg border text-sm font-medium transition-colors " + (rooms === v ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50")}>{v}</button>))}</div></div>
-        <div><label className="text-xs text-gray-500 mb-1.5 block">Бюджет, ₸</label><Input value={budgetInput} onChange={e => onBudgetChange(e.target.value)} placeholder="Например: 1500-2000" className="h-9 bg-gray-50 text-sm" /></div>
+        <Field label="Тип сделки">
+          <select value={f.dealType} onChange={e => set("dealType", e.target.value)} className={selectCls}>
+            <option value="">Все</option><option>Продажа</option><option>Аренда</option>
+          </select>
+        </Field>
+        <Field label="Тип объекта">
+          <select value={f.propType} onChange={e => set("propType", e.target.value)} className={selectCls}>
+            <option value="">Все</option>
+            {KRISHA_PROP_TYPES.map(t => <option key={t} value={t}>{KRISHA_PROP_TYPE_LABELS[t]}</option>)}
+          </select>
+        </Field>
+        <Field label="Район">
+          <select value={f.district} onChange={e => set("district", e.target.value)} className={selectCls}>
+            <option value="">Любой</option>{districtOptions.map(d => <option key={d}>{d}</option>)}
+          </select>
+        </Field>
+        <Field label="Жилой комплекс">
+          <select value={f.jc} onChange={e => set("jc", e.target.value)} className={selectCls}>
+            <option value="">Любой</option>{complexOptions.map(c => <option key={c}>{c}</option>)}
+          </select>
+        </Field>
+        <Field label="Кол-во комнат">
+          <div className="flex gap-1">
+            {["1", "2", "3", "4", "5+"].map(v => (
+              <button key={v} type="button" onClick={() => set("rooms", f.rooms === v ? null : v)}
+                className={"flex-1 h-9 rounded-lg border text-sm font-medium transition-colors " + (f.rooms === v ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50")}>{v}</button>
+            ))}
+          </div>
+        </Field>
+        <Field label={"Цена, " + unit}>
+          <div className="flex items-center gap-2">
+            <NumberField grouped value={f.budgetFrom} onChange={v => set("budgetFrom", v)} placeholder={"от " + ph[0]} />
+            <span className="text-gray-400">—</span>
+            <NumberField grouped value={f.budgetTo} onChange={v => set("budgetTo", v)} placeholder={"до " + ph[1]} />
+          </div>
+        </Field>
       </div>
+
+      <button
+        type="button"
+        onClick={() => setShowAdvanced(v => !v)}
+        className="mt-4 inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700"
+        aria-expanded={showAdvanced}
+      >
+        <ChevronDown className={"w-4 h-4 transition-transform " + (showAdvanced ? "rotate-180" : "")} />
+        Расширенные фильтры{advancedCount > 0 ? " · " + advancedCount : ""}
+      </button>
+
+      {showAdvanced && (
+        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-4">
+          <Field label="Площадь, м²">
+            <div className="flex items-center gap-2">
+              <NumberField value={f.areaFrom} onChange={v => set("areaFrom", v)} placeholder="от" />
+              <span className="text-gray-400">—</span>
+              <NumberField value={f.areaTo} onChange={v => set("areaTo", v)} placeholder="до" />
+            </div>
+          </Field>
+          <Field label="Этаж">
+            <div className="flex items-center gap-2">
+              <NumberField value={f.floorFrom} onChange={v => set("floorFrom", v)} placeholder="от" />
+              <span className="text-gray-400">—</span>
+              <NumberField value={f.floorTo} onChange={v => set("floorTo", v)} placeholder="до" />
+            </div>
+          </Field>
+          <Field label="Год постройки">
+            <div className="flex items-center gap-2">
+              <NumberField value={f.yearFrom} onChange={v => set("yearFrom", v)} placeholder="от" />
+              <span className="text-gray-400">—</span>
+              <NumberField value={f.yearTo} onChange={v => set("yearTo", v)} placeholder="до" />
+            </div>
+          </Field>
+          <Field label="Состояние / ремонт">
+            <select value={f.condition} onChange={e => set("condition", e.target.value)} className={selectCls}>
+              <option value="">Не важно</option>{Object.keys(KRISHA_CONDITIONS).map(c => <option key={c}>{c}</option>)}
+            </select>
+          </Field>
+          <Field label="Тип дома">
+            <select value={f.buildingType} onChange={e => set("buildingType", e.target.value)} className={selectCls}>
+              <option value="">Не важно</option>{Object.keys(KRISHA_BUILDING_TYPES).map(c => <option key={c}>{c}</option>)}
+            </select>
+          </Field>
+          <Field label="Кто продаёт / сдаёт">
+            <select value={f.seller} onChange={e => set("seller", e.target.value)} className={selectCls}>
+              <option value="">Любой</option>{Object.keys(KRISHA_SELLERS).map(c => <option key={c}>{c}</option>)}
+            </select>
+          </Field>
+        </div>
+      )}
+
       {autoApply ? (
         <p className="text-xs text-gray-400 mt-4">Объявления обновляются автоматически при изменении фильтров.</p>
       ) : (
         <div className="mt-6 flex justify-end">
-          <Button onClick={handleSearch} className="bg-green-500 hover:bg-green-600 text-white px-10 py-2.5 text-base font-semibold shadow-md shadow-green-200">
+          <Button onClick={() => onSearchRef.current?.(f)} className="bg-green-500 hover:bg-green-600 text-white px-10 py-2.5 text-base font-semibold shadow-md shadow-green-200">
             <Search className="w-4 h-4 mr-2" />Загрузить с Krisha
           </Button>
         </div>

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireCronOrAdmin, requireUser } from "@/lib/route-auth";
 import { serviceClient } from "@/lib/supabase/service";
-import { fetchAllKrishaListings, MAX_KRISHA_PAGES, type KrishaParams } from "@/lib/krisha";
+import { upsertWithColumnFallback } from "@/lib/supabase-column-fallback";
+import { fetchAllKrishaListings, MAX_KRISHA_PAGES, OWN_KRISHA_PROFILE_ID, type KrishaParams } from "@/lib/krisha";
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,20 +15,34 @@ export async function GET(request: NextRequest) {
     const from = (page - 1) * perPage;
     const to = from + perPage - 1;
     const status = searchParams.get("status") || "active";
+    // «Наши объявления» — объявления личного кабинета агентства на Krisha
+    const own = searchParams.get("own") === "1";
+    const krishaId = Number(searchParams.get("krisha_id") || 0);
 
     const supabase = await createClient();
+
+    // Одно объявление по ID — для карточки объекта по ссылке (?object=ID из поиска)
+    if (krishaId > 0) {
+      const { data, error } = await supabase.from("objects").select("*").eq("krisha_id", krishaId).limit(1);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ item: data?.[0] ?? null });
+    }
+
     let countQuery = supabase.from("objects").select("id", { count: "exact", head: true });
     if (status === "active") countQuery = countQuery.eq("is_active", true);
     else if (status === "inactive") countQuery = countQuery.eq("is_active", false);
+    if (own) countQuery = countQuery.eq("owner_id", OWN_KRISHA_PROFILE_ID);
     const { count } = await countQuery;
 
+    // Снятые — сначала недавно снятые; остальные — по дате добавления
     let dataQuery = supabase
       .from("objects")
       .select("*")
-      .order("created_at", { ascending: false })
+      .order(status === "inactive" ? "last_seen_at" : "created_at", { ascending: false })
       .range(from, to);
     if (status === "active") dataQuery = dataQuery.eq("is_active", true);
     else if (status === "inactive") dataQuery = dataQuery.eq("is_active", false);
+    if (own) dataQuery = dataQuery.eq("owner_id", OWN_KRISHA_PROFILE_ID);
     const { data, error } = await dataQuery;
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     const total = count ?? 0;
@@ -68,11 +83,9 @@ export async function POST(request: NextRequest) {
           const runStarted = new Date().toISOString();
           const batch = await fetchAllKrishaListings(params, pages, async ({ page, totalPages, items }) => {
             if (items.length > 0) {
-              const rows = items.map(it => ({ ...it, is_active: true, last_seen_at: runStarted }));
-              const { error } = await serviceClient
-                .from("objects")
-                .upsert(rows, { onConflict: "krisha_id" });
-              if (error) throw new Error(error.message);
+              const rows = items.map(it => ({ ...it, is_active: true, last_seen_at: runStarted, removed_at: null }));
+              const { error } = await upsertWithColumnFallback(serviceClient, "objects", rows as unknown as Array<Record<string, unknown>>, "krisha_id");
+              if (error) throw new Error((error as { message?: string }).message || "Ошибка записи объявлений");
             }
             send({ type: "progress", page, totalPages, items });
           });
