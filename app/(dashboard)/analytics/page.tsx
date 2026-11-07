@@ -125,7 +125,11 @@ function AnalyticsContent() {
     };
   }, [months, category, dateFrom, dateTo, reloadKey]);
 
+  // setLoading(true) вызываем только если состояние реально изменится: эффект
+  // перезапускается лишь при смене зависимостей, и клик по уже выбранному
+  // периоду/категории раньше оставлял «Загрузка аналитики…» навсегда.
   const pickPeriod = (key: MonthsKey) => {
+    if (key === months && !customRange) return;
     setMonths(key);
     // Пресет сбрасывает свой период
     setDateFrom("");
@@ -134,18 +138,21 @@ function AnalyticsContent() {
   };
 
   const pickDate = (which: "from" | "to", v: string) => {
+    if (v === (which === "from" ? dateFrom : dateTo)) return;
     if (which === "from") setDateFrom(v);
     else setDateTo(v);
     setLoading(true);
   };
 
   const clearRange = () => {
+    if (!customRange) return;
     setDateFrom("");
     setDateTo("");
     setLoading(true);
   };
 
   const pickCategory = (id: string) => {
+    if (id === category) return;
     setCategory(id);
     setLoading(true);
   };

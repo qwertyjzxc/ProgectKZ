@@ -31,16 +31,65 @@ function dealCommission(d: RawDeal): number {
 }
 
 function toNumber(v: number | string | null | undefined): number {
-  const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/[^\d.]/g, ""));
+  if (typeof v === "number") return isFinite(v) ? v : 0;
+  // Запятая — десятичный разделитель ("1,5" раньше превращалось в 15), минус сохраняем
+  const n = parseFloat(String(v ?? "").replace(/\s/g, "").replace(",", ".").replace(/[^\d.-]/g, ""));
   return isNaN(n) ? 0 : n;
 }
 
-function monthKey(d: Date): string {
-  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+// Все границы дней/месяцев считаем по Алма-Ате (UTC+5), а не по часовому поясу
+// сервера: Vercel живёт в UTC, и без этого сделки с 00:00 до 05:00 первого числа
+// попадали в предыдущий месяц, а границы «от–до» сдвигались на 5 часов.
+const TZ_OFFSET_MS = 5 * 3600 * 1000;
+
+// Date, у которого getUTC*() отдают календарные поля по Алма-Ате.
+function almaty(ts: number): Date {
+  return new Date(ts + TZ_OFFSET_MS);
 }
 
-function monthLabel(d: Date): string {
-  return d.toLocaleDateString("ru-RU", { month: "short", year: "2-digit" });
+function monthKeyTs(ts: number): string {
+  const d = almaty(ts);
+  return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+}
+
+// Начало месяца (y, m0) по Алма-Ате в UTC-миллисекундах. m0 может выходить за 0..11.
+function monthStartTs(y: number, m0: number): number {
+  return Date.UTC(y, m0, 1) - TZ_OFFSET_MS;
+}
+
+type Bucket = { key: string; label: string; revenue: number; count: number };
+
+function bucketAt(y: number, m0: number): Bucket {
+  const d = new Date(Date.UTC(y, m0, 1));
+  return {
+    key: d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0"),
+    label: d.toLocaleDateString("ru-RU", { month: "short", year: "2-digit", timeZone: "UTC" }),
+    revenue: 0,
+    count: 0,
+  };
+}
+
+// Постраничная выборка: PostgREST отдаёт максимум 1000 строк за запрос,
+// без этого аналитика молча считала только первую тысячу сделок таблицы.
+async function fetchAllRows(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  table: string,
+  columns: string
+): Promise<{ data: RawDeal[] | null; error: { message: string } | null }> {
+  const PAGE = 1000;
+  const rows: RawDeal[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from(table)
+      .select(columns)
+      .order("id", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) return { data: null, error };
+    const chunk = (data || []) as unknown as RawDeal[];
+    rows.push(...chunk);
+    if (chunk.length < PAGE) break;
+  }
+  return { data: rows, error: null };
 }
 
 function median(sorted: number[]): number {
@@ -54,26 +103,21 @@ function median(sorted: number[]): number {
 function parseBound(v: string, endOfDay: boolean): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim());
   if (!m) return null;
-  const t = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  if (isNaN(t.getTime())) return null;
-  t.setHours(0, 0, 0, 0);
-  return t.getTime() + (endOfDay ? 86399999 : 0);
+  const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (isNaN(t)) return null;
+  return t - TZ_OFFSET_MS + (endOfDay ? 86399999 : 0);
 }
 
-// Помесячные корзины между двумя датами (макс 36, чтобы не раздувать ответ).
-function rangeBuckets(fromTs: number, toTs: number): Array<{ key: string; label: string; revenue: number; count: number }> {
-  const out: Array<{ key: string; label: string; revenue: number; count: number }> = [];
-  const cur = new Date(fromTs);
-  cur.setDate(1);
-  cur.setHours(0, 0, 0, 0);
-  const end = new Date(toTs);
-  let guard = 0;
-  while ((cur.getFullYear() < end.getFullYear() || (cur.getFullYear() === end.getFullYear() && cur.getMonth() <= end.getMonth())) && guard < 36) {
-    out.push({ key: monthKey(cur), label: monthLabel(cur), revenue: 0, count: 0 });
-    cur.setMonth(cur.getMonth() + 1);
-    guard++;
-  }
-  return out.length > 0 ? out : [{ key: monthKey(new Date(toTs)), label: monthLabel(new Date(toTs)), revenue: 0, count: 0 }];
+// Помесячные корзины между двумя датами. Максимум 36 — берём ПОСЛЕДНИЕ 36 месяцев
+// (раньше обрезались самые свежие, и график не доходил до текущего месяца).
+function rangeBuckets(fromTs: number, toTs: number): Bucket[] {
+  const a = almaty(fromTs);
+  const b = almaty(toTs);
+  const endIdx = b.getUTCFullYear() * 12 + b.getUTCMonth();
+  const startIdx = Math.max(a.getUTCFullYear() * 12 + a.getUTCMonth(), endIdx - 35);
+  const out: Bucket[] = [];
+  for (let i = startIdx; i <= endIdx; i++) out.push(bucketAt(Math.floor(i / 12), i % 12));
+  return out;
 }
 
 export async function GET(request: NextRequest) {
@@ -101,14 +145,10 @@ export async function GET(request: NextRequest) {
     TABLES.map(async t => {
       // Колонки commission может не быть в старых БД — тогда откатываемся
       // на список без неё (комиссии посчитаются нулями, в логах будет warn).
-      let { data, error } = await supabase
-        .from(t.table)
-        .select("id,amount,commission,completed,category,date,created_at,broker");
+      let { data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,completed,category,date,created_at,broker");
       if (error && /commission/.test(error.message)) {
         console.warn(`[schema-drift] таблица "${t.table}": нет колонки commission, аналитика посчитает её нулём. Примените supabase-deals-complete-fields.sql.`);
-        ({ data, error } = await supabase
-          .from(t.table)
-          .select("id,amount,completed,category,date,created_at,broker"));
+        ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,completed,category,date,created_at,broker"));
       }
       if (error) throw new Error(error.message);
       return { t, rows: (data || []) as RawDeal[] };
@@ -128,17 +168,20 @@ export async function GET(request: NextRequest) {
     : all;
 
   const now = new Date();
-  const start = !useCustom && months !== null
-    ? new Date(now.getFullYear(), now.getMonth() - (months - 1), 1)
+  const nowA = almaty(now.getTime());
+  const startTs = !useCustom && months !== null
+    ? monthStartTs(nowA.getUTCFullYear(), nowA.getUTCMonth() - (months - 1))
     : null;
 
+  // Сделки без даты нельзя отнести к периоду: раньше они попадали в KPI любого
+  // периода, но не на график, и суммы расходились. Без ограничения периода — оставляем.
+  const hasBound = fromTs !== null || toTs !== null || startTs !== null;
   const inRange = filtered.filter(d => {
-    if (!d.created_at) return true;
-    const t = new Date(d.created_at).getTime();
-    if (isNaN(t)) return true;
+    const t = d.created_at ? new Date(d.created_at).getTime() : NaN;
+    if (isNaN(t)) return !hasBound;
     if (fromTs !== null && t < fromTs) return false;
     if (toTs !== null && t > toTs) return false;
-    if (start && t < start.getTime()) return false;
+    if (startTs !== null && t < startTs) return false;
     return true;
   });
 
@@ -164,7 +207,7 @@ export async function GET(request: NextRequest) {
         let q = supabase.from(t).select("id", { count: "exact", head: true }).eq("completed", "Закрыт без сделки");
         if (fromTs !== null) q = q.gte("created_at", new Date(fromTs).toISOString());
         if (toTs !== null) q = q.lte("created_at", new Date(toTs).toISOString());
-        if (start) q = q.gte("created_at", start.toISOString());
+        if (startTs !== null) q = q.gte("created_at", new Date(startTs).toISOString());
         const { count, error } = await q;
         if (error) throw new Error(error.message);
         return count || 0;
@@ -188,23 +231,35 @@ export async function GET(request: NextRequest) {
 
   // Помесячная динамика комиссий (по created_at).
   // При своём периоде корзины строятся по нему, иначе — последние N месяцев.
-  const span = months === null ? 12 : months;
-  let buckets: Array<{ key: string; label: string; revenue: number; count: number }>;
-  if (useCustom) {
-    const rangeFrom = fromTs !== null ? fromTs : toTs! - 11 * 31 * 86400000;
-    const rangeTo = toTs !== null ? toTs : fromTs! + 11 * 31 * 86400000;
+  // «Всё время» и открытые периоды (только «от» / только «до») раньше рисовали
+  // график на фиксированные 12 месяцев, хотя KPI считались по всему диапазону.
+  let buckets: Bucket[];
+  if (useCustom || months === null) {
+    const nowTs = now.getTime();
+    let rangeFrom = fromTs;
+    if (rangeFrom === null) {
+      // Начало графика — самая ранняя закрытая сделка в выборке
+      let earliest = Infinity;
+      for (const d of closed) {
+        const t = d.created_at ? new Date(d.created_at).getTime() : NaN;
+        if (!isNaN(t) && t < earliest) earliest = t;
+      }
+      rangeFrom = earliest === Infinity ? nowTs : earliest;
+    }
+    const rangeTo = toTs !== null ? toTs : nowTs;
     buckets = rangeBuckets(Math.min(rangeFrom, rangeTo), Math.max(rangeFrom, rangeTo));
   } else {
     buckets = [];
-    for (let i = span - 1; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      buckets.push({ key: monthKey(d), label: monthLabel(d), revenue: 0, count: 0 });
+    for (let i = months - 1; i >= 0; i--) {
+      buckets.push(bucketAt(nowA.getUTCFullYear(), nowA.getUTCMonth() - i));
     }
   }
   const byKey = new Map(buckets.map(b => [b.key, b]));
   for (const d of closed) {
     if (!d.created_at) continue;
-    const b = byKey.get(monthKey(new Date(d.created_at)));
+    const ts = new Date(d.created_at).getTime();
+    if (isNaN(ts)) continue;
+    const b = byKey.get(monthKeyTs(ts));
     if (b) {
       b.revenue += dealCommission(d);
       b.count += 1;
