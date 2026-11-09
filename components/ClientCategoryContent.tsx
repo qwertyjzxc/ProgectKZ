@@ -186,7 +186,6 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const [assignClient, setAssignClient] = useState<Client | null>(null);
   const [completeClient, setCompleteClient] = useState<Client | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [dupWarning, setDupWarning] = useState<Array<{ id: number; name: string; where: string }> | null>(null);
 
   const router = useRouter();
   const pathname = usePathname();
@@ -545,9 +544,6 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       setClients(prev => prev.map(c => c.id === temp.id ? newClient : c));
       invalidateClientsCache();
       loadAll(true, 0);
-      if (Array.isArray(newClient.duplicateWarning) && newClient.duplicateWarning.length > 0) {
-        setDupWarning(newClient.duplicateWarning);
-      }
     } catch (err) {
       setClients(prev => prev.filter(c => c.id !== temp.id));
       setSaveError(err instanceof Error ? err.message : "Ошибка сохранения");
@@ -633,14 +629,6 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
         <div className="mb-4 flex items-center justify-between gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-700">
           <span>Не удалось сохранить: {saveError}</span>
           <button onClick={() => setSaveError(null)} className="text-red-500 hover:text-red-700 shrink-0"><X className="w-4 h-4" /></button>
-        </div>
-      )}
-      {dupWarning && dupWarning.length > 0 && (
-        <div className="mb-4 flex items-start justify-between gap-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
-          <span>
-            Похоже на дубль: такой телефон уже есть у {dupWarning.map(d => "«" + (d.name || "без имени") + "» (" + d.where + ")").join(", ")}. Клиент всё равно создан — проверьте и удалите лишнего при необходимости.
-          </span>
-          <button onClick={() => setDupWarning(null)} className="text-amber-500 hover:text-amber-700 shrink-0"><X className="w-4 h-4" /></button>
         </div>
       )}
       {/* Header */}

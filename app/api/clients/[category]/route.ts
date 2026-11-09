@@ -199,33 +199,6 @@ export async function POST(
     // clients_arenda". Доступ уже проверен через requireUser выше.
     const { data, error } = await insertWithColumnFallback(serviceClient as unknown as { from: (table: string) => unknown }, table, insertRow);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    // Проверка на дубли по телефону (в обеих клиентских таблицах — параллельно)
-    let duplicateWarning: Array<{ id: number; name: string; where: string }> = [];
-    try {
-      const digits = String(body.phone || "").replace(/\D/g, "").slice(-10);
-      if (digits.length >= 7) {
-        const tables: Array<{ t: string; label: string }> = [
-          { t: "clients_arenda", label: "Аренда" },
-          { t: "clients_prodaja", label: "Покупка" },
-        ];
-        const dupResults = await Promise.all(
-          tables.map(ct =>
-            // service-клиент: фильтр ilike по phone требует SELECT на колонку,
-            // а она закрыта для роли authenticated (RLS v2)
-            serviceClient.from(ct.t).select("id,name").ilike("phone", "%" + digits + "%").neq("id", data.id).limit(3)
-          )
-        );
-        duplicateWarning = dupResults.flatMap((r, i) =>
-          ((r.data || []) as Array<{ id: number; name?: string }>).map(d => ({
-            id: d.id as number,
-            name: (d.name || "") as string,
-            where: tables[i].label,
-          }))
-        );
-      }
-    } catch {
-      // проверка дублей не должна мешать созданию
-    }
     // Журнал, уведомления и автозадача — после ответа: на скорость создания не влияют
     const actorPromise = getActorUserId(supabase);
     const createdRow = data;
@@ -250,7 +223,7 @@ export async function POST(
         maybeCreateResumeTask(supabase, createdRow),
       ]);
     });
-    return NextResponse.json({ ...data, duplicateWarning }, { status: 201 });
+    return NextResponse.json(data, { status: 201 });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Unknown error" }, { status: 400 });
   }
