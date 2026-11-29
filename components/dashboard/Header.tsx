@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, X, Shield, Settings, LogOut, UserCog } from "lucide-react";
+import ThemeToggle from "@/components/dashboard/ThemeToggle";
 import { useProfile, profileName, profileInitials } from "@/lib/profile-context";
 import TaskModal from "./TaskModal";
 import GlobalSearch from "./GlobalSearch";
@@ -175,6 +176,7 @@ export default function DashboardHeader() {
     <header className="relative z-30 bg-white border-b h-16 flex items-center px-6 gap-3 shrink-0">
       <GlobalSearch />
       <div className="flex items-center gap-2 ml-auto">
+        <ThemeToggle />
         {/* Notifications */}
         <div className="relative">
           <button

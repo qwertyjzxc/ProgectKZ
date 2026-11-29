@@ -143,6 +143,147 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* Existing CRM screens use Tailwind's neutral and status utilities alongside theme tokens. */
+.dark {
+  color-scheme: dark;
+  --background: #1c1f23;
+  --foreground: #dee1e4;
+  --card: #24282d;
+  --popover: var(--card);
+  --muted: #2c3137;
+  --accent: var(--muted);
+  --border: #393f46;
+  --primary: #a1b6cc;
+  --primary-foreground: #1c1f23;
+  --secondary: var(--muted);
+  --muted-foreground: #a4adb6;
+  --ring: #8399ae;
+  --destructive: #cc9b9d;
+  --color-blue-400: #8399ae;
+  --color-blue-500: #627d99;
+  --color-blue-600: #435e79;
+  --color-blue-700: #3b5269;
+  --color-blue-800: #324559;
+  --color-gray-50: #272c31;
+  --color-gray-100: #30363c;
+  --color-gray-200: #393f46;
+  --color-gray-300: #525a63;
+  --color-gray-400: #929da7;
+  --color-gray-500: #a4adb6;
+  --color-gray-600: #b4bdc6;
+  --color-gray-700: #c4cbd2;
+  --color-gray-800: #d5dbe0;
+  --color-gray-900: #e3e7eb;
+}
+
+@layer utilities {
+:where(.dark) .bg-white,
+:where(.dark) .hover\:bg-white:hover {
+  background-color: var(--card);
+}
+
+.dark .bg-white\/80 { background-color: color-mix(in srgb, var(--card) 80%, transparent); }
+.dark .bg-white\/90 { background-color: color-mix(in srgb, var(--card) 90%, transparent); }
+.dark .bg-gray-900 { background-color: var(--background); }
+.dark .text-gray-50 { color: var(--foreground); }
+.dark .table-scroll { scrollbar-color: var(--color-gray-300) transparent; }
+.dark .table-scroll::-webkit-scrollbar-thumb { background: var(--color-gray-300); }
+.dark .table-scroll::-webkit-scrollbar-thumb:hover { background: var(--color-gray-400); }
+
+/* Keep saturated action buttons and white button labels while toning down status fills. */
+.dark :is(.bg-blue-50, .bg-blue-100, .hover\:bg-blue-50:hover, .hover\:bg-blue-100:hover) {
+  background-color: color-mix(in srgb, #a1b6cc 12%, var(--card));
+}
+.dark :is(.text-blue-500, .text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900, .hover\:text-blue-600:hover, .hover\:text-blue-700:hover) {
+  color: #a1b6cc;
+}
+.dark :is(.bg-red-50, .bg-red-100, .hover\:bg-red-50:hover, .hover\:bg-red-100:hover) {
+  background-color: color-mix(in srgb, #cc9b9d 12%, var(--card));
+}
+.dark :is(.text-red-500, .text-red-600, .text-red-700, .text-red-800, .text-red-900, .hover\:text-red-600:hover, .hover\:text-red-700:hover) {
+  color: #cc9b9d;
+}
+.dark :is(.bg-green-50, .bg-green-100, .hover\:bg-green-50:hover, .hover\:bg-green-100:hover) {
+  background-color: color-mix(in srgb, #a2bba8 12%, var(--card));
+}
+.dark :is(.text-green-500, .text-green-600, .text-green-700, .text-green-800, .text-green-900, .hover\:text-green-600:hover, .hover\:text-green-700:hover) {
+  color: #a2bba8;
+}
+.dark :is(.bg-emerald-50, .bg-emerald-100, .hover\:bg-emerald-50:hover, .hover\:bg-emerald-100:hover) {
+  background-color: color-mix(in srgb, #99b9a9 12%, var(--card));
+}
+.dark :is(.text-emerald-500, .text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900, .hover\:text-emerald-600:hover, .hover\:text-emerald-700:hover) {
+  color: #99b9a9;
+}
+.dark :is(.bg-orange-50, .bg-orange-100, .hover\:bg-orange-50:hover, .hover\:bg-orange-100:hover) {
+  background-color: color-mix(in srgb, #c6a68d 12%, var(--card));
+}
+.dark :is(.text-orange-500, .text-orange-600, .text-orange-700, .text-orange-800, .text-orange-900, .hover\:text-orange-600:hover, .hover\:text-orange-700:hover) {
+  color: #c6a68d;
+}
+.dark :is(.bg-amber-50, .bg-amber-100, .hover\:bg-amber-50:hover, .hover\:bg-amber-100:hover) {
+  background-color: color-mix(in srgb, #c5b18a 12%, var(--card));
+}
+.dark :is(.text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900, .hover\:text-amber-600:hover, .hover\:text-amber-700:hover) {
+  color: #c5b18a;
+}
+.dark :is(.bg-yellow-50, .bg-yellow-100, .hover\:bg-yellow-50:hover, .hover\:bg-yellow-100:hover) {
+  background-color: color-mix(in srgb, #c6b88c 12%, var(--card));
+}
+.dark :is(.text-yellow-500, .text-yellow-600, .text-yellow-700, .text-yellow-800, .text-yellow-900, .hover\:text-yellow-600:hover, .hover\:text-yellow-700:hover) {
+  color: #c6b88c;
+}
+.dark :is(.bg-purple-50, .bg-purple-100, .hover\:bg-purple-50:hover, .hover\:bg-purple-100:hover) {
+  background-color: color-mix(in srgb, #baa8ca 12%, var(--card));
+}
+.dark :is(.text-purple-500, .text-purple-600, .text-purple-700, .text-purple-800, .text-purple-900, .hover\:text-purple-600:hover, .hover\:text-purple-700:hover) {
+  color: #baa8ca;
+}
+.dark :is(.bg-violet-50, .bg-violet-100, .hover\:bg-violet-50:hover, .hover\:bg-violet-100:hover) {
+  background-color: color-mix(in srgb, #b4a8c7 12%, var(--card));
+}
+.dark :is(.text-violet-500, .text-violet-600, .text-violet-700, .text-violet-800, .text-violet-900, .hover\:text-violet-600:hover, .hover\:text-violet-700:hover) {
+  color: #b4a8c7;
+}
+.dark :is(.bg-indigo-50, .bg-indigo-100, .hover\:bg-indigo-50:hover, .hover\:bg-indigo-100:hover) {
+  background-color: color-mix(in srgb, #a6afc7 12%, var(--card));
+}
+.dark :is(.text-indigo-500, .text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900, .hover\:text-indigo-600:hover, .hover\:text-indigo-700:hover) {
+  color: #a6afc7;
+}
+.dark :is(.bg-teal-50, .bg-teal-100, .hover\:bg-teal-50:hover, .hover\:bg-teal-100:hover) {
+  background-color: color-mix(in srgb, #97b9b3 12%, var(--card));
+}
+.dark :is(.text-teal-500, .text-teal-600, .text-teal-700, .text-teal-800, .text-teal-900, .hover\:text-teal-600:hover, .hover\:text-teal-700:hover) {
+  color: #97b9b3;
+}
+.dark :is(.bg-cyan-50, .bg-cyan-100, .hover\:bg-cyan-50:hover, .hover\:bg-cyan-100:hover) {
+  background-color: color-mix(in srgb, #9ab8c0 12%, var(--card));
+}
+.dark :is(.text-cyan-500, .text-cyan-600, .text-cyan-700, .text-cyan-800, .text-cyan-900, .hover\:text-cyan-600:hover, .hover\:text-cyan-700:hover) {
+  color: #9ab8c0;
+}
+.dark :is(.bg-sky-50, .bg-sky-100, .hover\:bg-sky-50:hover, .hover\:bg-sky-100:hover) {
+  background-color: color-mix(in srgb, #9cb8cb 12%, var(--card));
+}
+.dark :is(.text-sky-500, .text-sky-600, .text-sky-700, .text-sky-800, .text-sky-900, .hover\:text-sky-600:hover, .hover\:text-sky-700:hover) {
+  color: #9cb8cb;
+}
+.dark :is(.bg-pink-50, .bg-pink-100, .hover\:bg-pink-50:hover, .hover\:bg-pink-100:hover) {
+  background-color: color-mix(in srgb, #c3a1b4 12%, var(--card));
+}
+.dark :is(.text-pink-500, .text-pink-600, .text-pink-700, .text-pink-800, .text-pink-900, .hover\:text-pink-600:hover, .hover\:text-pink-700:hover) {
+  color: #c3a1b4;
+}
+.dark :is(.bg-rose-50, .bg-rose-100, .hover\:bg-rose-50:hover, .hover\:bg-rose-100:hover) {
+  background-color: color-mix(in srgb, #c7a0a6 12%, var(--card));
+}
+.dark :is(.text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800, .text-rose-900, .hover\:text-rose-600:hover, .hover\:text-rose-700:hover) {
+  color: #c7a0a6;
+}
+.dark .bg-blue-50\/60 { background-color: color-mix(in srgb, #a1b6cc 10%, var(--card)); }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
