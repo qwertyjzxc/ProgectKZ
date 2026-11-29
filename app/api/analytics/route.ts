@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isAdminUser } from "@/lib/admin";
 import { normalizeDealCategory } from "@/lib/deal-types";
+import { creditShares } from "@/lib/deal-split";
 
 const TABLES = [
   { key: "kvartiry", table: "deals_kvartiry", label: "Квартиры" },
@@ -23,6 +24,7 @@ interface RawDeal {
   date: string | null;
   created_at: string | null;
   broker: string | null;
+  commission_split?: unknown;
 }
 
 // Доход агентства — комиссия брокера, а не сумма сделки.
@@ -145,7 +147,12 @@ export async function GET(request: NextRequest) {
     TABLES.map(async t => {
       // Колонки commission может не быть в старых БД — тогда откатываемся
       // на список без неё (комиссии посчитаются нулями, в логах будет warn).
-      let { data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,completed,category,date,created_at,broker");
+      let { data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,commission_split,completed,category,date,created_at,broker");
+      // Колонки commission_split (совместные сделки) может не быть, пока не выполнен supabase-deal-split.sql
+      if (error && /commission_split/.test(error.message)) {
+        console.warn(`[schema-drift] таблица "${t.table}": нет колонки commission_split, доли совместных сделок не учтены. Примените supabase-deal-split.sql.`);
+        ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,completed,category,date,created_at,broker"));
+      }
       if (error && /commission/.test(error.message)) {
         console.warn(`[schema-drift] таблица "${t.table}": нет колонки commission, аналитика посчитает её нулём. Примените supabase-deals-complete-fields.sql.`);
         ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,completed,category,date,created_at,broker"));
@@ -187,10 +194,6 @@ export async function GET(request: NextRequest) {
 
   const closed = inRange.filter(d => CLOSED.includes(d.completed || ""));
   const lost = inRange.filter(d => (d.completed || "") === LOST);
-  const active = inRange.filter(d => {
-    const c = d.completed || "";
-    return !CLOSED.includes(c) && c !== LOST;
-  });
 
   // Потери на клиентах («Закрыт без сделки»): такие клиенты до сделок не
   // доходят, но для конверсии это отказы. Считаем в том же периоде/категории.
@@ -227,7 +230,6 @@ export async function GET(request: NextRequest) {
   const winRate = closed.length + lostTotal > 0
     ? (closed.length / (closed.length + lostTotal)) * 100
     : 0;
-  const pipeline = active.reduce((a, d) => a + toNumber(d.amount), 0);
 
   // Помесячная динамика комиссий (по created_at).
   // При своём периоде корзины строятся по нему, иначе — последние N месяцев.
@@ -265,16 +267,6 @@ export async function GET(request: NextRequest) {
       b.count += 1;
     }
   }
-
-  // Воронка по статусам
-  const statusMap = new Map<string, number>();
-  for (const d of inRange) {
-    const s = d.completed || "—";
-    statusMap.set(s, (statusMap.get(s) || 0) + 1);
-  }
-  const byStatus = [...statusMap.entries()]
-    .map(([status, count]) => ({ status, count }))
-    .sort((a, b) => b.count - a.count);
 
   // Категория с нормализацией legacy (prodaja -> pokupka), пусто остаётся "—"
   const normCat = (d: RawDeal): string => (d.category ? normalizeDealCategory(d.category) : "—");
@@ -327,13 +319,14 @@ export async function GET(request: NextRequest) {
 
   // Топ брокеров по закрытым комиссиям (без брокера — пропускаем)
   const brokerMap = new Map<string, { revenue: number; count: number }>();
+  // Совместные сделки делятся по долям участников; обычные идут основному брокеру целиком
   for (const d of closed) {
-    const b = (d.broker || "").trim();
-    if (!b) continue;
-    const cur = brokerMap.get(b) || { revenue: 0, count: 0 };
-    cur.revenue += dealCommission(d);
-    cur.count += 1;
-    brokerMap.set(b, cur);
+    for (const share of creditShares(dealCommission(d), d.broker || "", d.commission_split)) {
+      const cur = brokerMap.get(share.name) || { revenue: 0, count: 0 };
+      cur.revenue += share.amount;
+      cur.count += 1;
+      brokerMap.set(share.name, cur);
+    }
   }
   const topBrokers = [...brokerMap.entries()]
     .map(([broker, v]) => ({ broker, ...v }))
@@ -350,11 +343,8 @@ export async function GET(request: NextRequest) {
       winRate: Math.round(winRate * 10) / 10,
       lostDeals: lost.length,
       lostClients,
-      pipeline,
-      activeCount: active.length,
     },
     monthly: buckets,
-    byStatus,
     byCategory,
     byBrokerCategory,
     byType,

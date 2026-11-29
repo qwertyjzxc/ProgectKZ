@@ -9,7 +9,7 @@ import PhoneInput from "@/components/PhoneInput";
 import MoneyInput from "@/components/MoneyInput";
 import { getReference } from "@/lib/ref-cache";
 import { SHYMKENT_DISTRICTS, SHYMKENT_JK } from "@/lib/shymkent";
-import { type Deal, type DealFormValues, DEAL_STATUSES, defaultAreaUnit } from "@/lib/deal-types";
+import { type Deal, type DealFormValues, defaultAreaUnit } from "@/lib/deal-types";
 import { CONTRACT_KINDS } from "@/lib/client-status";
 import { toISODate } from "@/lib/format";
 import { fileViewHref } from "@/lib/file-links";
@@ -41,7 +41,8 @@ export default function DealFormModal({ deal, onClose, onSave, dealType, categor
   const [whoLives, setWhoLives] = useState(deal?.who_lives || "");
   const [peopleCount, setPeopleCount] = useState(deal?.people_count ? String(deal.people_count) : "1");
   const [notes, setNotes] = useState(deal?.notes || "");
-  const [completed, setCompleted] = useState(deal?.completed || "В процессе");
+  // Статусов у сделок нет: новая сделка сразу закрытая (так её учитывают главная и аналитика)
+  const completed = deal?.completed || "Сделка";
   // В БД лежит DD.MM.YYYY или ISO — <input type="date"> принимает только YYYY-MM-DD,
   // иначе поле молча пустеет и «Сохранить» стирает дату завершения.
   const [completionDate, setCompletionDate] = useState(deal?.completion_date ? toISODate(deal.completion_date) : "");
@@ -297,10 +298,6 @@ export default function DealFormModal({ deal, onClose, onSave, dealType, categor
                 <div><label className="text-xs text-gray-500 mb-1 block">Кол-во человек</label><Input value={peopleCount} onChange={e => setPeopleCount(e.target.value)} type="number" placeholder="1" className="text-sm" /></div>
               </>
             )}
-            <div>
-              <label className="text-xs text-gray-500 mb-1 block">Статус</label>
-              <select value={completed} onChange={e => setCompleted(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Без статуса</option>{DEAL_STATUSES.map(s => <option key={s}>{s}</option>)}</select>
-            </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Дата завершения</label><Input type="date" value={completionDate} onChange={e => setCompletionDate(e.target.value)} className="text-sm" /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Брокер</label><Input value={broker} onChange={e => setBroker(e.target.value)} placeholder="Имя брокера" className="text-sm" /></div>
           </div>

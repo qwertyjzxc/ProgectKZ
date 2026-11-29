@@ -26,8 +26,15 @@ const CLIENT_TYPE_TO_CAT: Record<string, string> = {
 
 export function clientListLink(clientCategory: unknown, rowType: unknown, id?: number | null): string {
   const base = clientCategory === "prodaja" ? "/clients/sell" : "/clients";
-  const cat = CLIENT_TYPE_TO_CAT[String(rowType || "")];
+  // Тип не распознан (пустой/нестандартный) — всё равно открываем список: карточка
+  // подтягивается по id, а без cat страница показывала бы выбор категории.
+  const cat = CLIENT_TYPE_TO_CAT[String(rowType || "")] ?? (id ? "apartments" : undefined);
   return (cat ? `${base}?cat=${cat}` : base) + (id ? `${cat ? "&" : "?"}view=${id}` : "");
+}
+
+// Задача: /tasks?view=<id> открывает её карточку редактирования.
+export function taskListLink(id?: number | null): string {
+  return id ? `/tasks?view=${id}` : "/tasks";
 }
 
 // Наши объекты: id — UUID, related_id (int) не подходит — только view= в URL.

@@ -3,14 +3,14 @@
 import { useState, useEffect, useCallback } from "react";
 import { useEscapeKey } from "@/lib/use-escape";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { formatMoney, formatDateOnly } from "@/lib/format";
 import { formatPhone } from "@/components/PhoneInput";
-import { type Deal, completedColors, DEAL_TABLE_MAP } from "@/lib/deal-types";
+import { type Deal, DEAL_TABLE_MAP } from "@/lib/deal-types";
 import type { ActivityEntry } from "@/lib/activity";
 import { fileViewHref } from "@/lib/file-links";
-import { CalendarDays, CheckCircle2, ListTodo, Edit3, X, History, Loader2, Trash2, Home, MapPin, Building2, Ruler, Briefcase, FileText, Banknote, Phone, User, Users } from "lucide-react";
+import { parseSplit } from "@/lib/deal-split";
+import { CalendarDays, ListTodo, Edit3, X, History, Loader2, Trash2, Home, MapPin, Building2, Ruler, Briefcase, FileText, Banknote, Phone, User, Users } from "lucide-react";
 
 function getInitials(name: string): string {
   return name.split(" ").filter(Boolean).map(w => w[0]).join("").slice(0, 2).toUpperCase();
@@ -63,14 +63,14 @@ function getDealTypeCardLabel(storedType: string | undefined, dealType: string |
   return storedType || getDealTypeLabel(dealType || "", category);
 }
 
-export default function DealViewModal({ deal: viewDeal, dealType, category, onClose, onEdit, onAssign, onComplete }: {
+export default function DealViewModal({ deal: viewDeal, dealType, category, onClose, onEdit, onAssign }: {
   deal: Deal;
   dealType?: string;
   category?: string;
   onClose: () => void;
   onEdit: (d: Deal) => void;
   onAssign: () => void;
-  onComplete: (d: Deal) => void;
+  onComplete?: (d: Deal) => void;
 }) {
   useEscapeKey(onClose);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
@@ -110,18 +110,10 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, onCl
             <div className="min-w-0">
               <h2 className="text-xl font-bold text-gray-900 truncate">{viewDeal.name || "Без имени"}</h2>
               <div className="flex items-center gap-3 mt-2">
-                <Badge className={"text-sm px-3 py-1 " + (completedColors[viewDeal.completed || ""] || "bg-gray-100 text-gray-700")}>
-                  {viewDeal.completed || "Без статуса"}
-                </Badge>
                 <span className="text-sm text-gray-500 flex items-center gap-1"><CalendarDays className="w-4 h-4" />{viewDeal.date ? formatDateOnly(viewDeal.date) : "—"}</span>
               </div>
             </div>
             <div className="flex gap-2 shrink-0">
-              {viewDeal.completed !== "Сделка" && viewDeal.completed !== "Завершено" && (
-                <Button className="bg-green-600 hover:bg-green-700" size="sm" onClick={() => onComplete(viewDeal)}>
-                  <CheckCircle2 className="w-4 h-4 mr-1" />Закрыть сделку
-                </Button>
-              )}
               <Button className="bg-blue-600 hover:bg-blue-700" size="sm" onClick={onAssign}>
                 <ListTodo className="w-4 h-4 mr-1" />Назначить задачу
               </Button>
@@ -200,6 +192,7 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, onCl
               <DetailItem icon={FileText} label="Номер договора" value={viewDeal.contract} />
               {viewDeal.contract_kind && <DetailItem icon={FileText} label="Вид договора" value={viewDeal.contract_kind} />}
               <DetailItem icon={Banknote} label="Сумма сделки" value={viewDeal.amount ? formatMoney(viewDeal.amount) : null} />
+              <DetailItem icon={Banknote} label="Комиссия агентства" value={viewDeal.commission ? formatMoney(viewDeal.commission) : null} />
               <DetailItem icon={Home} label="Стадия" value={viewDeal.stage} />
               <DetailItem icon={CalendarDays} label="Дата обращения" value={viewDeal.date ? formatDateOnly(viewDeal.date) : null} />
               <DetailItem icon={CalendarDays} label="Дата завершения" value={viewDeal.completion_date ? formatDateOnly(viewDeal.completion_date) : null} />
@@ -211,6 +204,27 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, onCl
               <DetailItem icon={Users} label="Кол-во человек" value={viewDeal.people_count} />
               <DetailItem icon={User} label="Брокер" value={viewDeal.broker} />
             </CardSection>
+            {(() => {
+              const split = parseSplit(viewDeal.commission_split);
+              if (!split) return null;
+              return (
+                <div className="bg-gray-50 rounded-xl p-4">
+                  <p className="text-xs text-gray-500 mb-2 flex items-center gap-1"><Users className="w-3.5 h-3.5" />Совместная сделка — деление комиссии</p>
+                  <div className="space-y-1.5">
+                    {split.participants.map((p, i) => (
+                      <div key={i} className="flex items-center justify-between gap-3 text-sm">
+                        <span className="min-w-0 truncate text-gray-800">{p.name} <span className="text-gray-400">· {p.kind === "external" ? "внешний, " : ""}{p.role}</span></span>
+                        <span className="shrink-0 tabular-nums text-gray-900"><b>{p.percent} %</b> · {formatMoney(p.amount)}</span>
+                      </div>
+                    ))}
+                    <div className="flex items-center justify-between gap-3 text-sm border-t pt-1.5">
+                      <span className="text-gray-800">Компания</span>
+                      <span className="shrink-0 tabular-nums text-gray-900"><b>{split.company_percent} %</b> · {formatMoney(split.company_amount)}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
             {viewDeal.notes && (
               <div className="bg-gray-50 rounded-xl p-4">
                 <p className="text-xs text-gray-500 mb-1 flex items-center gap-1"><FileText className="w-3.5 h-3.5" />Заметки</p>

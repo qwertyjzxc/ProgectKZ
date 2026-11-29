@@ -7,6 +7,7 @@ import { notifyAll, getActorUserId } from "@/lib/notify";
 import { dealListLink } from "@/lib/notify-links";
 import { isAdminUser } from "@/lib/admin";
 import { normalizeDealCategory } from "@/lib/deal-types";
+import { cleanParticipants, validateParticipants, computeSplit, parseSplit } from "@/lib/deal-split";
 
 const TABLE_MAP: Record<string, string> = {
   kvartiry: "deals_kvartiry",
@@ -80,6 +81,22 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     restrictions: body.restrictions,
     completion_date: body.completion_date,
   };
+  // Разбивка комиссии: явная правка — проверяем и пересчитываем; а если поменялась
+  // только комиссия, пересчитываем суммы по сохранённым процентам, чтобы они не устарели.
+  const commissionNow = body.commission !== undefined ? Number(body.commission) || 0 : Number(existing?.commission) || 0;
+  if (body.commission_split !== undefined) {
+    if (body.commission_split === null) {
+      updateRow.commission_split = null;
+    } else {
+      const rows = cleanParticipants(body.commission_split.participants);
+      const splitError = validateParticipants(rows);
+      if (splitError) return NextResponse.json({ error: splitError }, { status: 400 });
+      updateRow.commission_split = computeSplit(commissionNow, rows);
+    }
+  } else if (body.commission !== undefined && existing?.commission_split) {
+    const saved = parseSplit(existing.commission_split);
+    if (saved) updateRow.commission_split = computeSplit(commissionNow, saved.participants);
+  }
   const { data, error } = await updateWithColumnFallback(
     supabase as unknown as { from: (table: string) => unknown },
     table,

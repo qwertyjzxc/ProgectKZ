@@ -88,9 +88,11 @@ export default function OwnerCategoryContent({ category, onBack }: { category: O
   const viewParam = searchParams.get("view");
   const [lastViewParam, setLastViewParam] = useState<string | null>(null);
   if (viewParam && viewParam !== lastViewParam && owners.length > 0) {
-    setLastViewParam(viewParam);
     const target = owners.find(o => o.id === Number(viewParam));
-    if (target) setViewOwner(target);
+    if (target) {
+      setLastViewParam(viewParam);
+      setViewOwner(target);
+    }
   } else if (!viewParam && lastViewParam) {
     // URL уже почищен закрытием — сбрасываем guard для повторного клика
     setLastViewParam(null);

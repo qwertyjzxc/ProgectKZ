@@ -172,7 +172,7 @@ export default function DashboardHeader() {
   const profileAvatarClass = colorMap[avatarColor] || colorMap.blue;
 
   return (
-    <header className="relative z-20 bg-white border-b h-16 flex items-center px-6 gap-3 shrink-0">
+    <header className="relative z-30 bg-white border-b h-16 flex items-center px-6 gap-3 shrink-0">
       <GlobalSearch />
       <div className="flex items-center gap-2 ml-auto">
         {/* Notifications */}

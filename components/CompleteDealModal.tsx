@@ -1,11 +1,18 @@
 "use client";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { X, Loader2, CheckCircle2 } from "lucide-react";
+import { X, Loader2, CheckCircle2, Plus, Trash2 } from "lucide-react";
 import MoneyInput from "@/components/MoneyInput";
+import Combobox from "@/components/Combobox";
 import { useEscapeKey } from "@/lib/use-escape";
-import { todayLocalISO } from "@/lib/format";
+import { todayLocalISO, formatMoney } from "@/lib/format";
+import { useProfile, profileName } from "@/lib/profile-context";
+import { PARTICIPANT_ROLES, cleanParticipants, validateParticipants, type ParticipantKind } from "@/lib/deal-split";
+
+interface PartRow { kind: ParticipantKind; name: string; role: string; percent: string }
+
+const pctOf = (v: string) => { const n = parseFloat(String(v).replace(",", ".")); return Number.isFinite(n) ? n : 0; };
 
 const PAYMENT_OPTIONS = ["Наличные", "Перечисление", "QR", "Удаленка"];
 
@@ -74,6 +81,27 @@ export default function CompleteDealModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  // Совместная сделка: участники делят комиссию агентства, остаток — компании
+  const { allProfiles } = useProfile();
+  const employeeNames = useMemo(() => allProfiles.map(p => profileName(p)).filter(Boolean).sort(), [allProfiles]);
+  const [joint, setJoint] = useState(false);
+  const [parts, setParts] = useState<PartRow[]>([]);
+  const commissionNum = parseFloat(commission) || 0;
+  const totalPercent = parts.reduce((a, r) => a + pctOf(r.percent), 0);
+  const companyPercent = Math.max(0, Math.round((100 - totalPercent) * 100) / 100);
+  const companyAmount = Math.max(0, commissionNum - parts.reduce((a, r) => a + (commissionNum * pctOf(r.percent)) / 100, 0));
+
+  const toggleJoint = (on: boolean) => {
+    setJoint(on);
+    if (on && parts.length === 0) {
+      setParts([
+        { kind: "employee", name: client.broker || "", role: "Брокер", percent: "" },
+        { kind: "employee", name: "", role: "Брокер", percent: "" },
+      ]);
+    }
+  };
+  const updatePart = (i: number, patch: Partial<PartRow>) => setParts(prev => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!completionDate) return setError("Укажите дату завершения сделки");
@@ -81,6 +109,11 @@ export default function CompleteDealModal({
     if (!contract.trim()) return setError("Укажите номер договора");
     if (!payment) return setError("Укажите способ оплаты");
     if (!commission && commission.trim() === "") return setError("Укажите сумму комиссии агентства");
+    if (joint) {
+      if (parts.some(r => !r.name.trim() && r.percent.trim())) return setError("Укажите имя участника или удалите строку");
+      const splitError = validateParticipants(cleanParticipants(parts));
+      if (splitError) return setError(splitError);
+    }
 
     setLoading(true);
     setError("");
@@ -105,6 +138,7 @@ export default function CompleteDealModal({
           amount: parseFloat(amount) || 0,
           commission: parseFloat(commission) || 0,
           owner_name: ownerName,
+          ...(joint ? { commission_split: { participants: parts } } : {}),
           stage: "Сделка закрыта",
           completed: "Сделка",
           // Дата обращения — дата клиента, а не день закрытия
@@ -179,7 +213,7 @@ export default function CompleteDealModal({
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg border" onClick={e => e.stopPropagation()}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg border max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b">
           <h2 className="text-lg font-bold">Завершить сделку</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
@@ -246,6 +280,58 @@ export default function CompleteDealModal({
               <label className="text-xs text-gray-500 mb-1 block">Собственник</label>
               <Input value={ownerName} onChange={e => setOwnerName(e.target.value)} placeholder="Имя собственника" className="text-sm" />
             </div>
+          </div>
+
+          <div className="rounded-xl border p-3 space-y-3">
+            <label className="flex items-center gap-2 text-sm font-medium text-gray-800 cursor-pointer">
+              <input type="checkbox" checked={joint} onChange={e => toggleJoint(e.target.checked)} className="w-4 h-4" />
+              Совместная сделка
+            </label>
+            {joint && (
+              <div className="space-y-3">
+                <p className="text-xs text-gray-500">Процент считается от комиссии агентства. Остаток достаётся компании.</p>
+                {parts.map((r, i) => {
+                  const amt = (commissionNum * pctOf(r.percent)) / 100;
+                  return (
+                    <div key={i} className="rounded-lg bg-gray-50 p-2 space-y-2">
+                      <div className="flex gap-2 items-center">
+                        <select value={r.kind} onChange={e => updatePart(i, { kind: e.target.value as ParticipantKind, name: "" })} className="h-9 rounded-lg border px-2 text-sm w-32 shrink-0">
+                          <option value="employee">Сотрудник</option>
+                          <option value="external">Внешний</option>
+                        </select>
+                        <div className="flex-1 min-w-0">
+                          {r.kind === "employee" ? (
+                            <Combobox value={r.name} onChange={v => updatePart(i, { name: v })} options={employeeNames} placeholder="Выберите сотрудника" />
+                          ) : (
+                            <Input value={r.name} onChange={e => updatePart(i, { name: e.target.value })} placeholder="Имя партнёра" className="text-sm" />
+                          )}
+                        </div>
+                        <Button type="button" variant="ghost" size="icon" onClick={() => setParts(prev => prev.filter((_, idx) => idx !== i))} aria-label="Удалить участника">
+                          <Trash2 className="w-4 h-4 text-gray-400" />
+                        </Button>
+                      </div>
+                      <div className="flex gap-2 items-center">
+                        <select value={r.role} onChange={e => updatePart(i, { role: e.target.value })} className="h-9 rounded-lg border px-2 text-sm flex-1 min-w-0">
+                          {PARTICIPANT_ROLES.map(o => <option key={o}>{o}</option>)}
+                        </select>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Input value={r.percent} onChange={e => updatePart(i, { percent: e.target.value.replace(/[^\d.,]/g, "") })} inputMode="decimal" placeholder="0" className="text-sm w-20 text-right" />
+                          <span className="text-sm text-gray-500">%</span>
+                        </div>
+                        <span className="text-sm font-medium text-gray-800 w-28 text-right tabular-nums shrink-0">{amt ? formatMoney(amt) : "—"}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+                <Button type="button" variant="outline" size="sm" onClick={() => setParts(prev => [...prev, { kind: "employee", name: "", role: "Брокер", percent: "" }])} className="gap-1">
+                  <Plus className="w-4 h-4" />Добавить участника
+                </Button>
+                <div className={"flex items-center justify-between rounded-lg px-3 py-2 text-sm " + (totalPercent > 100 ? "bg-red-50 text-red-700" : "bg-blue-50 text-blue-800")}>
+                  <span>Компания: <b>{totalPercent > 100 ? "—" : companyPercent + " %"}</b></span>
+                  <b className="tabular-nums">{totalPercent > 100 ? "сумма больше 100%" : formatMoney(companyAmount)}</b>
+                </div>
+              </div>
+            )}
           </div>
 
           {error && <p className="text-sm text-red-600">{error}</p>}

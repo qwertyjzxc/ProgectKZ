@@ -8,6 +8,7 @@ import { dealListLink } from "@/lib/notify-links";
 import { formatMoney, todayRuAlmaty, toISODate } from "@/lib/format";
 import { isAdminUser } from "@/lib/admin";
 import { normalizeDealCategory, defaultAreaUnit } from "@/lib/deal-types";
+import { cleanParticipants, validateParticipants, computeSplit } from "@/lib/deal-split";
 
 const TABLE_MAP: Record<string, string> = {
   kvartiry: "deals_kvartiry",
@@ -96,8 +97,23 @@ export async function POST(request: NextRequest) {
     contract_date: toISODate(body.contract_date) || "",
     contract_status: body.contract_status || "",
   };
+  // Совместная сделка: суммы и долю компании считаем здесь, из процентов участников
+  let wantSplit = false;
+  if (body.commission_split) {
+    const rows = cleanParticipants(body.commission_split.participants);
+    const splitError = validateParticipants(rows);
+    if (splitError) return NextResponse.json({ error: splitError }, { status: 400 });
+    row.commission_split = computeSplit(Number(row.commission) || 0, rows);
+    wantSplit = true;
+  }
   const { data, error } = await insertWithColumnFallback(supabase as unknown as { from: (table: string) => unknown }, table, row);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Колонки commission_split нет в БД: вставка её молча отбросила бы. Не оставляем
+  // сделку без долей — откатываем и просим применить миграцию.
+  if (wantSplit && data && !("commission_split" in data)) {
+    await supabase.from(table).delete().eq("id", data.id);
+    return NextResponse.json({ error: "В базе нет колонки commission_split. Выполните supabase-deal-split.sql в Supabase SQL Editor." }, { status: 500 });
+  }
   // Журнал и уведомления — после ответа
   const created = data;
   const dealLink = dealListLink(body.dealType || body.type, body.category, data.id);

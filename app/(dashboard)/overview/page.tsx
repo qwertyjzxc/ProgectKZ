@@ -4,7 +4,7 @@ import { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  LayoutDashboard, AlertCircle, CalendarDays, UserPlus, Handshake, UserCheck,
+  LayoutDashboard, AlertCircle, CalendarDays, UserPlus, UserCheck,
   History, ChevronRight, Loader2, CheckCircle2,
 } from "lucide-react";
 import { useProfile, profileName } from "@/lib/profile-context";
@@ -28,7 +28,7 @@ interface DealItem {
   id: number;
   client: string;
   type: string;
-  amount: number;
+  commission: number;
   stage: string;
   completion_date: string;
   responsible: string;
@@ -44,10 +44,9 @@ interface ActivityLine {
 }
 
 interface OverviewData {
-  stats: { newClientsToday: number; dueToday: number; overdue: number; activeDeals: number | null };
+  stats: { newClientsToday: number; dueToday: number; overdue: number };
   attention: AttentionGroup[];
   myTasks: MyTask[];
-  dealsInWork: DealItem[];
   dealsDone: DealItem[];
   recentActivity: ActivityLine[];
 }
@@ -170,33 +169,10 @@ function MyTasksBlock({ tasks }: { tasks: MyTask[] }) {
   );
 }
 
-function DealsInWorkBlock({ deals }: { deals: DealItem[] }) {
-  return (
-    <Card>
-      <CardTitle icon={Handshake} iconClass="text-blue-600" title="Сделки в работе" hint="Ещё не завершены" action={{ href: "/deals", label: "Все сделки" }} />
-      {deals.length === 0 ? (
-        <p className="text-sm text-gray-400">Сделок в работе нет</p>
-      ) : (
-        <div className="space-y-1">
-          {deals.map(d => (
-            <Link key={d.type + d.id} href={d.href} className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-gray-50 transition-colors">
-              <span className="flex-1 min-w-0">
-                <span className="block text-sm font-medium text-gray-900 truncate">{d.client}</span>
-                <span className="block text-xs text-gray-400 truncate mt-0.5">{[d.type, d.stage].filter(Boolean).join(" · ")}</span>
-              </span>
-              <span className="text-sm font-semibold text-gray-900 shrink-0">{d.amount ? formatMoney(d.amount) : "—"}</span>
-            </Link>
-          ))}
-        </div>
-      )}
-    </Card>
-  );
-}
-
 function DealsDoneBlock({ deals }: { deals: DealItem[] }) {
   return (
     <Card>
-      <CardTitle icon={CheckCircle2} iconClass="text-green-600" title="Последние завершённые сделки" hint="Видно только руководителю и админу" />
+      <CardTitle icon={CheckCircle2} iconClass="text-green-600" title="Последние сделки" hint="Видно только руководителю и админу" />
       {deals.length === 0 ? (
         <p className="text-sm text-gray-400">Завершённых сделок пока нет</p>
       ) : (
@@ -206,7 +182,7 @@ function DealsDoneBlock({ deals }: { deals: DealItem[] }) {
               <tr className="text-left text-xs text-gray-400">
                 <th className="font-medium px-3 pb-2">Клиент</th>
                 <th className="font-medium px-3 pb-2">Тип недвижимости</th>
-                <th className="font-medium px-3 pb-2 text-right">Сумма</th>
+                <th className="font-medium px-3 pb-2 text-right">Комиссия</th>
                 <th className="font-medium px-3 pb-2">Дата завершения</th>
                 <th className="font-medium px-3 pb-2">Ответственный</th>
               </tr>
@@ -216,7 +192,7 @@ function DealsDoneBlock({ deals }: { deals: DealItem[] }) {
                 <tr key={d.type + d.id} className="border-t border-gray-100 hover:bg-gray-50">
                   <td className="px-3 py-2 max-w-[160px] truncate"><Link href={d.href} className="font-medium text-gray-900 hover:text-blue-600">{d.client}</Link></td>
                   <td className="px-3 py-2 text-gray-600">{d.type}</td>
-                  <td className="px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap">{d.amount ? formatMoney(d.amount) : "—"}</td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap">{d.commission ? formatMoney(d.commission) : "—"}</td>
                   <td className="px-3 py-2 text-gray-600 whitespace-nowrap">{d.completion_date ? formatDateOnly(d.completion_date) : "—"}</td>
                   <td className="px-3 py-2 text-gray-600 truncate max-w-[140px]">{d.responsible || "—"}</td>
                 </tr>
@@ -278,8 +254,7 @@ function OverviewContent() {
   const stats = [
     { label: "Новые клиенты сегодня", value: data?.stats.newClientsToday ?? "—", icon: UserPlus, alert: false, href: "/clients" },
     { label: "Задачи на сегодня", value: data?.stats.dueToday ?? "—", icon: CalendarDays, alert: false, href: "/tasks" },
-    { label: "Просрочено", value: data?.stats.overdue ?? "—", icon: AlertCircle, alert: (data?.stats.overdue || 0) > 0, href: "/tasks" },
-    ...(isAdmin ? [{ label: "Активные сделки", value: data?.stats.activeDeals ?? "—", icon: Handshake, alert: false, href: "/deals" }] : []),
+    { label: "Просроченные задачи", value: data?.stats.overdue ?? "—", icon: AlertCircle, alert: (data?.stats.overdue || 0) > 0, href: "/tasks" },
   ];
 
   return (
@@ -304,7 +279,7 @@ function OverviewContent() {
         </div>
       ) : (
         <>
-          <div className={"grid grid-cols-2 gap-4 " + (isAdmin ? "xl:grid-cols-4" : "xl:grid-cols-3")}>
+          <div className={"grid grid-cols-2 gap-4 xl:grid-cols-3"}>
             {stats.map(s => (
               <button
                 key={s.label}
@@ -328,10 +303,7 @@ function OverviewContent() {
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
             {isAdmin ? (
-              <div className="space-y-4">
-                <DealsInWorkBlock deals={data.dealsInWork} />
-                <DealsDoneBlock deals={data.dealsDone} />
-              </div>
+              <DealsDoneBlock deals={data.dealsDone} />
             ) : null}
             <div className={isAdmin ? "" : "xl:col-span-2"}>
               <ActivityBlock lines={data.recentActivity} />

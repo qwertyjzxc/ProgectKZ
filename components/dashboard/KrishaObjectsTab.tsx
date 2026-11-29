@@ -118,6 +118,8 @@ export default function KrishaObjectsTab() {
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Krisha.kz не ответил — список взят из базы: пометка с датой последней синхронизации
+  const [dbNote, setDbNote] = useState("");
 
   const [inactivePage, setInactivePage] = useState(1);
   const [inactiveData, setInactiveData] = useState<PageData | null>(null);
@@ -145,6 +147,12 @@ export default function KrishaObjectsTab() {
           setItems(d.items);
           setTotalPages(d.totalPages || 1);
           setError("");
+          if (d.source === "db") {
+            const when = d.syncedAt ? new Date(d.syncedAt).toLocaleDateString("ru-RU") : "дата неизвестна";
+            setDbNote(`Krisha.kz сейчас не отвечает (${d.reason || "ошибка"}). Показаны объявления из базы, последнее обновление: ${when}. Фильтры применены не полностью: учитываются сделка, тип, район, бюджет и «Наши».`);
+          } else {
+            setDbNote("");
+          }
         } else if (d.error) {
           setError(d.error);
         }
@@ -253,6 +261,10 @@ export default function KrishaObjectsTab() {
           <span className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4" />{notice}</span>
           <button onClick={() => setNotice("")} className="text-green-600 hover:text-green-800"><X className="w-4 h-4" /></button>
         </div>
+      )}
+
+      {dbNote && (
+        <div className="mt-4 bg-amber-50 text-amber-800 rounded-xl border border-amber-200 px-4 py-3 text-sm">{dbNote}</div>
       )}
 
       {error && (

@@ -5,13 +5,12 @@ import dynamic from "next/dynamic";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { useEscapeKey } from "@/lib/use-escape";
 import Combobox from "@/components/Combobox";
 import DatePicker from "@/components/DatePicker";
 import { SHYMKENT_DISTRICTS, SHYMKENT_JK } from "@/lib/shymkent";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, MoreHorizontal, Trash2, Edit3, Filter, X, Loader2, Check, Banknote, CalendarDays, Square, CheckSquare, ArrowLeft, History, ListTodo, Upload, FileText, CheckCircle2, Home, MapPin, Ruler, Briefcase, Phone, User, Users, Building2, Eye } from "lucide-react";
+import { Plus, MoreHorizontal, Trash2, Edit3, Filter, X, Loader2, Banknote, CalendarDays, Square, CheckSquare, ArrowLeft, History, ListTodo, Upload, FileText, CheckCircle2, Home, MapPin, Ruler, Briefcase, Phone, User, Users, Building2, Eye } from "lucide-react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import DealCategorySelector from "@/components/DealCategorySelector";
 import DealTypeSelector, { DEAL_CATEGORY_LABELS } from "@/components/DealTypeSelector";
@@ -23,8 +22,7 @@ const CompleteDealModalForDealDyn = dynamic(() => import("@/components/CompleteD
 import MoneyInput from "@/components/MoneyInput";
 import { formatPhone, phoneToWa } from "@/components/PhoneInput";
 import { formatMoney, formatDateOnly } from "@/lib/format";
-import { type Deal, type DealFormValues, DEAL_STATUSES, completedColors, DEAL_TABLE_MAP, normalizeDealCategory, defaultAreaUnit } from "@/lib/deal-types";
-import PillSettingsGear, { usePillVisibility } from "@/components/PillSettingsGear";
+import { type Deal, type DealFormValues, DEAL_TABLE_MAP, normalizeDealCategory, defaultAreaUnit } from "@/lib/deal-types";
 import { useProfile } from "@/lib/profile-context";
 import { getReference } from "@/lib/ref-cache";
 
@@ -52,24 +50,6 @@ function dealKindLabel(category?: string): string {
   if (category === "prodaja" || category === "pokupka") return "Продажа";
   return category;
 }
-
-const STATUS_STAT_COLORS: Record<string, string> = {
-  "В процессе": "text-yellow-600",
-  "Завершено": "text-green-600",
-  "Отказ": "text-red-500",
-  "Заморожено": "text-blue-600",
-  "Подписание договора": "text-indigo-600",
-  "Оплата": "text-cyan-600",
-  "VIP Клиент": "text-amber-600",
-  "Перспективный": "text-emerald-600",
-  "Думает": "text-orange-600",
-  "Проблемный": "text-rose-600",
-  "Новый собственник": "text-violet-600",
-  "Оценка объекта": "text-sky-600",
-  "Заключение договора": "text-indigo-600",
-  "Упаковка + Маркетинг": "text-teal-600",
-  "Сделка": "text-green-600",
-};
 
 function parseDateStr(s: string): number {
   const parts = (s || "").split(" ");
@@ -112,9 +92,11 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   const dealViewParam = dealsSearchParams.get("view");
   const [lastDealViewParam, setLastDealViewParam] = useState<string | null>(null);
   if (dealViewParam && dealViewParam !== lastDealViewParam && deals.length > 0) {
-    setLastDealViewParam(dealViewParam);
     const target = deals.find(d => d.id === Number(dealViewParam));
-    if (target) setViewDeal(target);
+    if (target) {
+      setLastDealViewParam(dealViewParam);
+      setViewDeal(target);
+    }
   } else if (!dealViewParam && lastDealViewParam) {
     // URL уже почищен закрытием — сбрасываем guard для повторного клика
     setLastDealViewParam(null);
@@ -134,8 +116,6 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   useEscapeKey(closeViewDeal, viewDeal !== null);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [filterStage, setFilterStage] = useState("");
-  const dealPillVis = usePillVisibility("deals");
   const [filterClient, setFilterClient] = useState("");
   const [filterDistrict, setFilterDistrict] = useState("");
   const [filterRooms, setFilterRooms] = useState("");
@@ -158,7 +138,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [singleDelete, setSingleDelete] = useState<Deal | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const totalCols = (isZemlya ? 12 : isPomescheniya ? 15 : 11) + (deleteMode ? 1 : 0);
+  const totalCols = (isZemlya ? 11 : isPomescheniya ? 14 : 10) + (deleteMode ? 1 : 0);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [completeDealTarget, setCompleteDealTarget] = useState<Deal | null>(null);
   const [showTask, setShowTask] = useState(false);
@@ -207,11 +187,10 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     setSelectedIds(new Set());
   };
 
-  const hasActiveFilters = filterStage || filterClient || filterDistrict || filterRooms || filterAreaMin || filterAreaMax || filterAddress || filterJk || filterBroker || filterAmountMin || filterAmountMax || filterDateFrom || filterDateTo;
+  const hasActiveFilters = filterClient || filterDistrict || filterRooms || filterAreaMin || filterAreaMax || filterAddress || filterJk || filterBroker || filterAmountMin || filterAmountMax || filterDateFrom || filterDateTo;
 
   const resetAllFilters = () => {
     setSearchQuery("");
-    setFilterStage("");
     setFilterClient("");
     setFilterDistrict("");
     setFilterRooms("");
@@ -267,8 +246,8 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     if (filterBroker) {
       result = result.filter(d => smartMatch(d.broker, filterBroker));
     }
-    if (filterAmountMin) result = result.filter(d => d.amount >= Number(filterAmountMin));
-    if (filterAmountMax) result = result.filter(d => d.amount <= Number(filterAmountMax));
+    if (filterAmountMin) result = result.filter(d => (d.commission || 0) >= Number(filterAmountMin));
+    if (filterAmountMax) result = result.filter(d => (d.commission || 0) <= Number(filterAmountMax));
     if (filterDateFrom) {
       const t = parseDateStr(filterDateFrom);
       if (!isNaN(t)) result = result.filter(d => parseDateStr(d.date) >= t);
@@ -280,11 +259,8 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     return result;
   }, [deals, searchQuery, filterClient, filterDistrict, filterRooms, filterAreaMin, filterAreaMax, filterAddress, filterJk, filterBroker, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo]);
 
-  const filtered = useMemo(() => {
-    if (filterStage) return stageBase.filter(d => d.completed === filterStage);
-    // Без фильтров показываем всё, включая завершённые
-    return stageBase;
-  }, [stageBase, filterStage]);
+  // Статусов у сделок нет: все записи — закрытые сделки
+  const filtered = stageBase;
 
   const handleAdd = async (data: DealFormValues) => {
     setSaveError(null);
@@ -406,30 +382,6 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
       {/* Filter panel */}
       {showFilters && (
         <div className="mb-4 p-4 bg-white rounded-xl border shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider w-20 shrink-0">Статус</span>
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { value: "", label: "Активные" },
-                ...DEAL_STATUSES.map(s => ({ value: s, label: s })),
-              ].map(opt => (
-                <button
-                  key={opt.value}
-                  onClick={() => setFilterStage(opt.value)}
-                  className={
-                    "px-3 py-1.5 rounded-full text-xs font-medium border transition-all " +
-                    (filterStage === opt.value
-                      ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                      : "bg-white text-gray-600 border-gray-200 hover:border-gray-300 hover:bg-gray-50")
-                  }
-                >
-                  {opt.label}
-                  {filterStage === opt.value && <Check className="w-3 h-3 inline ml-1" />}
-                </button>
-              ))}
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Клиент</label>
@@ -464,7 +416,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
               </div>
             </div>
             <div>
-              <label className="text-xs text-gray-500 mb-1 block">Сумма сделки, ₸</label>
+              <label className="text-xs text-gray-500 mb-1 block">Сумма комиссии, ₸</label>
               <div className="flex items-center gap-2">
                 <MoneyInput value={filterAmountMin} onChange={setFilterAmountMin} placeholder="От" className="w-full h-9" />
                 <span className="text-xs text-gray-400">—</span>
@@ -491,15 +443,8 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
         </div>
       )}
 
-      {/* Stats — клик по статусу фильтрует таблицу, повторный клик снимает */}
       <div className="flex flex-wrap items-center gap-1.5 mb-3">
-        <PillSettingsGear statuses={DEAL_STATUSES} hidden={dealPillVis.hidden} onToggle={dealPillVis.toggle} onReset={dealPillVis.reset} />
-        <button
-          type="button"
-          onClick={() => setFilterStage("")}
-          title="Показать все, кроме завершённых"
-          className="flex items-center gap-1.5 rounded-full bg-blue-600 text-white px-3 py-1 text-xs font-medium hover:bg-blue-700 transition-colors"
-        >
+        <span className="flex items-center gap-1.5 rounded-full bg-blue-600 text-white px-3 py-1 text-xs font-medium">
           <span>Всего</span>
           <span className="font-bold">
             {filtered.length}
@@ -507,29 +452,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
               <span className="font-normal opacity-70"> из {stageBase.length}</span>
             )}
           </span>
-        </button>
-        {DEAL_STATUSES.filter(s => !dealPillVis.hidden.includes(s) || filterStage === s).map(s => {
-          const count = stageBase.filter(d => d.completed === s).length;
-          const active = filterStage === s;
-          return (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setFilterStage(active ? "" : s)}
-              title={active ? "Снять фильтр" : "Показать только «" + s + "»"}
-              className={
-                "flex items-center gap-1.5 rounded-full px-3 py-1 text-xs transition-colors "
-                + (active
-                  ? "bg-blue-50 border border-blue-300 text-blue-700 font-medium"
-                  : "bg-white border border-gray-200 text-gray-500 hover:border-blue-200 hover:text-gray-800")
-              }
-            >
-              <span className="w-2 h-2 rounded-full bg-gray-300"></span>
-              <span>{s}</span>
-              <span className={"font-bold " + (STATUS_STAT_COLORS[s] || "text-gray-900")}>{count}</span>
-            </button>
-          );
-        })}
+        </span>
       </div>
 
       {loading && <div className="bg-white rounded-xl shadow-sm border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /><p className="text-gray-500 mt-2">Загрузка из Supabase...</p></div>}
@@ -574,7 +497,6 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Брокер</th>
                   <th className="text-right px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Сумма комиссии</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase hidden md:table-cell sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Дата обращения</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Статус</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase hidden md:table-cell sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Дата завершения</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Договор</th>
                   <th className="px-4 py-3 w-12 sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300 rounded-tr-xl"></th>
@@ -662,11 +584,6 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                       {d.commission ? formatMoney(d.commission) : "—"}
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-500 hidden md:table-cell">{d.date ? formatDateOnly(d.date) : "—"}</td>
-                    <td className="px-4 py-3">
-                      <Badge className={"text-xs " + (completedColors[d.completed || ""] || "bg-gray-100 text-gray-700")}>
-                        {d.completed || "—"}
-                      </Badge>
-                    </td>
                     <td className="px-4 py-3 text-sm text-gray-500 hidden md:table-cell">{d.completion_date ? formatDateOnly(d.completion_date) : "—"}</td>
                     <td className="px-4 py-3 text-sm text-gray-600">{d.contract || "—"}</td>
                     <td className="px-4 py-3 text-center" onClick={e => e.stopPropagation()}>

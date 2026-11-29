@@ -27,7 +27,6 @@ const OWNER_TABLES = [
 // Клиент ушёл из активной базы: сделка завершена / закрыт без сделки /
 // пауза. Остальные (в т.ч. пустой статус) — рабочие.
 const INACTIVE_CLIENT_STATUSES = ["Сделка завершена", "Закрыт без сделки", "Приостановлен", "Заморожен"];
-const DEAL_CLOSED = ["Завершено", "Сделка", "Отказ"];
 const OWNER_WAITING_STATUSES = ["Новый собственник", "Оценка объекта"];
 const STALE_DAYS = 3;
 const GROUP_LIMIT = 3;
@@ -100,6 +99,9 @@ export async function GET(request: NextRequest) {
     Promise.all(CLIENT_TABLES.map(c =>
       soft(serviceClient.from(c.table).select("id,name,type,completed,created_at,broker")
         .not("completed", "in", "(" + INACTIVE_CLIENT_STATUSES.map(s => '"' + s + '"').join(",") + ")")
+        // Без типа недвижимости клиента не видно ни в одной категории списка (импортные
+        // «призраки»): на главной они только раздували бы счётчики «без задачи/нет контакта»
+        .neq("type", "")
         .order("created_at", { ascending: false }).limit(1000))
     )),
     Promise.all(CLIENT_TABLES.map(c =>
@@ -116,7 +118,7 @@ export async function GET(request: NextRequest) {
     )),
     isAdmin
       ? Promise.all(DEAL_TABLES.map(t =>
-          soft(supabase.from(t).select("id,name,client,amount,completed,completion_date,created_at,category,type,broker,date").order("created_at", { ascending: false }).limit(300))
+          soft(supabase.from(t).select("id,name,client,amount,commission,completed,completion_date,created_at,category,type,broker,date").order("created_at", { ascending: false }).limit(300))
         ))
       : Promise.resolve([] as Array<Row[] | null>),
     soft(supabase.from("client_activity").select("id,client_table,client_id,client_name,action,message,changes,actor_name,created_at").order("created_at", { ascending: false }).limit(6)),
@@ -194,8 +196,7 @@ export async function GET(request: NextRequest) {
   );
 
   // ── Сделки (только админам) ─────────────────────────────────────────────
-  interface DealOut { id: number; client: string; type: string; amount: number; stage: string; completion_date: string; responsible: string; created_at: string; href: string }
-  const inWork: DealOut[] = [];
+  interface DealOut { id: number; client: string; type: string; amount: number; commission: number; stage: string; completion_date: string; responsible: string; created_at: string; href: string }
   const done: DealOut[] = [];
   (dealsAll as Array<Row[] | null>).forEach((rows, i) => {
     const table = DEAL_TABLES[i];
@@ -205,6 +206,7 @@ export async function GET(request: NextRequest) {
         client: String(d.client || d.name || "Без названия"),
         type: DEAL_TYPE_LABEL[table],
         amount: Number(d.amount) || 0,
+        commission: Number(d.commission) || 0,
         stage: String(d.completed || ""),
         completion_date: String(d.completion_date || ""),
         responsible: String(d.broker || ""),
@@ -213,10 +215,8 @@ export async function GET(request: NextRequest) {
       };
       const st = out.stage;
       if (st === "Сделка" || st === "Завершено") done.push(out);
-      else if (!DEAL_CLOSED.includes(st)) inWork.push(out);
     }
   });
-  inWork.sort((a, b) => (b.created_at > a.created_at ? 1 : -1));
   done.sort((a, b) => (b.completion_date || b.created_at) > (a.completion_date || a.created_at) ? 1 : -1);
 
   // ── «Требуют внимания» ──────────────────────────────────────────────────
@@ -246,10 +246,6 @@ export async function GET(request: NextRequest) {
       ownersNoDocs.map(o => ({ title: o.name, sub: o.status, href: ownerListLink(o.cat, o.id) })), ownersNoDocs.length),
     group("owners_waiting", "Собственник ждёт обратной связи", "amber",
       ownersWaiting.map(o => ({ title: o.name, sub: o.status, href: ownerListLink(o.cat, o.id) })), ownersWaiting.length),
-    ...(isAdmin
-      ? [group("deals_unpaid", "Сделки в процессе — оплата не получена", "amber",
-          inWork.map(d => ({ title: d.client, sub: [d.type, d.stage].filter(Boolean).join(" · "), href: d.href })), inWork.length)]
-      : []),
   ].filter(g => g.count > 0);
 
   // ── «Мои задачи» ────────────────────────────────────────────────────────
@@ -276,11 +272,9 @@ export async function GET(request: NextRequest) {
       newClientsToday: (newTodayRes as number[]).reduce((a, b) => a + b, 0),
       dueToday: dueToday.length,
       overdue: overdue.length,
-      activeDeals: isAdmin ? inWork.length : null,
     },
     attention,
     myTasks,
-    dealsInWork: isAdmin ? inWork.slice(0, 5) : [],
     dealsDone: isAdmin ? done.slice(0, 5) : [],
     recentActivity,
   });

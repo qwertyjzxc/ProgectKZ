@@ -158,6 +158,9 @@
 /* Аккуратные тонкие скроллбары для таблиц: не ломают угол шапки,
    ширина не прыгает при появлении/исчезновении */
 .table-scroll {
+  /* свой контекст наложения: z-index закреплённых th не должен
+     перекрывать выпадающий поиск и меню в шапке страницы */
+  isolation: isolate;
   scrollbar-width: thin;
   scrollbar-color: #cbd5e1 transparent;
   scrollbar-gutter: stable;

@@ -4,7 +4,7 @@ import Image from "next/image";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Copy, Check, Loader2, Trash2, Plus, X, Filter, Square, CheckSquare } from "lucide-react";
+import { Copy, Check, Loader2, Trash2, Plus, X, Filter, Square, CheckSquare, ChevronLeft, ChevronRight } from "lucide-react";
 // Форма тяжёлая (загрузчик файлов, справочники) — отдельным чанком, только при открытии
 const AddPropertyForm = dynamic(() => import("@/components/AddPropertyForm"), { ssr: false });
 import { useEscapeKey } from "@/lib/use-escape";
@@ -26,6 +26,74 @@ const statusColors: Record<string, string> = {
   "Сдано": "bg-purple-100 text-purple-800",
   "Неактивно": "bg-red-100 text-red-800",
 };
+
+// Предпросмотр объекта «как увидит клиент»: все фото целиком, без служебных данных
+// (договор, способ оплаты и контакты собственника здесь не показываются).
+function PropertyPreview({ p, onClose, onEdit }: { p: Property; onClose: () => void; onEdit: () => void }) {
+  const photos = Array.from(new Set([p.image_url, ...(p.image_urls || [])].filter(Boolean)));
+  const [idx, setIdx] = useState(0);
+  const cur = photos[Math.min(idx, Math.max(0, photos.length - 1))];
+  const specs: Array<[string, string]> = [
+    ["Тип", p.property_type || ""],
+    ["Комнат", p.rooms != null ? String(p.rooms) : ""],
+    ["Площадь", p.area != null ? p.area + " м²" : ""],
+    ["Район", p.district || ""],
+    ["Город", p.city || ""],
+    ["ЖК", p.complex_name || ""],
+    ["Тип дома", p.building_type || ""],
+    ["Год постройки", p.year_built ? p.year_built + " г." : ""],
+    ["Санузел", p.bathroom || ""],
+    ["Потолки", p.ceiling_height ? p.ceiling_height + " м" : ""],
+  ].filter(([, v]) => v) as Array<[string, string]>;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col border" onClick={e => e.stopPropagation()}>
+        <div className="px-5 py-3 border-b flex items-center justify-between gap-3 shrink-0">
+          <h2 className="font-bold text-gray-900 truncate">Предпросмотр объекта</h2>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button variant="outline" size="sm" onClick={onEdit}>Редактировать</Button>
+            <Button variant="ghost" size="icon" onClick={onClose} aria-label="Закрыть"><X className="w-4 h-4" /></Button>
+          </div>
+        </div>
+        <div className="overflow-y-auto">
+          <div className="relative h-[46vh] min-h-[220px] bg-gray-900 flex items-center justify-center">
+            {cur ? <Image src={cur} alt={p.title} fill sizes="(max-width: 768px) 100vw, 768px" className="object-contain" /> : <span className="text-gray-400 text-sm">Нет фото</span>}
+            {photos.length > 1 && (
+              <>
+                <button type="button" onClick={() => setIdx(i => (i - 1 + photos.length) % photos.length)} className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white flex items-center justify-center shadow" aria-label="Предыдущее фото"><ChevronLeft className="w-5 h-5" /></button>
+                <button type="button" onClick={() => setIdx(i => (i + 1) % photos.length)} className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white flex items-center justify-center shadow" aria-label="Следующее фото"><ChevronRight className="w-5 h-5" /></button>
+                <span className="absolute bottom-2 right-3 text-xs text-white bg-black/50 rounded-full px-2 py-0.5">{Math.min(idx, photos.length - 1) + 1} / {photos.length}</span>
+              </>
+            )}
+          </div>
+          {photos.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto p-3 border-b bg-gray-50">
+              {photos.map((u, i) => (
+                <button key={u + i} type="button" onClick={() => setIdx(i)} className={"relative w-20 h-14 shrink-0 rounded-md overflow-hidden border-2 bg-gray-200 " + (i === idx ? "border-blue-500" : "border-transparent hover:border-gray-300")}>
+                  <Image src={u} alt="" fill sizes="80px" className="object-contain" />
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="p-5 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-lg font-semibold text-gray-900">{p.title}</h3>
+              {p.status && <span className={`text-xs px-2 py-0.5 rounded-full shrink-0 ${statusColors[p.status] || "bg-gray-100 text-gray-500"}`}>{p.status}</span>}
+            </div>
+            <p className="text-2xl font-bold text-blue-600">{formatMoney(p.price)}</p>
+            {p.address && <p className="text-sm text-gray-600">{p.address}</p>}
+            {specs.length > 0 && (
+              <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-sm">
+                {specs.map(([k, v]) => (<div key={k}><dt className="text-xs text-gray-400">{k}</dt><dd className="text-gray-800">{v}</dd></div>))}
+              </dl>
+            )}
+            {p.description && <p className="text-sm text-gray-700 whitespace-pre-line">{p.description}</p>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function OurObjectsTab() {
   const [props, setProps] = useState<Property[]>([]);
@@ -51,6 +119,8 @@ export default function OurObjectsTab() {
 
   const [deleteMode, setDeleteMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [previewProp, setPreviewProp] = useState<Property | null>(null);
+  useEscapeKey(() => setPreviewProp(null), previewProp !== null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const dragRef = useRef(false);
@@ -63,9 +133,11 @@ export default function OurObjectsTab() {
   const viewParam = searchParams.get("view");
   const [lastViewParam, setLastViewParam] = useState<string | null>(null);
   if (viewParam && viewParam !== lastViewParam && props.length > 0) {
-    setLastViewParam(viewParam);
     const target = props.find(p => String(p.id) === viewParam);
-    if (target) setEditProp(target);
+    if (target) {
+      setLastViewParam(viewParam);
+      setEditProp(target);
+    }
   } else if (!viewParam && lastViewParam) {
     // URL уже почищен закрытием — сбрасываем guard для повторного клика
     setLastViewParam(null);
@@ -263,7 +335,7 @@ export default function OurObjectsTab() {
       )}
 
       {!loading&&(
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map(p=>{
             const isSelected = selectedIds.has(p.id);
             return (
@@ -272,7 +344,7 @@ export default function OurObjectsTab() {
               onPointerDown={e => handleCardPointerDown(e, p.id)}
               onPointerEnter={() => handleCardPointerEnter(p.id)}
               onContextMenu={e => handleCardContextMenu(e, p.id)}
-              onClick={() => { if (!deleteMode) setEditProp(p); }}
+              onClick={() => { if (!deleteMode) setPreviewProp(p); }}
               className={
                 "bg-white rounded-xl shadow-sm border overflow-hidden hover:shadow-md cursor-pointer transition-colors relative " +
                 (isSelected ? "bg-red-100 ring-2 ring-red-400 border-red-400 " : deleteMode ? "hover:bg-red-50/50 hover:ring-1 hover:ring-red-300 " : "hover:ring-1 hover:ring-blue-200")
@@ -290,7 +362,7 @@ export default function OurObjectsTab() {
                   </button>
                 </div>
               )}
-              <div className="h-48 bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center overflow-hidden relative">{p.image_url?<Image src={p.image_url} alt={p.title} fill sizes="(max-width: 768px) 100vw, 400px" className="object-cover"/>:<span className="text-gray-400 text-sm">Нет фото</span>}</div>
+              <div className="h-72 bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center overflow-hidden relative">{p.image_url?<><Image src={p.image_url} alt="" aria-hidden fill sizes="100px" className="object-cover blur-2xl scale-125 opacity-50"/><Image src={p.image_url} alt={p.title} fill sizes="(max-width: 768px) 100vw, 400px" className="object-contain relative"/></>:<span className="text-gray-400 text-sm">Нет фото</span>}</div>
               <div className="p-4 space-y-1.5">
                 <h3 className="font-semibold text-gray-900 line-clamp-1">{p.title}</h3>
                 <div className="flex items-center justify-between">
@@ -330,6 +402,7 @@ export default function OurObjectsTab() {
         </div>
       )}
       {showAdd&&(<div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={()=>setShowAdd(false)}><div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto" onClick={e=>e.stopPropagation()}><div className="flex justify-end mb-2"><Button variant="ghost" size="icon" onClick={()=>setShowAdd(false)} className="text-white"><X className="w-5 h-5"/></Button></div><AddPropertyForm onSuccess={()=>{load();setShowAdd(false);}}/></div></div>)}
+      {previewProp&&(<PropertyPreview p={previewProp} onClose={()=>setPreviewProp(null)} onEdit={()=>{const x=previewProp;setPreviewProp(null);setEditProp(x);}}/>)}
       {editProp&&(<div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={closeEdit}><div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto" onClick={e=>e.stopPropagation()}><div className="flex justify-end mb-2"><Button variant="ghost" size="icon" onClick={closeEdit} className="text-white"><X className="w-5 h-5"/></Button></div><AddPropertyForm property={editProp} onSuccess={()=>{load();closeEdit();}}/></div></div>)}
 
       <ConfirmDialog

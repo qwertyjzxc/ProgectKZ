@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense } from "react";
 import dynamic from "next/dynamic";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -148,6 +149,30 @@ function TasksContent() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // Глубокая ссылка из глобального поиска: ?view=<id> открывает карточку задачи.
+  // guard ставим только когда задача найдена: список может ещё догружаться.
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const viewParam = searchParams.get("view");
+  const [lastViewParam, setLastViewParam] = useState<string | null>(null);
+  if (viewParam && viewParam !== lastViewParam && tasks.length > 0) {
+    const target = tasks.find(x => x.id === Number(viewParam));
+    if (target) {
+      setLastViewParam(viewParam);
+      setEditTask({ id: target.id, title: target.title, client: target.client, description: target.description, created_date: target.created_date, due_date: target.due_date, priority: target.priority, status: target.status, assignee_ids: target.assignee_ids });
+    }
+  } else if (!viewParam && lastViewParam) {
+    setLastViewParam(null);
+  }
+  const clearViewParam = useCallback(() => {
+    if (!searchParams.has("view")) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("view");
+    const qs = params.toString();
+    router.replace(pathname + (qs ? "?" + qs : ""));
+  }, [searchParams, pathname, router]);
   const dragRef = useRef(false);
 
   useEffect(() => {
@@ -321,6 +346,7 @@ function TasksContent() {
   const handleEdit = async (t: EditableTask) => {
     const prev = editTask;
     setEditTask(null);
+    clearViewParam();
     setTasks(prevTasks => prevTasks.map(x => x.id === t.id ? { ...x, ...t } as Task : x));
     try {
       const res = await fetch("/api/tasks/" + t.id, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t) });
@@ -640,7 +666,7 @@ function TasksContent() {
       )}
 
       {showAdd && <AddTaskModalDyn onClose={() => setShowAdd(false)} onAdd={handleAdd} />}
-      {editTask && <EditTaskModalDyn task={editTask} onClose={() => setEditTask(null)} onSave={handleEdit} />}
+      {editTask && <EditTaskModalDyn task={editTask} onClose={() => { setEditTask(null); clearViewParam(); }} onSave={handleEdit} />}
 
       <ConfirmDialog
         open={confirmDelete}

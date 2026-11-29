@@ -2,6 +2,8 @@
 // Вынесены из deals/page, чтобы модалки жили в отдельных
 // чанках (next/dynamic) и не раздували бандл страницы.
 
+import type { CommissionSplit } from "@/lib/deal-split";
+
 export interface Deal {
   id: number;
   name: string;
@@ -31,6 +33,7 @@ export interface Deal {
   renter_type?: string;
   payment?: string;
   commission?: number;
+  commission_split?: CommissionSplit | null;
   owner_name?: string;
   plot_type?: string;
   purpose?: string;

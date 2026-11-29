@@ -4,7 +4,7 @@ import { serviceClient } from "@/lib/supabase/service";
 import { isAdminUser } from "@/lib/admin";
 import { getPhoneVisibility, canSeePhone } from "@/lib/phone-visibility";
 import { unauthorized } from "@/lib/route-auth";
-import { clientListLink, ownerListLink, propertyListLink, dealListLink } from "@/lib/notify-links";
+import { clientListLink, ownerListLink, propertyListLink, dealListLink, taskListLink } from "@/lib/notify-links";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export interface SearchHit {
@@ -60,6 +60,15 @@ async function run(
   }
 }
 
+// «Договор 0725», «дог. 0725», «д. 0725», «№ 0725» → «0725»: ищем по самому номеру.
+// Срабатывает только если в остатке есть цифра — обычные слова («Договорова») не трогаем.
+const CONTRACT_PREFIX_RE = /^(?:договор[а-яё]*|дог\.?|д\.|№|#)\s*(?:№|#)?\s*(.*\d.*)$/i;
+function stripContractPrefix(q: string): string {
+  const m = q.match(CONTRACT_PREFIX_RE);
+  const rest = m ? m[1].trim() : "";
+  return rest.length >= 2 ? rest : q;
+}
+
 const money = (v: unknown) => (v ? Number(v).toLocaleString("ru-RU") + " ₸" : "");
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -78,6 +87,8 @@ export async function GET(request: NextRequest) {
   const pattern = phoneLike ? phonePattern(digits) : "";
   const numericId = /^\d{1,12}$/.test(raw) ? raw : "";
   const uuid = UUID_RE.test(raw) ? raw.toLowerCase() : "";
+  // для текстового поиска («Договор 0725» → «0725»); phoneLike/numericId/uuid считаются от исходной строки
+  const text = stripContractPrefix(raw);
 
   const [isAdmin, vis] = await Promise.all([isAdminUser(user.id), getPhoneVisibility()]);
   const phoneOr = (phone: unknown, broker: unknown) =>
@@ -130,11 +141,11 @@ export async function GET(request: NextRequest) {
   // Клиенты — service-клиент: колонка phone закрыта для authenticated (RLS v2),
   // маска/видимость решается выше.
   const [clientsA, clientsP, owners, deals, tasks, props, krisha] = await Promise.all([
-    run(serviceClient, "clients_arenda", "id,name,phone,address,jk,contract,broker,type", buildOr(raw, clientFilter, phoneLike, pattern), clientHit("arenda", "Аренда")),
-    run(serviceClient, "clients_prodaja", "id,name,phone,address,jk,contract,broker,type", buildOr(raw, clientFilter, phoneLike, pattern), clientHit("prodaja", "Покупка")),
+    run(serviceClient, "clients_arenda", "id,name,phone,address,jk,contract,broker,type", buildOr(text, clientFilter, phoneLike, pattern), clientHit("arenda", "Аренда")),
+    run(serviceClient, "clients_prodaja", "id,name,phone,address,jk,contract,broker,type", buildOr(text, clientFilter, phoneLike, pattern), clientHit("prodaja", "Покупка")),
     Promise.all(ownerSources.map(s =>
       run(supabase, s.table, "id,name,phone,address,status" + (s.extra.length ? "," + s.extra.join(",") : ""),
-        buildOr(raw, { ...ownerFilter, fields: [...ownerFilter.fields, ...s.extra] }, phoneLike, pattern),
+        buildOr(text, { ...ownerFilter, fields: [...ownerFilter.fields, ...s.extra] }, phoneLike, pattern),
         r => ({
           kind: "Собственник",
           title: String(r.name || "—"),
@@ -145,7 +156,7 @@ export async function GET(request: NextRequest) {
     isAdmin
       ? Promise.all(dealSources.map(s =>
           run(supabase, s.table, "id,name,client,phone,amount,category,contract,number",
-            buildOr(raw, dealFilter, phoneLike, pattern),
+            buildOr(text, dealFilter, phoneLike, pattern),
             r => ({
               kind: "Сделка",
               title: String(r.name || r.client || "—"),
@@ -158,16 +169,16 @@ export async function GET(request: NextRequest) {
             }))
         )).then(a => a.flat())
       : Promise.resolve([] as SearchHit[]),
-    run(supabase, "tasks", "id,title,client", buildOr(raw, { fields: ["title", "client"] }, false, ""), r => ({
-      kind: "Задача", title: String(r.title || "—"), subtitle: String(r.client || ""), href: "/tasks",
+    run(supabase, "tasks", "id,title,client", buildOr(text, { fields: ["title", "client"] }, false, ""), r => ({
+      kind: "Задача", title: String(r.title || "—"), subtitle: String(r.client || ""), href: taskListLink(r.id as number),
     })),
-    run(supabase, "properties", "id,title,address,price,complex_name,contract_number", buildOr(raw, propFilter, false, ""), r => ({
+    run(supabase, "properties", "id,title,address,price,complex_name,contract_number", buildOr(text, propFilter, false, ""), r => ({
       kind: "Объект",
       title: String(r.title || r.address || "—"),
       subtitle: [r.complex_name, r.address, r.contract_number ? "Договор " + r.contract_number : "", money(r.price)].filter(Boolean).join(" · "),
       href: propertyListLink(String(r.id)),
     })),
-    run(supabase, "objects", "krisha_id,title,address,price,deal_type", buildOr(raw, krishaFilter, false, ""), r => ({
+    run(supabase, "objects", "krisha_id,title,address,price,deal_type", buildOr(text, krishaFilter, false, ""), r => ({
       kind: "Krisha",
       title: String(r.title || r.address || "Объявление"),
       subtitle: ["ID " + r.krisha_id, r.address, money(r.price), r.deal_type].filter(Boolean).join(" · "),

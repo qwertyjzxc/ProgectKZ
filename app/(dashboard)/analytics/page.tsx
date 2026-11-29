@@ -6,7 +6,7 @@ import {
   BarChart3, Wallet, Scale, Calculator, CheckCircle2,
   Percent, Briefcase, Users, Loader2,
 } from "lucide-react";
-import { RevenueChart, StatusBars, Donut, type MonthPoint } from "@/components/AnalyticsCharts";
+import { RevenueChart, Donut, type MonthPoint } from "@/components/AnalyticsCharts";
 import { formatMoney } from "@/lib/format";
 import { useProfile } from "@/lib/profile-context";
 import DatePicker from "@/components/DatePicker";
@@ -23,11 +23,8 @@ interface AnalyticsData {
     winRate: number;
     lostDeals: number;
     lostClients: number;
-    pipeline: number;
-    activeCount: number;
   };
   monthly: MonthPoint[];
-  byStatus: Array<{ status: string; count: number }>;
   byCategory: Array<{ category: string; revenue: number; count: number }>;
   byBrokerCategory: Array<{ broker: string; rows: Array<{ category: string; revenue: number; count: number }> }>;
   byType: Array<{ type: string; revenue: number; count: number }>;
@@ -172,7 +169,7 @@ function AnalyticsContent() {
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
             <BarChart3 className="w-6 h-6 text-blue-600" />Аналитика продаж
           </h1>
-          <p className="text-sm text-gray-500 mt-1">Медиана и средняя комиссия, доход, воронка и структура продаж</p>
+          <p className="text-sm text-gray-500 mt-1">Медиана и средняя комиссия, доход и структура продаж</p>
         </div>
         <div className="flex gap-2 flex-wrap items-center">
           <div className="flex gap-1 p-1 bg-white border rounded-lg shadow-sm">
@@ -246,7 +243,6 @@ function AnalyticsContent() {
             <KpiCard icon={Calculator} label="Средняя комиссия" value={data.kpi.closedCount ? formatMoney(data.kpi.average) : "—"} hint="комиссия / закрытые" />
             <KpiCard icon={CheckCircle2} label="Закрыто сделок" value={String(data.kpi.closedCount)} hint={`всего в периоде: ${data.kpi.totalCount}`} />
             <KpiCard icon={Percent} label="Конверсия в продажу" value={data.kpi.closedCount + data.kpi.lostDeals + data.kpi.lostClients > 0 ? data.kpi.winRate + " %" : "—"} hint={`закрытые / (закрытые + отказы ${data.kpi.lostDeals} + без сделки ${data.kpi.lostClients})`} />
-            <KpiCard icon={Briefcase} label="В работе" value={formatMoney(data.kpi.pipeline)} hint={`${data.kpi.activeCount} активных сделок · суммы сделок`} />
           </div>
 
           <Card icon={Wallet} title="Динамика комиссий" subtitle="Закрытые сделки по месяцам · комиссия в тенге">
@@ -254,30 +250,8 @@ function AnalyticsContent() {
           </Card>
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <Card icon={BarChart3} title="Воронка по статусам" subtitle="Распределение всех сделок периода">
-              <StatusBars items={data.byStatus} />
-            </Card>
             <Card icon={Briefcase} title="Структура по типам" subtitle="Закрытые комиссии: квартиры, помещения, земля">
               <Donut items={data.byType} valueKey="revenue" />
-            </Card>
-          </div>
-
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <Card icon={Users} title="Топ брокеров" subtitle="По закрытым комиссиям за период">
-              {data.topBrokers.length === 0 ? (
-                <p className="text-sm text-gray-400">Нет закрытых сделок за период</p>
-              ) : (
-                <div className="space-y-2">
-                  {data.topBrokers.map((b, i) => (
-                    <div key={b.broker} className="flex items-center gap-3 text-sm">
-                      <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-700 text-xs font-bold flex items-center justify-center shrink-0">{i + 1}</span>
-                      <span className="text-gray-800 font-medium flex-1 truncate">{b.broker}</span>
-                      <span className="text-gray-500">{b.count}</span>
-                      <span className="text-gray-900 font-semibold w-32 text-right">{formatMoney(b.revenue)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
             </Card>
             <Card icon={Calculator} title="Аренда vs покупка" subtitle="Закрытые сделки по категориям">
               {data.byBrokerCategory.length > 0 && (
@@ -315,6 +289,25 @@ function AnalyticsContent() {
                   </div>
                 );
               })()}
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4">
+            <Card icon={Users} title="Топ брокеров" subtitle="По закрытым комиссиям за период">
+              {data.topBrokers.length === 0 ? (
+                <p className="text-sm text-gray-400">Нет закрытых сделок за период</p>
+              ) : (
+                <div className="space-y-2">
+                  {data.topBrokers.map((b, i) => (
+                    <div key={b.broker} className="flex items-center gap-3 text-sm">
+                      <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-700 text-xs font-bold flex items-center justify-center shrink-0">{i + 1}</span>
+                      <span className="text-gray-800 font-medium flex-1 truncate">{b.broker}</span>
+                      <span className="text-gray-500">{b.count}</span>
+                      <span className="text-gray-900 font-semibold w-32 text-right">{formatMoney(b.revenue)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
           </div>
         </>
