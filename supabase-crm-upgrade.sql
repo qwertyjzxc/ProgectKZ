@@ -4,7 +4,7 @@
 -- Скрипт рассчитан на существующую базу проекта и выполняется одной транзакцией.
 -- При ошибке схема и данные откатываются. Таблицы старых собственников и их записи сохраняются.
 -- Повторное применение сохраняет уже перенесённые карточки.
--- Блоки взяты из миграций проекта. При изменении исходных миграций обновите соответствующий блок.
+-- Названия блоков соответствуют историческим миграциям из Git.
 -- Настройки окружения, расписание и интеграция Krisha.kz относятся к приложению.
 
 BEGIN;
@@ -1150,6 +1150,28 @@ GRANT SELECT ON public.owners TO authenticated;
 GRANT SELECT (archived_at, source, contract_comment, broker_id) ON public.clients_arenda, public.clients_prodaja TO authenticated;
 GRANT EXECUTE ON FUNCTION public.list_crm_owners(text,text,text,int,int) TO authenticated;
 
+-- Справочники, профили и каталог на новой базе получают те же правила чтения,
+-- которыми пользуются API уведомлений, справочников и каталога.
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['objects','profiles','districts','residential_complexes'] LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS crm_reference_read ON public.%I', t);
+    EXECUTE format('CREATE POLICY crm_reference_read ON public.%I FOR SELECT TO authenticated USING (true)', t);
+    IF t <> 'profiles' THEN
+      EXECUTE format('GRANT SELECT ON public.%I TO authenticated', t);
+    END IF;
+    IF t IN ('districts','residential_complexes') THEN
+      EXECUTE format('DROP POLICY IF EXISTS crm_reference_manage ON public.%I', t);
+      EXECUTE format('CREATE POLICY crm_reference_manage ON public.%I FOR ALL TO authenticated USING ((SELECT public.is_admin())) WITH CHECK ((SELECT public.is_admin()))', t);
+      EXECUTE format('GRANT INSERT, DELETE ON public.%I TO authenticated', t);
+    END IF;
+  END LOOP;
+END $$;
+ALTER TABLE public.profile_links ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.lists ENABLE ROW LEVEL SECURITY;
+
 CREATE OR REPLACE FUNCTION public.crm_visible_clients(p_table text)
 RETURNS TABLE(id bigint,name text,phone text,address text,jk text,contract text,broker text,type text,completed text,created_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp
@@ -1231,12 +1253,17 @@ DECLARE p record;
 BEGIN
   IF to_regclass('storage.objects') IS NULL THEN RETURN; END IF;
   IF to_regclass('storage.buckets') IS NOT NULL THEN
+    INSERT INTO storage.buckets (id, name, public) VALUES
+      ('property-images','property-images',true),
+      ('attachments','attachments',false), ('deal-documents','deal-documents',false)
+    ON CONFLICT (id) DO NOTHING;
     UPDATE storage.buckets SET public = false WHERE id IN ('attachments','deal-documents');
   END IF;
   FOR p IN SELECT policyname FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
     AND policyname IN ('public read','auth insert','auth update','auth delete','crm_storage_public_read',
       'crm_storage_private_auth_read','crm_storage_auth_write','crm_storage_auth_update','crm_storage_auth_delete',
-      'crm_public_images','crm_owned_upload','crm_owned_remove')
+      'crm_public_images','crm_owned_upload','crm_owned_remove',
+      'Public read attachments','Auth upload attachments','Auth delete attachments')
   LOOP
     EXECUTE format('DROP POLICY %I ON storage.objects',p.policyname);
   END LOOP;

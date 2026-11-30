@@ -33,7 +33,7 @@ export default function ClientObjectsBlock({ clientTable, clientId, open, onOpen
     try {
       const response = await fetch(`/api/client-objects?client_table=${clientTable}&client_id=${clientId}`, { signal });
       const data = await response.json();
-      if (data.migrationMissing) throw new Error("Выполните миграцию supabase-client-object-viewings.sql");
+      if (data.migrationMissing) throw new Error("Выполните миграцию supabase-crm-upgrade.sql");
       if (!response.ok || !Array.isArray(data.items)) throw new Error(data.error || "Не удалось загрузить подборку");
       if (!signal?.aborted) { setItems(data.items); setLoadError(""); }
     } catch (e) {

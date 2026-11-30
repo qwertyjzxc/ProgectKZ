@@ -8,9 +8,9 @@ export function ownerActivityChanges(before: CrmOwner | null, after: CrmOwner) {
     ...details.map(change => ({ ...change, field: "object_details." + change.field }))];
 }
 
-export async function resolveOwner(id: number, category: string) {
+export async function resolveOwner(id: number, category: string, client = serviceClient) {
   if (!Number.isSafeInteger(id) || id <= 0) return { data: null, error: null };
-  let query = serviceClient.from("owners").select("*");
+  let query = client.from("owners").select("*");
   if (category) {
     if (!LEGACY_OWNER_CATEGORIES.some(value => value === category)) return { data: null, error: null };
     query = query.eq("legacy_table", "owners_" + category).eq("legacy_id", id);

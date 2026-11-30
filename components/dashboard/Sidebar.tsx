@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Building2, Users, ListTodo, Handshake, LayoutDashboard, Shield, ChevronDown, Home, Banknote, History, Globe, PanelLeftClose, PanelLeftOpen, BarChart3 } from "lucide-react";
 import { useProfile } from "@/lib/profile-context";
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 
 const clientSubItems = [
   { href: "/clients", label: "Аренда", icon: Home },
@@ -34,47 +34,17 @@ const adminItems = [
 interface SidebarProps {
   collapsed: boolean;
   onToggle: () => void;
+  unreadCount: number;
 }
 
-export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
+export default function Sidebar({ collapsed, onToggle, unreadCount }: SidebarProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { currentProfile } = useProfile();
-  const [unreadCount, setUnreadCount] = useState(0);
   const [clientsOpen, setClientsOpen] = useState(false);
   const [objectsOpen, setObjectsOpen] = useState(() => pathname.startsWith("/dashboard"));
   const [dealsOpen, setDealsOpen] = useState(() => pathname.startsWith("/deals"));
   const currentHref = pathname + (searchParams.toString() ? "?" + searchParams.toString() : "");
-
-  const fetchUnread = useCallback(() => {
-    if (!currentProfile?.id) return;
-    // Только лёгкий счётчик вместо выгрузки всех уведомлений
-    fetch("/api/notifications?profile_id=" + currentProfile.id + "&count=1")
-      .then(res => res.json())
-      .then(data => {
-        if (typeof data?.unread === "number") setUnreadCount(data.unread);
-      })
-      .catch(() => {});
-  }, [currentProfile]);
-
-  useEffect(() => {
-    fetchUnread();
-    const timer = setInterval(fetchUnread, 60000);
-    // Мгновенная синхронизация: шапка сообщает новый счётчик прямо в событии
-    const onUpdated = (e: Event) => {
-      const detail = (e as CustomEvent<{ unread?: number; delta?: number }>).detail;
-      if (detail && typeof detail.unread === "number") setUnreadCount(detail.unread);
-      else if (detail && typeof detail.delta === "number") {
-        const d: number = detail.delta;
-        setUnreadCount(prev => Math.max(0, prev + d));
-      } else fetchUnread();
-    };
-    window.addEventListener("notifications-updated", onUpdated);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("notifications-updated", onUpdated);
-    };
-  }, [fetchUnread, pathname]);
 
   const isAdmin = currentProfile?.role === "admin";
   const isManager = isAdmin || currentProfile?.role === "manager";

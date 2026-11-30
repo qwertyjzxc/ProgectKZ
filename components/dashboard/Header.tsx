@@ -1,6 +1,6 @@
 "use client";
 import { menuSurface } from "@/components/ui/popover";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type Dispatch, type SetStateAction } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, X, Shield, Settings, LogOut, UserCog } from "lucide-react";
 import ThemeToggle from "@/components/dashboard/ThemeToggle";
@@ -20,46 +20,61 @@ interface Notification {
   created_at: string;
 }
 
-export default function DashboardHeader() {
+export default function DashboardHeader({ unreadCount, setUnreadCount }: {
+  unreadCount: number; setUnreadCount: Dispatch<SetStateAction<number>>;
+}) {
   const router = useRouter();
   const { currentProfile, loading } = useProfile();
+  const profileId = currentProfile?.id;
 
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [taskModal, setTaskModal] = useState<number | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
 
-  const fetchUnread = useCallback(() => {
-    if (!currentProfile?.id) return;
-    fetch("/api/notifications?profile_id=" + currentProfile.id + "&count=1")
+  const fetchUnread = useCallback((signal?: AbortSignal) => {
+    if (!profileId) return;
+    fetch("/api/notifications?profile_id=" + profileId + "&count=1", { signal })
       .then(res => res.json())
       .then(data => {
-        if (typeof data?.unread === "number") setUnreadCount(data.unread);
+        if (!signal?.aborted && typeof data?.unread === "number") setUnreadCount(data.unread);
       })
       .catch(() => {});
-  }, [currentProfile]);
+  }, [profileId, setUnreadCount]);
 
-  const fetchNotifications = useCallback(() => {
-    if (!currentProfile?.id) return;
-    // Список для дропдауна (первые 20) и лёгкий счётчик для бейджа — вместо выгрузки всех 500
-    fetch("/api/notifications?profile_id=" + currentProfile.id)
+  const fetchNotifications = useCallback((signal?: AbortSignal) => {
+    if (!profileId) return;
+    fetch("/api/notifications?profile_id=" + profileId, { signal })
       .then(res => res.json())
       .then(data => {
-        if (Array.isArray(data)) setNotifications(data);
+        if (!signal?.aborted && Array.isArray(data)) setNotifications(data);
       })
       .catch(() => {});
-    fetchUnread();
-  }, [currentProfile, fetchUnread]);
+  }, [profileId]);
 
-  useEffect(() => { fetchNotifications(); }, [fetchNotifications]);
-
-  // Периодическое обновление — новые уведомления появляются живьём,
-  // прочитанные исчезают без перезагрузки страницы
   useEffect(() => {
-    const timer = setInterval(fetchNotifications, 60000);
-    return () => clearInterval(timer);
-  }, [fetchNotifications]);
+    const controller = new AbortController();
+    const refreshCount = () => fetchUnread(controller.signal);
+    refreshCount();
+    const timer = setInterval(refreshCount, 60000);
+    window.addEventListener("notifications-updated", refreshCount);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      window.removeEventListener("notifications-updated", refreshCount);
+    };
+  }, [fetchUnread]);
+
+  useEffect(() => {
+    if (!showNotifications) return;
+    const controller = new AbortController();
+    const refreshList = () => fetchNotifications(controller.signal);
+    refreshList();
+    const timer = setInterval(refreshList, 60000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [fetchNotifications, showNotifications]);
+
+  const refreshNotifications = () => { fetchNotifications(); fetchUnread(); };
 
   const markAsRead = async (id: number) => {
     // Оптимистично: список и бейдж обновляются мгновенно, сервер догоняет фоном
@@ -67,15 +82,12 @@ export default function DashboardHeader() {
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
     if (wasUnread) {
       setUnreadCount(c => Math.max(0, c - 1));
-      window.dispatchEvent(new CustomEvent("notifications-updated", { detail: { delta: -1 } }));
-    } else {
-      window.dispatchEvent(new Event("notifications-updated"));
     }
     try {
       const res = await fetch("/api/notifications", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       if (!res.ok) throw new Error("Ошибка");
     } catch {
-      fetchNotifications();
+      refreshNotifications();
     }
   };
 
@@ -83,12 +95,11 @@ export default function DashboardHeader() {
     if (!currentProfile?.id) return;
     setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
     setUnreadCount(0);
-    window.dispatchEvent(new CustomEvent("notifications-updated", { detail: { unread: 0 } }));
     try {
       const res = await fetch("/api/notifications", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mark_all: true, profile_id: currentProfile.id }) });
       if (!res.ok) throw new Error("Ошибка");
     } catch {
-      fetchNotifications();
+      refreshNotifications();
     }
   };
 
@@ -97,15 +108,12 @@ export default function DashboardHeader() {
     setNotifications(prev => prev.filter(n => n.id !== id));
     if (wasUnread) {
       setUnreadCount(c => Math.max(0, c - 1));
-      window.dispatchEvent(new CustomEvent("notifications-updated", { detail: { delta: -1 } }));
-    } else {
-      window.dispatchEvent(new Event("notifications-updated"));
     }
     try {
       const res = await fetch("/api/notifications", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       if (!res.ok) throw new Error("Ошибка");
     } catch {
-      fetchNotifications();
+      refreshNotifications();
     }
   };
 
@@ -115,12 +123,11 @@ export default function DashboardHeader() {
     setConfirmClear(false);
     setNotifications([]);
     setUnreadCount(0);
-    window.dispatchEvent(new CustomEvent("notifications-updated", { detail: { unread: 0 } }));
     try {
       const res = await fetch("/api/notifications", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ all: true, profile_id: currentProfile.id }) });
       if (!res.ok) throw new Error("Ошибка");
     } catch {
-      fetchNotifications();
+      refreshNotifications();
     }
   };
 
@@ -181,7 +188,7 @@ export default function DashboardHeader() {
         {/* Notifications */}
         <div className="relative">
           <button
-            onClick={() => { setShowNotifications(!showNotifications); fetchNotifications(); }}
+            onClick={() => setShowNotifications(open => !open)}
             className="relative p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
           >
             <Bell className="w-5 h-5" />

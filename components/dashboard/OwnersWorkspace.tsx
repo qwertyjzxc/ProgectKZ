@@ -2,8 +2,9 @@
 
 import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { Select, SelectOption } from "@/components/ui/select";
-import { useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useId, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -48,8 +49,9 @@ async function requestJson(url: string, options?: RequestInit) {
   return data;
 }
 
-function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onClose: () => void; onSaved: (id: number) => void }) {
+function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onClose: () => void; onSaved: (owner: CrmOwner) => void }) {
   const { allProfiles } = useProfile();
+  const titleId = useId();
   const [name, setName] = useState(owner?.name ?? "");
   const [phone, setPhone] = useState(owner?.phone ?? "");
   const [partyType, setPartyType] = useState(owner?.party_type ?? "");
@@ -103,7 +105,7 @@ function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onCl
       const data: CrmOwner = await requestJson(owner ? "/api/owners/" + owner.id : "/api/owners", {
         method: owner ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
-      onSaved(data.id);
+      onSaved(data);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка сохранения");
     } finally { setBusy(false); }
@@ -111,8 +113,15 @@ function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onCl
 
   return (
     <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/50 p-4">
-      <form onSubmit={save} className="w-full max-w-2xl max-h-[90vh] overflow-auto space-y-3 rounded-xl bg-white p-5 shadow-xl">
-        <h2 className="text-lg font-semibold">{owner ? "Редактировать собственника" : "Новый собственник"}</h2>
+      <form role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={save}
+        className="w-full max-w-2xl max-h-[90vh] overflow-auto space-y-3 rounded-xl bg-card px-5 pb-5 shadow-xl">
+        <header className="sticky top-0 z-10 -mx-5 flex items-center justify-between gap-3 border-b bg-card px-5 py-3">
+          <h2 id={titleId} className="text-lg font-semibold">{owner ? "Редактировать собственника" : "Новый собственник"}</h2>
+          <Button type="button" size="icon" variant="ghost" onClick={onClose} disabled={busy || uploading}
+            aria-label="Закрыть редактирование" title="Закрыть">
+            <X aria-hidden="true" />
+          </Button>
+        </header>
         <label className="block text-sm">ФИО или компания<Input required value={name} onChange={e => setName(e.target.value)} /></label>
         <label className="block text-sm">Телефон<PhoneInput value={phone} onChange={setPhone} /></label>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -177,15 +186,15 @@ function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onCl
   );
 }
 
-type OwnerCardData = { owner: CrmOwner; objects: OwnerObject[]; deals: OwnerDeal[]; canViewDeals: boolean };
+type OwnerRelations = { objects: OwnerObject[]; deals: OwnerDeal[] };
 
-function OwnerCard({ data, onClose, onEdit, onChanged }: {
-  data: OwnerCardData; onClose: () => void; onEdit: () => void; onChanged: () => void;
+function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged }: {
+  owner: CrmOwner; editing: boolean; revision: number; onClose: () => void; onEdit: () => void; onChanged: () => void;
 }) {
-  const { owner, objects, deals } = data;
+  const [relations, setRelations] = useState<OwnerRelations>();
+  const [relationsError, setRelationsError] = useState("");
   const [history, setHistory] = useState<ActivityEntry[]>();
   const [historyError, setHistoryError] = useState("");
-  const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [linking, setLinking] = useState(false);
@@ -194,7 +203,15 @@ function OwnerCard({ data, onClose, onEdit, onChanged }: {
   const details = Object.entries(readOwnerObjectDetails(owner)).filter(([, value]) => value.trim());
   const legacyStatus = owner.legacy_data?.status;
   const previousStatus = typeof legacyStatus === "string" ? legacyStatus.trim() : "";
-  useEscapeKey(() => { if (!busy) onClose(); }, !unlink);
+  useEscapeKey(() => { if (!busy) onClose(); }, !unlink && !editing);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    requestJson("/api/owners/" + owner.id + "?section=relations", { signal: ctrl.signal })
+      .then(data => { if (!ctrl.signal.aborted) { setRelations(data); setRelationsError(""); } })
+      .catch(e => { if (!ctrl.signal.aborted) setRelationsError(e.message); });
+    return () => ctrl.abort();
+  }, [owner.id, revision]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -214,7 +231,6 @@ function OwnerCard({ data, onClose, onEdit, onChanged }: {
       });
       setLinking(false);
       setUnlink(null);
-      setRevision(value => value + 1);
       onChanged();
     } catch (e) {
       setUnlink(null);
@@ -259,8 +275,9 @@ function OwnerCard({ data, onClose, onEdit, onChanged }: {
             </div>
             {linking && !busy && <DealCatalogLookup onSelect={hit => void changeLink("link", hit.ref.source, hit.ref.id)} />}
             {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-            {objects.length === 0 && <p className="text-sm text-gray-500">Связанных объектов пока нет</p>}
-            {objects.map(object => (
+            {relationsError ? <p role="alert" className="text-sm text-red-600">{relationsError}</p>
+              : !relations?.objects.length && <p className="text-sm text-gray-500">{relations ? "Связанных объектов пока нет" : "Загрузка…"}</p>}
+            {relations?.objects.map(object => (
               <div key={object.source + object.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-sm">
                 <div>
                   <a className="text-blue-700 hover:underline" href={object.source === "ours" ? propertyListLink(object.id) : "/dashboard/krisha?object=" + object.id}>{object.title || object.address || object.id}</a>
@@ -276,12 +293,13 @@ function OwnerCard({ data, onClose, onEdit, onChanged }: {
             {documents.length ? documents.map((doc, index) => <a key={index} className="block text-sm text-blue-700 hover:underline"
               href={fileViewHref(doc.url)} target="_blank" rel="noreferrer">{doc.name}</a>) : <p className="text-sm text-gray-500">Документов пока нет</p>}
           </section>
-          {data.canViewDeals && <section className="space-y-2 rounded-xl border p-3">
+          <section className="space-y-2 rounded-xl border p-3">
             <h3 className="font-semibold">Сделки</h3>
-            {!deals.length && <p className="text-sm text-gray-500">Связанных сделок пока нет</p>}
-            {deals.map(deal => <a key={deal.type + deal.id} href={dealListLink(deal.type, deal.category, deal.id)}
+            {relationsError ? <p role="alert" className="text-sm text-red-600">{relationsError}</p>
+              : !relations?.deals.length && <p className="text-sm text-gray-500">{relations ? "Связанных сделок пока нет" : "Загрузка…"}</p>}
+            {relations?.deals.map(deal => <a key={deal.type + deal.id} href={dealListLink(deal.type, deal.category, deal.id)}
               className="block text-sm text-blue-700 hover:underline">{[deal.title, formatDateOnly(deal.date), formatMoney(deal.amount)].filter(Boolean).join(" · ")}</a>)}
-          </section>}
+          </section>
           <section className="space-y-2 rounded-xl border p-3">
             <h3 className="font-semibold">Журнал действий</h3>
             {historyError ? <p role="alert" className="text-sm text-red-600">{historyError}</p>
@@ -304,7 +322,6 @@ function OwnerCard({ data, onClose, onEdit, onChanged }: {
 }
 
 export default function OwnersWorkspace() {
-  const router = useRouter();
   const params = useSearchParams();
   const view = params.get("view") || "";
   const oldCategory = params.get("cat") || "";
@@ -315,10 +332,12 @@ export default function OwnersWorkspace() {
   const [revision, setRevision] = useState(0);
   const [list, setList] = useState<CrmOwner[]>();
   const [listError, setListError] = useState("");
-  const [detail, setDetail] = useState<{ key: string; data?: OwnerCardData; error?: string }>();
+  const [detail, setDetail] = useState<{ key: string; owner?: CrmOwner; error?: string }>();
   const [editor, setEditor] = useState<false | null | CrmOwner>(false);
   const listQuery = new URLSearchParams({ q: query, type: kind, status, limit: "50", offset: String(offset) }).toString();
-  const detailKey = view ? "/api/owners/" + encodeURIComponent(view) + (oldCategory ? "?category=" + encodeURIComponent(oldCategory) : "") : "";
+  const detailPath = view ? "/api/owners/" + encodeURIComponent(view) : "";
+  const detailQuery = new URLSearchParams({ section: "profile", ...(oldCategory ? { category: oldCategory } : {}) });
+  const detailKey = detailPath ? detailPath + "?" + detailQuery.toString() : "";
   const current = detail?.key === detailKey ? detail : undefined;
 
   useEffect(() => {
@@ -335,13 +354,17 @@ export default function OwnersWorkspace() {
     if (!detailKey) return;
     const ctrl = new AbortController();
     requestJson(detailKey, { signal: ctrl.signal })
-      .then(data => { if (!ctrl.signal.aborted) setDetail({ key: detailKey, data }); })
+      .then(({ owner }) => { if (!ctrl.signal.aborted) setDetail({ key: detailKey, owner }); })
       .catch(e => { if (!ctrl.signal.aborted) setDetail({ key: detailKey, error: e.message }); });
     return () => ctrl.abort();
   }, [detailKey, revision]);
 
   const refresh = () => setRevision(rev => rev + 1);
-  const openOwner = (id: number) => router.replace(ownerListLink("owners", id), { scroll: false });
+  const openOwner = (id: number) => window.history.replaceState(null, "", ownerListLink("owners", id));
+  const closeOwner = () => {
+    setDetail(undefined);
+    window.history.replaceState(null, "", "/dashboard/owners");
+  };
   return (
     <main className="space-y-4 p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -406,16 +429,19 @@ export default function OwnersWorkspace() {
         <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Назад</Button>
         <Button size="sm" variant="outline" disabled={list?.length !== 50} onClick={() => setOffset(offset + 50)}>Далее</Button>
       </div>}
-      {view && (current?.data ? <OwnerCard key={current.data.owner.id} data={current.data} onClose={() => router.replace("/dashboard/owners", { scroll: false })}
-        onEdit={() => setEditor(current.data!.owner)} onChanged={refresh} /> : (
+      {view && (current?.owner ? <OwnerCard key={current.owner.id} owner={current.owner} editing={editor !== false}
+        revision={revision} onClose={closeOwner} onEdit={() => setEditor(current.owner!)} onChanged={refresh} /> : (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
           <div className="rounded-xl bg-white p-5"><p>{current?.error || "Загрузка карточки…"}</p>
-            <Button size="sm" variant="outline" className="mt-3" onClick={() => router.replace("/dashboard/owners", { scroll: false })}>Закрыть</Button>
+            <Button size="sm" variant="outline" className="mt-3" onClick={closeOwner}>Закрыть</Button>
           </div>
         </div>
       ))}
-      {editor !== false && <OwnerEditor owner={editor} onClose={() => setEditor(false)} onSaved={id => {
-        setEditor(false); refresh(); router.replace(ownerListLink("owners", id), { scroll: false });
+      {editor !== false && <OwnerEditor owner={editor} onClose={() => setEditor(false)} onSaved={owner => {
+        setEditor(false);
+        setDetail({ key: "/api/owners/" + owner.id + "?section=profile", owner });
+        refresh();
+        openOwner(owner.id);
       }} />}
     </main>
   );

@@ -146,13 +146,13 @@ export async function GET(request: NextRequest) {
       // Колонки commission может не быть в старых БД — тогда откатываемся
       // на список без неё (комиссии посчитаются нулями, в логах будет warn).
       let { data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,commission_split,completed,category,date,created_at,broker");
-      // Колонки commission_split (совместные сделки) может не быть, пока не выполнен supabase-deal-split.sql
+      // Колонки commission_split (совместные сделки) может не быть, пока не выполнен supabase-crm-upgrade.sql
       if (error && /commission_split/.test(error.message)) {
-        console.warn(`[schema-drift] таблица "${t.table}": нет колонки commission_split, доли совместных сделок не учтены. Примените supabase-deal-split.sql.`);
+        console.warn(`[schema-drift] таблица "${t.table}": нет колонки commission_split, доли совместных сделок не учтены. Примените supabase-crm-upgrade.sql.`);
         ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,completed,category,date,created_at,broker"));
       }
       if (error && /commission/.test(error.message)) {
-        console.warn(`[schema-drift] таблица "${t.table}": нет колонки commission, аналитика посчитает её нулём. Примените supabase-deals-complete-fields.sql.`);
+        console.warn(`[schema-drift] таблица "${t.table}": нет колонки commission, аналитика посчитает её нулём. Примените supabase-full-schema.sql.`);
         ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,completed,category,date,created_at,broker"));
       }
       if (error) throw new Error(error.message);
@@ -198,7 +198,7 @@ export async function GET(request: NextRequest) {
   // Ошибка чтения клиентских таблиц конверсию ронять не должна.
   let lostClients = 0;
   try {
-    // clients_pokupka — мёртвая легаси-таблица, не опрашиваем (см. supabase-drop-clients-pokupka.sql)
+    // Покупатели хранятся в clients_prodaja.
     const clientTables = !categoryParam || normalizeDealCategory(categoryParam) === "arenda"
       ? ["clients_arenda"]
       : ["clients_prodaja"];

@@ -23,7 +23,7 @@ async function update(supabase: SupabaseClient, id: number, actor: string, patch
     }
     console.error("[client-objects] update", error);
     const message = error.code === "PGRST202"
-      ? "Выполните миграцию supabase-client-object-viewings.sql"
+      ? "Выполните миграцию supabase-crm-upgrade.sql"
       : "Не удалось сохранить изменения в подборке";
     return NextResponse.json({ error: message }, { status: 500 });
   }

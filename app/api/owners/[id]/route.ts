@@ -10,31 +10,28 @@ import { assertAttachmentLinks } from "@/lib/attachment-access";
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireUser();
   if (gate.denied) return gate.denied;
-  const { data: owner, error } = await resolveOwner(Number((await params).id), request.nextUrl.searchParams.get("category") || "");
+  const search = request.nextUrl.searchParams;
+  // SELECT uses the same owners access policy as the list.
+  const { data: owner, error } = await resolveOwner(Number((await params).id), search.get("category") || "", gate.supabase);
   if (error) return NextResponse.json({ error: "Не удалось загрузить собственника" }, { status: 500 });
   if (!owner) return NextResponse.json({ error: "Собственник не найден" }, { status: 404 });
-  if (!await canAccessRecord(gate.supabase, "owners", owner.id)) return forbidden();
-  const canViewDeals = true;
+  if (search.get("section") === "profile") return NextResponse.json({ owner });
 
   const [properties, krisha, dealGroups] = await Promise.all([
     gate.supabase.from("properties").select("id,title,address,property_type,status")
       .eq("crm_owner_table", "owners").eq("crm_owner_id", owner.id).order("id"),
     gate.supabase.from("objects").select("krisha_id,title,address,prop_type,is_active")
       .eq("crm_owner_table", "owners").eq("crm_owner_id", owner.id).order("id"),
-    (async () => {
-      if (!canViewDeals) return [];
-      return Promise.all(Object.entries(DEAL_TABLE_MAP).map(async ([type, table]) => ({
-        type, ...await gate.supabase.from(table).select("id,name,category,amount,completion_date,date")
-          .eq("owner_table", "owners").eq("owner_id", owner.id).order("created_at", { ascending: false }),
-      })));
-    })(),
+    Promise.all(Object.entries(DEAL_TABLE_MAP).map(async ([type, table]) => ({
+      type, ...await gate.supabase.from(table).select("id,name,category,amount,completion_date,date")
+        .eq("owner_table", "owners").eq("owner_id", owner.id).order("created_at", { ascending: false }),
+    }))),
   ]);
   if (properties.error || krisha.error || dealGroups.some(group => group.error)) {
     return NextResponse.json({ error: "Не удалось загрузить связи собственника" }, { status: 500 });
   }
   return NextResponse.json({
-    owner,
-    canViewDeals,
+    ...(search.get("section") === "relations" ? {} : { owner, canViewDeals: true }),
     objects: [
       ...(properties.data || []).map(p => ({
         source: "ours", id: p.id, title: p.title, address: p.address, type: p.property_type, active: p.status === "Активно",

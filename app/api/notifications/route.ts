@@ -16,9 +16,8 @@ async function ownedProfileIds(userId: string): Promise<Set<number>> {
 }
 
 export async function GET(request: NextRequest) {
-  const { denied, user } = await requireUser();
+  const { denied, user, supabase } = await requireUser();
   if (denied) return denied;
-  const supabase = await createClient();
   const { searchParams } = new URL(request.url);
   const profileId = searchParams.get("profile_id");
   const owned = await ownedProfileIds(user.id);

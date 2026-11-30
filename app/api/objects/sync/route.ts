@@ -57,9 +57,9 @@ async function syncCategory(dealType: string, propType: string, maxPages: number
       .lt("last_seen_at", runStarted)
       .select("id");
     let res = await removeQuery(true);
-    // миграция supabase-krisha-clients.sql ещё не применена — снимаем без даты
+    // миграция supabase-crm-upgrade.sql ещё не применена — снимаем без даты
     if (res.error && /removed_at/.test(res.error.message)) {
-      console.warn('[schema-drift] таблица "objects": колонка "removed_at" отсутствует в БД. Примените supabase-krisha-clients.sql.');
+      console.warn('[schema-drift] таблица "objects": колонка "removed_at" отсутствует в БД. Примените supabase-crm-upgrade.sql.');
       res = await removeQuery(false);
     }
     if (res.error) throw new Error(res.error.message);

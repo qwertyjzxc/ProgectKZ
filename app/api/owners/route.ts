@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     p_query: (params.get("q") || "").trim().slice(0, 100), p_kind: kind, p_status: status, p_limit: limit, p_offset: offset,
   });
   if (error) return NextResponse.json({ error: error.code === "PGRST202"
-    ? "Выполните миграцию supabase-owners-and-task-context.sql" : "Не удалось загрузить собственников" }, { status: 500 });
+    ? "Выполните миграцию supabase-crm-upgrade.sql" : "Не удалось загрузить собственников" }, { status: 500 });
   return NextResponse.json(data);
 }
 

@@ -56,8 +56,9 @@ export async function GET(request: NextRequest) {
     const rows = (data || []) as Array<Record<string, unknown> & { client_table: string; client_id: number | string; changes: Array<{ field: string; label: string; oldValue: string; newValue: string }> | null }>;
 
     // Чужим сотрудникам телефон в журнале не показываем, админ видит всё
-    const vis = await getPhoneVisibility();
-    if (!vis.isAdmin && rows.length > 0) {
+    const hasClientEntries = rows.some(row => CLIENT_TABLES.includes(row.client_table));
+    const vis = hasClientEntries ? await getPhoneVisibility() : null;
+    if (vis && !vis.isAdmin) {
       const idsByTable = new Map<string, Set<number>>();
       for (const row of rows) {
         if (!CLIENT_TABLES.includes(row.client_table)) continue;

@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
   // сделку без долей — откатываем и просим применить миграцию.
   if (wantSplit && data && !("commission_split" in data)) {
     await supabase.from(table).delete().eq("id", data.id);
-    return NextResponse.json({ error: "В базе нет колонки commission_split. Выполните supabase-deal-split.sql в Supabase SQL Editor." }, { status: 500 });
+    return NextResponse.json({ error: "В базе нет колонки commission_split. Выполните supabase-crm-upgrade.sql в Supabase SQL Editor." }, { status: 500 });
   }
   // Журнал и уведомления — после ответа
   const created = data;

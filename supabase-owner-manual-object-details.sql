@@ -1,4 +1,4 @@
--- Применить после supabase-crm-upgrade.sql (или миграций 1–18) перед выкладкой.
+-- Применить после supabase-crm-upgrade.sql перед выкладкой. Можно выполнить повторно.
 BEGIN;
 
 ALTER TABLE public.owners ADD COLUMN IF NOT EXISTS object_details jsonb

@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
   }
   const { data, error } = await serviceClient.rpc("crm_create_task", { p_task: taskRow, p_assignees: assigneeIds, p_creator: gate.user.id });
   if (error) return NextResponse.json({ error: error.code === "PGRST202"
-    ? "Выполните миграцию supabase-owners-and-task-context.sql"
+    ? "Выполните миграцию supabase-crm-upgrade.sql"
     : error.code === "P0001" ? error.message : "Не удалось создать задачу" }, { status: error.code === "P0001" ? 400 : 500 });
 
   after(async () => {

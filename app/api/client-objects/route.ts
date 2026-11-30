@@ -170,7 +170,7 @@ export async function POST(request: NextRequest) {
     if (error) {
       if (error.code !== "23505") {
         const missingSchema = ["42P01", "42703", "PGRST204", "PGRST205"].includes(error.code);
-        return NextResponse.json({ error: missingSchema ? "Выполните миграцию supabase-client-object-viewings.sql" : error.message }, { status: 500 });
+        return NextResponse.json({ error: missingSchema ? "Выполните миграцию supabase-crm-upgrade.sql" : error.message }, { status: 500 });
       }
       const reference = source === "krisha" ? "krisha_id" : "property_id";
       const { data: restored, error: restoreError } = await serviceClient.from("client_objects")

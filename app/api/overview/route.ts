@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
     tasksRaw, links, activeClientsRes, newTodayRes,
     recentTouched, props, owners, dealsAll, activityRaw, dealCounts, openDeals,
   ] = await Promise.all([
-    // client_id/client_table появились в supabase-clients-card-v2.sql: без миграции
+    // client_id/client_table появились в supabase-crm-upgrade.sql: без миграции
     // выбираем без них, чтобы главная не осталась без задач
     soft(supabase.from("tasks").select("id,title,client,client_id,client_table,due_date,status,priority").neq("status", "Завершено").order("due_date", { ascending: true }).limit(1000))
       .then(full => full ?? soft(supabase.from("tasks").select("id,title,client,due_date,status,priority").neq("status", "Завершено").order("due_date", { ascending: true }).limit(1000))),

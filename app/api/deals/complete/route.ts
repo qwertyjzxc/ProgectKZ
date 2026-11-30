@@ -102,7 +102,7 @@ export async function POST(request: NextRequest) {
     }
     console.error("[deals/complete]", error);
     const message = error.code === "PGRST202"
-      ? "Выполните миграцию supabase-complete-client-deal.sql в Supabase SQL Editor"
+      ? "Выполните миграцию supabase-owner-manual-object-details.sql в Supabase SQL Editor"
       : "Не удалось завершить сделку";
     return NextResponse.json({ error: message }, { status: 500 });
   }
