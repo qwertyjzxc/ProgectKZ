@@ -40,8 +40,8 @@ export interface Deal {
   owner_id?: number;
   client_table?: string;
   client_id?: number;
-  object_source?: "INTERNAL" | "KRISHA_MARKET" | "KRISHA_OWN";
-  object_ref?: string;
+  object_source?: "INTERNAL" | "KRISHA_MARKET" | "KRISHA_OWN" | "MANUAL" | null;
+  object_ref?: string | null;
   snapshot?: { client_type?: string };
   plot_type?: string;
   purpose?: string;

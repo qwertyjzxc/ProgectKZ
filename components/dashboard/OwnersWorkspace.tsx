@@ -9,24 +9,19 @@ import { Input } from "@/components/ui/input";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import ContextTasks from "@/components/ContextTasks";
 import DealCatalogLookup from "@/components/DealCatalogLookup";
+import DatePicker from "@/components/DatePicker";
+import MoneyInput from "@/components/MoneyInput";
 import FileUploader, { type AttachmentFile } from "@/components/FileUploader";
 import PhoneInput, { formatPhone, phoneToWa } from "@/components/PhoneInput";
 import { useEscapeKey } from "@/lib/use-escape";
 import { useProfile, profileName } from "@/lib/profile-context";
 import { dealListLink, ownerListLink, propertyListLink } from "@/lib/notify-links";
 import { fileViewHref } from "@/lib/file-links";
-import { formatMoney, formatDateOnly } from "@/lib/format";
-import { OWNER_OBJECT_TYPES, OWNER_PARTY_TYPES, OWNER_STATUS_LABELS, type CrmOwner, type OwnerDeal, type OwnerObject } from "@/lib/crm-owners";
+import { formatMoney, formatDateOnly, toISODate } from "@/lib/format";
+import { OWNER_OBJECT_FIELDS, OWNER_OBJECT_TYPES, OWNER_PARTY_TYPES, OWNER_STATUS_LABELS, readOwnerObjectDetails, type CrmOwner, type OwnerDeal, type OwnerObject, type OwnerObjectField } from "@/lib/crm-owners";
+import { CONDITIONS, CONTRACT_KINDS, FINISHING_TYPES, LOCATION_LINES, PREMISE_TYPES } from "@/lib/owner-types";
 import { getInitials } from "@/lib/client-types";
 import type { ActivityEntry } from "@/lib/activity";
-
-const LEGACY_FIELDS = {
-  address: "Адрес", district: "Район", jk: "ЖК", rooms: "Комнаты", area: "Площадь",
-  house_area: "Площадь дома", land_area: "Площадь участка", area_unit: "Единица площади",
-  price: "Цена", contract_type: "Тип договора", contract_kind: "Вид договора", condition: "Состояние",
-  premise_type: "Тип помещения", finishing: "Отделка", location_line: "Расположение",
-  status: "Статус", date: "Дата обращения",
-};
 
 const STATUS_STYLE: Record<CrmOwner["status"], string> = {
   active: "bg-green-50 text-green-700",
@@ -62,12 +57,36 @@ function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onCl
   const [status, setStatus] = useState(owner?.status ?? "active");
   const [broker, setBroker] = useState(owner?.broker_id ? String(owner.broker_id) : "");
   const [notes, setNotes] = useState(owner?.notes ?? "");
+  const [objectDetails, setObjectDetails] = useState(() => readOwnerObjectDetails(owner));
+  const [detailsChanged, setDetailsChanged] = useState(false);
   const [documents, setDocuments] = useState(() => ownerDocuments(owner?.documents ?? null));
   const [documentsChanged, setDocumentsChanged] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEscapeKey(() => { if (!busy && !uploading) onClose(); });
+
+  const setDetail = (field: OwnerObjectField, value: string) => {
+    setObjectDetails(prev => ({ ...prev, [field]: value }));
+    setDetailsChanged(true);
+  };
+  const detailInput = (field: OwnerObjectField) => (
+    <label className="grid gap-1 text-sm">{OWNER_OBJECT_FIELDS[field]}
+      <Input value={objectDetails[field] ?? ""} onChange={e => setDetail(field, e.target.value)} />
+    </label>
+  );
+  const detailSelect = (field: OwnerObjectField, choices: readonly string[]) => {
+    const current = objectDetails[field] ?? "";
+    const options = current && !choices.includes(current) ? [...choices, current] : choices;
+    return (
+      <label className="grid gap-1 text-sm">{OWNER_OBJECT_FIELDS[field]}
+        <Select aria-label={OWNER_OBJECT_FIELDS[field]} value={current} onChange={value => setDetail(field, value)}>
+          <SelectOption value="">Не указано</SelectOption>
+          {options.map(value => <SelectOption key={value}>{value}</SelectOption>)}
+        </Select>
+      </label>
+    );
+  };
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -79,6 +98,7 @@ function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onCl
         name, phone, party_type: partyType, source, status, notes,
         ...(broker !== String(owner?.broker_id ?? "") ? { broker_id: broker ? Number(broker) : null, clear_broker: !broker } : {}),
         ...(documentsChanged ? { documents } : {}),
+        ...(detailsChanged ? { object_details: objectDetails } : {}),
       };
       const data: CrmOwner = await requestJson(owner ? "/api/owners/" + owner.id : "/api/owners", {
         method: owner ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -91,7 +111,7 @@ function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onCl
 
   return (
     <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/50 p-4">
-      <form onSubmit={save} className="w-full max-w-lg max-h-[90vh] overflow-auto space-y-3 rounded-xl bg-white p-5 shadow-xl">
+      <form onSubmit={save} className="w-full max-w-2xl max-h-[90vh] overflow-auto space-y-3 rounded-xl bg-white p-5 shadow-xl">
         <h2 className="text-lg font-semibold">{owner ? "Редактировать собственника" : "Новый собственник"}</h2>
         <label className="block text-sm">ФИО или компания<Input required value={name} onChange={e => setName(e.target.value)} /></label>
         <label className="block text-sm">Телефон<PhoneInput value={phone} onChange={setPhone} /></label>
@@ -116,6 +136,32 @@ function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onCl
             </Select>
           </label>
         </div>
+        <fieldset className="space-y-2 rounded-xl border p-3">
+          <legend className="px-1 font-medium">Сведения об объекте</legend>
+          <p className="text-xs text-muted-foreground">Эти поля сохраняются в карточке собственника. Привязка к каталогу по желанию.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {detailSelect("type", OWNER_OBJECT_TYPES)}
+            {detailInput("address")}
+            {detailInput("district")}
+            {objectDetails.type !== "Участок" && detailInput("jk")}
+            {(!objectDetails.type || objectDetails.type === "Квартира" || objectDetails.type === "Дом") && detailInput("rooms")}
+            {objectDetails.type === "Дом" ? <>{detailInput("house_area")}{detailInput("land_area")}</> : detailInput("area")}
+            {objectDetails.type === "Участок" && detailSelect("area_unit", ["сот", "га"])}
+            {objectDetails.type === "Помещение" && <>
+              {detailSelect("premise_type", PREMISE_TYPES)}
+              {detailSelect("finishing", FINISHING_TYPES)}
+            </>}
+            {(objectDetails.type === "Помещение" || Boolean(objectDetails.location_line)) &&
+              detailSelect("location_line", LOCATION_LINES)}
+            {detailSelect("condition", CONDITIONS)}
+            <label className="grid gap-1 text-sm">Цена, ₸<MoneyInput value={objectDetails.price ?? ""} onChange={value => setDetail("price", value)} /></label>
+            <label className="grid gap-1 text-sm">Дата обращения
+              <DatePicker aria-label="Дата обращения" value={toISODate(objectDetails.date ?? "") ?? ""} onChange={value => setDetail("date", value)} />
+            </label>
+            {detailInput("contract_type")}
+            {detailSelect("contract_kind", CONTRACT_KINDS)}
+          </div>
+        </fieldset>
         <label className="block text-sm">Рабочая информация
           <textarea rows={3} className="w-full rounded-lg border p-2" value={notes} onChange={e => setNotes(e.target.value)} />
         </label>
@@ -145,7 +191,9 @@ function OwnerCard({ data, onClose, onEdit, onChanged }: {
   const [linking, setLinking] = useState(false);
   const [unlink, setUnlink] = useState<OwnerObject | null>(null);
   const documents = ownerDocuments(owner.documents);
-  const legacy = Object.entries(LEGACY_FIELDS).filter(([key]) => owner.legacy_data?.[key] != null && owner.legacy_data[key] !== "");
+  const details = Object.entries(readOwnerObjectDetails(owner)).filter(([, value]) => value.trim());
+  const legacyStatus = owner.legacy_data?.status;
+  const previousStatus = typeof legacyStatus === "string" ? legacyStatus.trim() : "";
   useEscapeKey(() => { if (!busy) onClose(); }, !unlink);
 
   useEffect(() => {
@@ -190,8 +238,23 @@ function OwnerCard({ data, onClose, onEdit, onChanged }: {
         </header>
         <div className="space-y-4 p-4">
           {owner.notes && <p className="whitespace-pre-wrap text-sm">{owner.notes}</p>}
+          {(details.length > 0 || previousStatus) && <section className="space-y-2 rounded-xl border p-3">
+            <h3 className="font-semibold">Сведения об объекте</h3>
+            <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+              {details.map(([key, value]) => (
+                <div key={key} className="min-w-0 break-words">
+                  <dt className="text-gray-500">{OWNER_OBJECT_FIELDS[key as OwnerObjectField]}</dt>
+                  <dd>{key === "date" ? formatDateOnly(value) : value}</dd>
+                </div>
+              ))}
+              {previousStatus && <div>
+                <dt className="text-gray-500">Статус из прежней карточки</dt>
+                <dd>{previousStatus}</dd>
+              </div>}
+            </dl>
+          </section>}
           <section className="space-y-2 rounded-xl border p-3">
-            <div className="flex justify-between gap-2"><h3 className="font-semibold">Объекты</h3>
+            <div className="flex justify-between gap-2"><h3 className="font-semibold">Связанные объекты</h3>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => setLinking(!linking)}>{linking ? "Свернуть поиск" : "Связать объект"}</Button>
             </div>
             {linking && !busy && <DealCatalogLookup onSelect={hit => void changeLink("link", hit.ref.source, hit.ref.id)} />}
@@ -231,12 +294,6 @@ function OwnerCard({ data, onClose, onEdit, onChanged }: {
                 </div>
               ))}
           </section>
-          {legacy.length> 0 && <details className="rounded-xl border p-3">
-            <summary className="font-semibold">Данные из прежней карточки</summary>
-            <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
-              {legacy.map(([key, label]) => <div key={key}><dt className="text-gray-500">{label}</dt><dd>{String(owner.legacy_data?.[key])}</dd></div>)}
-            </dl>
-          </details>}
         </div>
       </div>
       <ConfirmDialog open={!!unlink} title="Отвязать объект?" message={unlink?.title || "Убрать связь с этим собственником."}
@@ -292,49 +349,55 @@ export default function OwnersWorkspace() {
         <Button onClick={() => setEditor(null)}>Добавить собственника</Button>
       </header>
       <div className="flex flex-wrap gap-2">
-        <Input aria-label="Поиск собственника" placeholder="ФИО, компания или телефон" className="max-w-xs"
+        <Input aria-label="Поиск собственника" placeholder="ФИО, телефон или адрес" className="max-w-xs"
           value={query} onChange={e => { setOffset(0); setQuery(e.target.value); }} />
         <Select className="w-full sm:w-auto" aria-label="Статус собственника" value={status} onChange={next => { setOffset(0); setStatus(next); }}>
           <SelectOption value="">Все статусы</SelectOption>
           {Object.entries(OWNER_STATUS_LABELS).map(([value, label]) => <SelectOption key={value} value={value}>{label}</SelectOption>)}
         </Select>
-        <Select className="w-full sm:w-auto" aria-label="Тип активного объекта" value={kind} onChange={next => { setOffset(0); setKind(next); }}>
-          <SelectOption value="">Все типы активных объектов</SelectOption>
+        <Select className="w-full sm:w-auto" aria-label="Тип объекта" value={kind} onChange={next => { setOffset(0); setKind(next); }}>
+          <SelectOption value="">Все типы объектов</SelectOption>
           {OWNER_OBJECT_TYPES.map(type => <SelectOption key={type}>{type}</SelectOption>)}
         </Select>
       </div>
       {listError ? <p role="alert" className="text-sm text-red-600">{listError}</p> : (
         <TableFrame>
-          <DataTable className="min-w-[610px] text-left">
+          <DataTable className="min-w-[760px] text-left">
             <thead><tr>
               <th scope="col" className="left-0 z-20">Собственник</th>
               <th scope="col">Телефон</th>
+              <th scope="col">Адрес / ЖК</th>
               <th scope="col">Брокер</th>
               <th scope="col">Статус</th>
             </tr></thead>
             <tbody>
-              {list?.map(owner => <tr key={owner.id} onClick={() => openOwner(owner.id)} className="group cursor-pointer">
-                <td className="sticky left-0 z-[5] bg-card group-hover:bg-inherit!">
-                  <div className="flex items-center gap-2.5">
-                    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-blue-50 text-xs font-medium text-blue-700">{getInitials(owner.name)}</span>
-                    <div className="min-w-0">
-                      <a href={ownerListLink("owners", owner.id)} onClick={e => {
-                        e.stopPropagation();
-                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                        e.preventDefault();
-                        openOwner(owner.id);
-                      }} className="font-medium text-foreground hover:text-blue-600 hover:underline">{owner.name || "Без имени"}</a>
-                      {owner.party_type && <p className="text-xs text-gray-500">{owner.party_type}</p>}
+              {list?.map(owner => {
+                const { address, jk, district } = readOwnerObjectDetails(owner);
+                const location = [address || district, jk].filter(Boolean).join(" · ");
+                return <tr key={owner.id} onClick={() => openOwner(owner.id)} className="group cursor-pointer">
+                  <td className="sticky left-0 z-[5] bg-card group-hover:bg-inherit!">
+                    <div className="flex items-center gap-2.5">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-blue-50 text-xs font-medium text-blue-700">{getInitials(owner.name)}</span>
+                      <div className="min-w-0">
+                        <a href={ownerListLink("owners", owner.id)} onClick={e => {
+                          e.stopPropagation();
+                          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                          e.preventDefault();
+                          openOwner(owner.id);
+                        }} className="font-medium text-foreground hover:text-blue-600 hover:underline">{owner.name || "Без имени"}</a>
+                        {owner.party_type && <p className="text-xs text-gray-500">{owner.party_type}</p>}
+                      </div>
                     </div>
-                  </div>
-                </td>
-                <td className="whitespace-nowrap text-gray-600">{owner.phone ? formatPhone(owner.phone) : "—"}</td>
-                <td className="text-gray-600">{owner.broker || "—"}</td>
-                <td><span className={"inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium " + STATUS_STYLE[owner.status]}>
-                  <span className="size-1.5 rounded-full bg-current" />{OWNER_STATUS_LABELS[owner.status]}
-                </span></td>
-              </tr>)}
-              {!list?.length && <tr><td colSpan={4} className="px-4 py-8 text-center text-gray-500">{list ? "Собственники не найдены" : "Загрузка…"}</td></tr>}
+                  </td>
+                  <td className="whitespace-nowrap text-gray-600">{owner.phone ? formatPhone(owner.phone) : "—"}</td>
+                  <td className="text-gray-600"><span className="block max-w-72 truncate" title={location || undefined}>{location || "—"}</span></td>
+                  <td className="text-gray-600">{owner.broker || "—"}</td>
+                  <td><span className={"inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium " + STATUS_STYLE[owner.status]}>
+                    <span className="size-1.5 rounded-full bg-current" />{OWNER_STATUS_LABELS[owner.status]}
+                  </span></td>
+                </tr>;
+              })}
+              {!list?.length && <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-500">{list ? "Собственники не найдены" : "Загрузка…"}</td></tr>}
             </tbody>
           </DataTable>
         </TableFrame>

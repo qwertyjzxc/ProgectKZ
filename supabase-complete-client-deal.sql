@@ -42,8 +42,6 @@ DECLARE
   v_table text;
   v_type text;
   v_address text;
-  v_property_id uuid;
-  v_matching_properties int;
   v_owner_table text;
   v_owner_id bigint;
   v_owner_name text;
@@ -95,26 +93,17 @@ BEGIN
     END IF;
   ELSIF v_source = 'manual' THEN
     v_address := NULLIF(btrim(p_input #>> '{object,address}'), '');
-    IF v_address IS NULL THEN RAISE EXCEPTION 'Укажите адрес объекта сделки'; END IF;
     v_type := p_input #>> '{object,type}';
     IF v_type IS NULL OR v_type NOT IN ('Квартира', 'Помещение', 'Дом', 'Участок') THEN
       RAISE EXCEPTION 'Укажите тип недвижимости для сделки';
     END IF;
-    PERFORM pg_advisory_xact_lock(hashtextextended(v_type || ':' || lower(v_address), 0));
-    SELECT count(*) INTO v_matching_properties FROM public.properties
-      WHERE lower(btrim(address)) = lower(v_address) AND property_type = v_type;
-    IF v_matching_properties > 1 THEN RAISE EXCEPTION 'По этому адресу несколько объектов. Выберите нужный в каталоге'; END IF;
-    IF v_matching_properties = 1 THEN
-      SELECT to_jsonb(o) INTO v_object FROM public.properties o
-        WHERE lower(btrim(address)) = lower(v_address) AND property_type = v_type LIMIT 1 FOR UPDATE;
-      IF v_object IS NOT NULL THEN
-        v_source := 'ours';
-        v_ref := v_object ->> 'id';
-      END IF;
-    END IF;
-    IF v_object IS NULL THEN
-      v_object := jsonb_build_object('address', v_address, 'title', v_address, 'property_type', v_type);
-    END IF;
+    v_ref := NULL;
+    v_object := jsonb_build_object(
+      'address', v_address, 'title', v_address, 'property_type', v_type,
+      'district', p_input #>> '{object,district}', 'complex_name', p_input #>> '{object,jk}',
+      'rooms', p_input #>> '{object,rooms}', 'area', p_input #>> '{object,area}',
+      'area_unit', p_input #>> '{object,area_unit}'
+    );
   END IF;
   IF v_object IS NULL THEN RAISE EXCEPTION 'Выберите существующий объект или укажите адрес вручную'; END IF;
 
@@ -156,20 +145,14 @@ BEGIN
   END IF;
   IF v_broker_id IS NULL THEN RAISE EXCEPTION 'Выберите ответственного брокера'; END IF;
 
-  IF v_source = 'manual' THEN
-    INSERT INTO public.properties(title, address, property_type, price, status, broker_id, deal_type, crm_owner_table, crm_owner_id)
-      VALUES (v_address, v_address, v_type, v_amount,
-        CASE v_category WHEN 'arenda' THEN 'Сдано' ELSE 'Продано' END, v_broker_id, v_category, v_owner_table, v_owner_id)
-      RETURNING id INTO v_property_id;
-    v_ref := v_property_id::text;
-  ELSIF v_owner_id IS NOT NULL AND v_object ->> 'crm_owner_id' IS NULL THEN
+  IF v_source IN ('ours', 'krisha') AND v_owner_id IS NOT NULL AND v_object ->> 'crm_owner_id' IS NULL THEN
     IF v_source = 'ours' THEN
       UPDATE public.properties SET crm_owner_table = v_owner_table, crm_owner_id = v_owner_id WHERE id = v_ref::uuid;
     ELSE
       UPDATE public.objects SET crm_owner_table = v_owner_table, crm_owner_id = v_owner_id WHERE id = (v_object ->> 'id')::bigint;
     END IF;
   END IF;
-  v_source := CASE WHEN v_source <> 'krisha' THEN 'INTERNAL'
+  v_source := CASE WHEN v_source = 'manual' THEN 'MANUAL' WHEN v_source = 'ours' THEN 'INTERNAL'
     WHEN (v_object ->> 'owner_id')::bigint = p_own_krisha_profile THEN 'KRISHA_OWN' ELSE 'KRISHA_MARKET' END;
 
   v_deal := (v_client - ARRAY['id', 'created_at', 'contract', 'documents', 'contract_kind', 'notes', 'contract_date', 'contract_status'])
@@ -178,7 +161,8 @@ BEGIN
       'category', v_category, 'type', v_type, 'broker', v_broker, 'broker_id', v_broker_id,
       'address', COALESCE(v_object ->> 'address', ''), 'district', COALESCE(v_object ->> 'district', ''),
       'rooms', COALESCE(v_object ->> 'rooms', ''), 'area', COALESCE(v_object ->> 'area', ''),
-      'jk', COALESCE(v_object ->> 'complex_name', ''), 'area_unit', CASE v_type WHEN 'Участок' THEN 'сот' ELSE 'м²' END,
+      'jk', COALESCE(v_object ->> 'complex_name', ''), 'area_unit',
+        CASE WHEN v_type <> 'Участок' THEN 'м²' WHEN v_object ->> 'area_unit' = 'га' THEN 'га' ELSE 'сот' END,
       'completed', 'Сделка', 'stage', 'Сделка закрыта', 'date', COALESCE(NULLIF(v_client ->> 'date', ''), v_date::text),
       'people_count', COALESCE((v_client ->> 'people_count')::int, 1),
       'client_table', p_client_table, 'client_id', p_client_id, 'object_source', v_source, 'object_ref', v_ref,
@@ -188,7 +172,8 @@ BEGIN
   v_deal := v_deal || jsonb_build_object('snapshot', jsonb_build_object(
     'client_type', v_client ->> 'type', 'client', v_deal ->> 'client', 'broker', v_broker,
     'object', jsonb_build_object('title', v_object ->> 'title', 'address', v_deal ->> 'address',
-      'type', v_type, 'rooms', v_deal ->> 'rooms', 'area', v_deal ->> 'area', 'listed_price', v_object -> 'price'),
+      'type', v_type, 'rooms', v_deal ->> 'rooms', 'area', v_deal ->> 'area', 'area_unit', v_deal ->> 'area_unit',
+      'district', v_deal ->> 'district', 'jk', v_deal ->> 'jk', 'listed_price', v_object -> 'price'),
     'owner', v_owner_name, 'completion_date', v_date, 'amount', v_amount, 'commission', v_commission,
     'expenses', v_expenses, 'commission_split', p_input -> 'commission_split', 'contract', p_input ->> 'contract',
     'contract_date', p_input ->> 'contract_date', 'contract_status', p_input ->> 'contract_status',

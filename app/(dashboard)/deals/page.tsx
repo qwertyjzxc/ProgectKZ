@@ -21,7 +21,7 @@ const DealViewModal = dynamic(() => import("@/components/DealViewModal"), { ssr:
 const AssignTaskModalDyn = dynamic(() => import("@/components/AssignTaskModal"), { ssr: false });
 const CompleteDealModalForDealDyn = dynamic(() => import("@/components/CompleteDealModalForDeal"), { ssr: false });
 import MoneyInput from "@/components/MoneyInput";
-import { formatPhone, phoneToWa } from "@/components/PhoneInput";
+import { TableBroker, TableContact, TableWhatsApp } from "@/components/ui/table-people";
 import { formatMoney, formatDateOnly } from "@/lib/format";
 import { type Deal, type DealFormValues, DEAL_TABLE_MAP, normalizeDealCategory, defaultAreaUnit, isClosedDeal } from "@/lib/deal-types";
 import { useProfile } from "@/lib/profile-context";
@@ -141,7 +141,26 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [singleDelete, setSingleDelete] = useState<Deal | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const totalCols = (isZemlya ? 11 : isPomescheniya ? 14 : 10) + (deleteMode ? 1 : 0);
+  const areaLabel = (d: Deal) => d.area ? d.area + " " + (d.area_unit || defaultAreaUnit(dealType, category)) : "";
+  const detailColumns: Array<{ label: string; width: number; render: (d: Deal) => string | undefined }> = [
+    ...(!isPomescheniya && (!isZemlya || category === "arenda") ? [{ label: "Комнат", width: 6, render: (d: Deal) => d.rooms }] : []),
+    ...(isZemlya && category !== "arenda" ? [{ label: "Участок под", width: 8, render: (d: Deal) => d.plot_type || d.purpose }] : []),
+    { label: "Площадь", width: 8, render: areaLabel },
+    { label: "Адрес / ЖК", width: isPomescheniya ? 15 : 19, render: d => [d.address || d.district, d.jk].filter(Boolean).join(" · ") },
+    ...(isPomescheniya ? [
+      { label: "Планировка", width: 8, render: (d: Deal) => d.layout },
+      { label: "Меблировка", width: 8, render: (d: Deal) => d.furniture },
+      { label: "Кто арендует", width: 8, render: (d: Deal) => d.renter_type },
+      { label: "Оплата", width: 8, render: (d: Deal) => d.payment },
+    ] : []),
+  ];
+  const totalCols = 9 + detailColumns.length + (deleteMode ? 1 : 0);
+  const clientSticky = deleteMode ? "left-24" : "left-14";
+  const contactSticky = deleteMode ? "left-10" : "left-0";
+  const columnWeights = [18, ...detailColumns.map(column => column.width), 14, 9, 12, 12, 7, 10];
+  const totalWeight = columnWeights.reduce((sum, weight) => sum + weight, 0);
+  const fixedWidth = deleteMode ? 144 : 104;
+  const tableMinWidth = isPomescheniya ? 1560 : 1220;
   const [saveError, setSaveError] = useState<string | null>(null);
   const [completeDealTarget, setCompleteDealTarget] = useState<Deal | null>(null);
   const [showTask, setShowTask] = useState(false);
@@ -335,7 +354,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   };
 
   return (
-    <div>
+    <div className="px-3 sm:px-4">
       {saveError && (
         <div className="mb-4 flex items-center justify-between gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-700">
           <span>Не удалось сохранить: {saveError}</span>
@@ -352,7 +371,6 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
           )}
           <h1 className="text-xl font-bold text-gray-900">Сделки · {category ? (DEAL_CATEGORY_LABELS[category] || category) : ""}{dealType ? " · " + getDealTypeLabel(dealType, category) : ""}</h1>
         </div>
-        <p className="text-sm text-gray-500 mt-1">Сделки создаются автоматически при завершении клиента</p>
       </div>
 
       {/* Search + Filters */}
@@ -466,7 +484,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
       {error && <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700">Ошибка: {error}<button onClick={() => { setLoading(true); setError(null); fetchDeals(); }} className="ml-3 underline text-red-600 hover:text-red-800">Повторить</button></div>}
 
       {!loading && !error && (
-        <TableFrame footer={
+        <TableFrame className="[container-type:inline-size]" footer={
             <div className="border-t bg-gray-50/50 px-4 py-2.5 text-xs text-gray-400 flex items-center justify-between rounded-b-xl">
             <span>Показано: {filtered.length} из {deals.length} сделок</span>
             {hasActiveFilters && (
@@ -474,47 +492,28 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
             )}
           </div>
           }>
-            <DataTable className={isPomescheniya ? "min-w-[1080px] text-left" : "min-w-[800px] text-left"}>
-              <thead>
-                <tr>
-                  {deleteMode && (
-                    <th className="w-10">
-                      <button onClick={handleSelectAll} className="text-gray-500 hover:text-blue-600 transition-colors" title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
-                        {allVisibleSelected ? <CheckSquare className="w-4 h-4 text-blue-600" /> : <Square className="w-4 h-4" />}
-                      </button>
-                    </th>
-                  )}
-                  <th className="text-left"></th>
-                  <th className="text-left">Клиент</th>
-                  {isZemlya ? (
-                    <>
-                      <th className="text-left">Телефон</th>
-                      <th className="text-left">Участок под</th>
-                      <th className="text-left">Площадь</th>
-                    </>
-                  ) : isPomescheniya ? (
-                    <>
-                      <th className="text-left">Площадь</th>
-                      <th className="text-left hidden md:table-cell">Адрес</th>
-                      <th className="text-left">Планировка</th>
-                      <th className="text-left">Меблировка</th>
-                      <th className="text-left">Кто арендует</th>
-                      <th className="text-left">Оплата</th>
-                    </>
-                  ) : (
-                    <>
-                      <th className="text-left">Площадь</th>
-                      <th className="text-left hidden md:table-cell">Адрес</th>
-                    </>
-                  )}
-                  <th className="text-left">Брокер</th>
-                  <th className="text-right">Сумма комиссии</th>
-                  <th className="text-left hidden md:table-cell">Дата обращения</th>
-                  <th className="text-left hidden md:table-cell">Дата завершения</th>
-                  <th className="text-left">Договор</th>
-                  <th className="w-12"></th>
-                </tr>
-              </thead>
+            <DataTable className="table-fixed [&_thead_th]:px-1.5" style={{ minWidth: tableMinWidth }}>
+              <colgroup>
+                {deleteMode && <col className="w-10" />}
+                <col className="w-14" />
+                {columnWeights.map((weight, index) => {
+                  const fraction = weight / totalWeight;
+                  return <col key={index} style={{ width: `calc((max(${tableMinWidth}px, 100cqw) - ${fixedWidth}px) * ${fraction})` }} />;
+                })}
+                <col className="w-12" />
+              </colgroup>
+              <thead><tr>
+                {deleteMode && <th className="left-0 z-20 px-1">
+                  <button type="button" onClick={handleSelectAll} className="text-gray-400 hover:text-blue-600" aria-label={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
+                    {allVisibleSelected ? <CheckSquare className="size-4 text-blue-600" /> : <Square className="size-4" />}
+                  </button>
+                </th>}
+                <th className={contactSticky + " z-20 px-2"} aria-label="WhatsApp" />
+                <th className={clientSticky + " z-20"}>Клиент</th>
+                {detailColumns.map(column => <th key={column.label}>{column.label}</th>)}
+                <th>Брокер</th><th>Комиссия, ₸</th><th>Дата обращения</th><th>Дата завершения</th><th>Договор</th><th>Статус</th>
+                <th aria-label="Действия" />
+              </tr></thead>
               <tbody>
                 {filtered.length === 0 && (
                   <tr>
@@ -535,74 +534,54 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                     onPointerEnter={() => { if (!isClosedDeal(d.completed)) handleRowPointerEnter(d.id); }}
                     onClick={() => { if (!deleteMode) { setViewDeal(d); } }}
                     className={
-                      (deleteMode ? "cursor-pointer " : "cursor-pointer ") +
-                      (isSelected ? "bg-red-100 hover:bg-red-200 " : deleteMode ? "hover:bg-red-100/50 " : "hover:bg-blue-50 ") +
+                      "cursor-pointer " +
+                      (isSelected ? "bg-red-50 hover:bg-red-100 " : "hover:bg-blue-50 ") +
                       "group"
                     }
                   >
                     {deleteMode && (
-                      <td>
+                      <td className={"sticky left-0 z-[5] px-1 group-hover:bg-inherit! " + (isSelected ? "bg-red-50" : "bg-card")}>
                         <button
+                          type="button" disabled={isClosedDeal(d.completed)} aria-label="Выделить сделку"
                           onPointerDown={e => e.stopPropagation()}
                           onContextMenu={e => e.stopPropagation()}
-                          onClick={e => { e.stopPropagation(); if (!isClosedDeal(d.completed)) toggleSelect(d.id); }}
-                          className="text-gray-500 hover:text-blue-600 transition-colors"
-                        >
-                          {isSelected ? <CheckSquare className="w-4 h-4 text-red-500" /> : <Square className="w-4 h-4" />}
-                        </button>
+                          onClick={e => { e.stopPropagation(); toggleSelect(d.id); }}
+                          className="text-gray-400 hover:text-red-600 disabled:opacity-30"
+                        >{isSelected ? <CheckSquare className="size-4 text-red-500" /> : <Square className="size-4" />}</button>
                       </td>
                     )}
-                    <td className="px-2" onClick={e => e.stopPropagation()}>
-                      {d.phone ? (
-                        <a
-                          href={`https://wa.me/${phoneToWa(d.phone)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-green-50 text-green-600 hover:bg-green-100 transition-colors"
-                          title="Написать в WhatsApp"
-                        >
-                          <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
-                        </a>
-                      ) : (
-                        <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-gray-50 text-gray-300">
-                          <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
-                        </span>
-                      )}
+                    <td className={"sticky z-[5] px-2 group-hover:bg-inherit! " + contactSticky + (isSelected ? " bg-red-50" : " bg-card")} onClick={e => e.stopPropagation()}>
+                      <TableWhatsApp phone={d.phone} />
                     </td>
-                    <td className="text-sm font-medium text-gray-900">{d.name || "—"}</td>
-                    {isZemlya ? (
-                      <>
-                        <td className="text-sm text-gray-600">{d.phone ? formatPhone(d.phone) : "—"}</td>
-                        <td className="text-sm text-gray-600">{d.plot_type || "—"}</td>
-                        <td className="text-sm text-gray-600">{d.area ? d.area + " " + (d.area_unit || defaultAreaUnit("zemlya", category)) : "—"}</td>
-                      </>
-                    ) : null}
-                    {isZemlya ? null : isPomescheniya ? (
-                      <>
-                        <td className="text-sm text-gray-600">{d.area ? d.area + " м²" : "—"}</td>
-                        <td className="text-sm text-gray-500 hidden md:table-cell">{d.address || "—"}</td>
-                        <td className="text-sm text-gray-600">{d.layout || "—"}</td>
-                        <td className="text-sm text-gray-600">{d.furniture || "—"}</td>
-                        <td className="text-sm text-gray-600">{d.renter_type || "—"}</td>
-                        <td className="text-sm text-gray-600">{d.payment || "—"}</td>
-                      </>
-                    ) : (
-                      <>
-                        <td className="text-sm text-gray-600">{d.area ? d.area + " м²" : "—"}</td>
-                        <td className="text-sm text-gray-500 hidden md:table-cell">{d.address || "—"}</td>
-                      </>
-                    )}
-                    <td className="text-sm text-gray-600">{d.broker || "—"}</td>
-                    <td className="text-sm text-right font-medium">
-                      {d.commission ? formatMoney(d.commission) : "—"}
+                    <td className={"sticky z-[5] group-hover:bg-inherit! " + clientSticky + (isSelected ? " bg-red-50" : " bg-card")}>
+                      <TableContact name={d.name || d.client} phone={d.phone} />
                     </td>
-                    <td className="text-sm text-gray-500 hidden md:table-cell">{d.date ? formatDateOnly(d.date) : "—"}</td>
-                    <td className="text-sm text-gray-500 hidden md:table-cell">{d.completion_date ? formatDateOnly(d.completion_date) : "—"}</td>
-                    <td className="text-sm text-gray-600">{d.contract || "—"}</td>
+                    {detailColumns.map(column => {
+                      const value = column.render(d);
+                      return <td key={column.label} className="text-[13px] text-gray-500">
+                        {column.label === "Комнат" && value ? (
+                          <span className="inline-flex rounded-md border bg-gray-50 px-1.5 py-0.5 text-xs text-gray-700">{value}</span>
+                        ) : <span className="block truncate" title={value}>{value || "—"}</span>}
+                      </td>;
+                    })}
+                    <td><TableBroker name={d.broker} /></td>
+                    <td className="whitespace-nowrap font-medium tabular-nums text-gray-800">
+                      {d.commission == null ? "—" : Number(d.commission).toLocaleString("ru-RU")}
+                      {d.commission != null && <span className="ml-0.5 text-[11px] font-normal text-gray-400">₸</span>}
+                    </td>
+                    <td className="whitespace-nowrap text-[13px] tabular-nums text-gray-500">{d.date ? formatDateOnly(d.date) : "—"}</td>
+                    <td className="whitespace-nowrap text-[13px] tabular-nums text-gray-500">{d.completion_date ? formatDateOnly(d.completion_date) : "—"}</td>
+                    <td className="truncate text-[13px] text-gray-600" title={d.contract}>{d.contract || "—"}</td>
+                    <td className="whitespace-nowrap">
+                      {d.completed ? <span className={"inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium " +
+                        (isClosedDeal(d.completed) ? "bg-green-50 text-green-700" : d.completed === "Отказ" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700")}>
+                        <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />{isClosedDeal(d.completed) ? "Завершена" : d.completed}
+                      </span> : <span className="text-gray-400">—</span>}
+                    </td>
                     <td className="text-center" onClick={e => e.stopPropagation()}>
                       {!deleteMode && (
                         <DropdownMenu>
-                          <DropdownMenuTrigger onPointerDown={e => e.stopPropagation()} className="inline-flex shrink-0 items-center justify-center rounded-[min(var(--radius-md),12px)] border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none hover:bg-gray-100 hover:text-gray-700 size-7">
+                          <DropdownMenuTrigger onPointerDown={e => e.stopPropagation()} className="inline-flex shrink-0 items-center justify-center rounded-[min(var(--radius-md),12px)] border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none hover:bg-gray-100 hover:text-gray-700 size-7 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100" aria-label="Действия по сделке">
                             <MoreHorizontal className="w-4 h-4" />
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-44">

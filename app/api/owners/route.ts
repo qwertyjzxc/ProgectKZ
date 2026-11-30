@@ -1,9 +1,9 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/route-auth";
 import { serviceClient } from "@/lib/supabase/service";
-import { ownerFields } from "@/lib/crm-owner-server";
+import { ownerActivityChanges, ownerFields } from "@/lib/crm-owner-server";
 import { OWNER_STATUS_LABELS, OWNER_OBJECT_TYPES } from "@/lib/crm-owners";
-import { buildChanges, logActivity } from "@/lib/activity";
+import { logActivity } from "@/lib/activity";
 import { notifyAll } from "@/lib/notify";
 import { ownerListLink } from "@/lib/notify-links";
 import { crmRole } from "@/lib/crm-access";
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
   if (error) return NextResponse.json({ error: "Не удалось создать собственника" }, { status: 500 });
   after(() => Promise.all([
     logActivity({ client_table: "owners", client_id: data.id, client_name: data.name, action: "create",
-      message: "Добавил собственника", changes: buildChanges({}, data) }),
+      message: "Добавил собственника", changes: ownerActivityChanges(null, data) }),
     notifyAll({ key: "objects_create", message: "Новый собственник: «" + data.name + "»",
       related_to: ownerListLink("owners", data.id), related_id: data.id, actorUserId: gate.user.id }),
   ]));

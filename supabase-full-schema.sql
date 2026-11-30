@@ -443,6 +443,7 @@ CREATE TABLE IF NOT EXISTS owners (
   legacy_table TEXT,
   legacy_id BIGINT,
   legacy_data JSONB,
+  object_details JSONB CHECK (object_details IS NULL OR jsonb_typeof(object_details) = 'object'),
   UNIQUE (legacy_table, legacy_id)
 );
 ALTER TABLE public.owners ENABLE ROW LEVEL SECURITY;

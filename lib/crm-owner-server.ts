@@ -1,5 +1,12 @@
 import { serviceClient } from "@/lib/supabase/service";
-import { LEGACY_OWNER_CATEGORIES, OWNER_PARTY_TYPES, OWNER_STATUS_LABELS, type CrmOwner } from "@/lib/crm-owners";
+import { LEGACY_OWNER_CATEGORIES, OWNER_OBJECT_FIELDS, OWNER_OBJECT_TYPES, OWNER_PARTY_TYPES, OWNER_STATUS_LABELS, readOwnerObjectDetails, type CrmOwner, type OwnerObjectDetails, type OwnerObjectField } from "@/lib/crm-owners";
+import { buildChanges } from "@/lib/activity";
+
+export function ownerActivityChanges(before: CrmOwner | null, after: CrmOwner) {
+  const details = buildChanges(readOwnerObjectDetails(before), readOwnerObjectDetails(after), OWNER_OBJECT_FIELDS);
+  return [...buildChanges(before ? { ...before } : {}, { ...after }),
+    ...details.map(change => ({ ...change, field: "object_details." + change.field }))];
+}
 
 export async function resolveOwner(id: number, category: string) {
   if (!Number.isSafeInteger(id) || id <= 0) return { data: null, error: null };
@@ -26,6 +33,20 @@ export async function ownerFields(body: unknown, creating: boolean) {
   if ((creating || "name" in row) && !row.name) throw new Error("Введите имя или название компании");
   if (row.party_type && !OWNER_PARTY_TYPES.some(value => value === row.party_type)) throw new Error("Выберите тип собственника");
   if ("status" in row && !Object.hasOwn(OWNER_STATUS_LABELS, String(row.status))) throw new Error("Выберите статус собственника");
+  if ("object_details" in input) {
+    const details = input.object_details;
+    if (!details || typeof details !== "object" || Array.isArray(details)) throw new Error("Проверьте данные объекта");
+    const objectDetails: OwnerObjectDetails = {};
+    for (const [key, value] of Object.entries(details)) {
+      if (!Object.hasOwn(OWNER_OBJECT_FIELDS, key)) continue;
+      if (typeof value !== "string" || value.length > 500) throw new Error("Проверьте данные объекта");
+      objectDetails[key as OwnerObjectField] = value.trim();
+    }
+    if (objectDetails.type && !OWNER_OBJECT_TYPES.some(type => type === objectDetails.type)) {
+      throw new Error("Выберите тип недвижимости");
+    }
+    row.object_details = objectDetails;
+  }
   if ("documents" in input) {
     if (!Array.isArray(input.documents) || input.documents.some(
       file => !file || typeof file.name !== "string" || typeof file.url !== "string",

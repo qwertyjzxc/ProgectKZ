@@ -2,8 +2,8 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { requireUser, forbidden } from "@/lib/route-auth";
 import { serviceClient } from "@/lib/supabase/service";
 import { canAccessRecord, crmRole } from "@/lib/crm-access";
-import { ownerFields, resolveOwner } from "@/lib/crm-owner-server";
-import { buildChanges, buildUpdateMessage, logActivity } from "@/lib/activity";
+import { ownerActivityChanges, ownerFields, resolveOwner } from "@/lib/crm-owner-server";
+import { buildUpdateMessage, logActivity } from "@/lib/activity";
 import { DEAL_TABLE_MAP } from "@/lib/deal-types";
 import { assertAttachmentLinks } from "@/lib/attachment-access";
 
@@ -66,7 +66,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (!Object.keys(row).length) return NextResponse.json(owner);
   const { data, error } = await serviceClient.from("owners").update(row).eq("id", owner.id).select("*").single();
   if (error) return NextResponse.json({ error: "Не удалось сохранить собственника" }, { status: 500 });
-  const changes = buildChanges({ ...owner }, data);
+  const changes = ownerActivityChanges(owner, data);
   if (changes.length) {
     after(() => logActivity({ client_table: "owners", client_id: data.id, client_name: data.name,
       action: "update", message: buildUpdateMessage(changes), changes }));

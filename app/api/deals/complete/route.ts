@@ -75,7 +75,11 @@ export async function POST(request: NextRequest) {
     p_actor: gate.user.id,
     p_own_krisha_profile: OWN_KRISHA_PROFILE_ID,
     p_input: {
-      object: { source: object.source, id: trim(object.id, 64), address: trim(object.address, 500), type: trim(object.type, 50) },
+      object: {
+        source: object.source, id: trim(object.id, 64), type: trim(object.type, 50),
+        address: trim(object.address, 500), district: trim(object.district, 150), jk: trim(object.jk, 150),
+        area: trim(object.area, 60), rooms: trim(object.rooms, 40), area_unit: trim(object.area_unit, 10),
+      },
       owner: body.owner ? { table: trim(body.owner.table, 50), id: ownerId } : null,
       owner_name: trim(body.ownerName, 250),
       broker_id: Number.isSafeInteger(body.brokerId) ? body.brokerId : null,

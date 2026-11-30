@@ -48,12 +48,13 @@ export default function CompleteDealModal({
 }) {
   useEscapeKey(onClose);
   const [objectType, setObjectType] = useState(() => normalizeObjectType(client.type, propertyType));
-  const [mode, setMode] = useState<"linked" | "catalog" | "manual">("linked");
+  const [mode, setMode] = useState<"linked" | "catalog" | "manual">("manual");
   const [linkedObjects, setLinkedObjects] = useState<ClientObjectItem[]>();
   const [loadingObjectsError, setLoadingObjectsError] = useState(false);
   const [linkedId, setLinkedId] = useState("");
   const [catalogObject, setCatalogObject] = useState<DealCatalogHit>();
-  const [manualAddress, setManualAddress] = useState("");
+  const [manual, setManual] = useState({ address: "", district: "", jk: "", rooms: "", area: "", area_unit: "сот" });
+  const setManualField = (field: keyof typeof manual, value: string) => setManual(prev => ({ ...prev, [field]: value }));
   const [amount, setAmount] = useState(client.amount ? String(client.amount) : "");
   const [commission, setCommission] = useState("");
   const [expenses, setExpenses] = useState("");
@@ -125,7 +126,7 @@ export default function CompleteDealModal({
     const linked = linkedObjects?.find(item => String(item.id) === linkedId);
     const linkedRef = linked?.source === "krisha" ? linked.krisha_id : linked?.property_id;
     const object = mode === "manual"
-      ? manualAddress.trim() && { source: "manual", type: objectType, address: manualAddress }
+      ? { source: "manual", type: objectType, ...manual }
       : mode === "catalog" ? catalogObject?.ref
       : linkedRef && linked && { source: linked.source, id: String(linkedRef) };
     if (!object) return setError("Выберите объект сделки или укажите адрес вручную");
@@ -195,7 +196,7 @@ export default function CompleteDealModal({
 >
               <SelectOption value="linked">Из подборки клиента</SelectOption>
               <SelectOption value="catalog">Найти в каталоге</SelectOption>
-              <SelectOption value="manual">Ввести адрес вручную</SelectOption>
+              <SelectOption value="manual">Ввести сведения вручную</SelectOption>
             </Select>
             {mode === "linked" && (
               <Select aria-label="Объект из подборки" value={linkedId} onChange={setLinkedId}
@@ -215,13 +216,22 @@ export default function CompleteDealModal({
             )}
             {mode === "manual" && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Input aria-label="Адрес объекта" value={manualAddress} onChange={e => setManualAddress(e.target.value)} placeholder="Адрес объекта" />
+                <Input aria-label="Адрес объекта" value={manual.address} onChange={e => setManualField("address", e.target.value)} placeholder="Адрес объекта" />
                 <Select aria-label="Тип недвижимости" value={objectType} onChange={setObjectType}>
                   <SelectOption>Квартира</SelectOption>
                   <SelectOption>Помещение</SelectOption>
                   <SelectOption>Дом</SelectOption>
                   <SelectOption>Участок</SelectOption>
                 </Select>
+                <Input aria-label="Район" value={manual.district} onChange={e => setManualField("district", e.target.value)} placeholder="Район" />
+                {objectType !== "Участок" && <Input aria-label="Жилой комплекс" value={manual.jk} onChange={e => setManualField("jk", e.target.value)} placeholder="Жилой комплекс" />}
+                {["Квартира", "Дом"].includes(objectType) && <Input aria-label="Количество комнат" value={manual.rooms} onChange={e => setManualField("rooms", e.target.value)} placeholder="Комнат" />}
+                <div className="flex items-center gap-2">
+                  <Input aria-label="Площадь" value={manual.area} onChange={e => setManualField("area", e.target.value)} placeholder={objectType === "Участок" ? "Площадь участка" : "Площадь, м²"} />
+                  {objectType === "Участок" && <Select aria-label="Единица площади" value={manual.area_unit} onChange={value => setManualField("area_unit", value)} className="w-auto shrink-0">
+                    <SelectOption>сот</SelectOption><SelectOption>га</SelectOption>
+                  </Select>}
+                </div>
               </div>
             )}
           </div>

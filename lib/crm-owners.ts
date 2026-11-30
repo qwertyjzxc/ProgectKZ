@@ -3,6 +3,17 @@ export const OWNER_PARTY_TYPES = ["Физическое лицо", "Юридич
 export const LEGACY_OWNER_CATEGORIES = ["kvartiry", "pomescheniya", "doma", "zemlya"] as const;
 export const OWNER_OBJECT_TYPES = ["Квартира", "Дом", "Помещение", "Участок"] as const;
 
+export const OWNER_OBJECT_FIELDS = {
+  type: "Тип недвижимости", address: "Адрес", district: "Район", jk: "ЖК",
+  rooms: "Комнаты", area: "Площадь", house_area: "Площадь дома, м²",
+  land_area: "Площадь участка, сот", area_unit: "Единица площади", price: "Цена, ₸",
+  premise_type: "Тип помещения", location_line: "Расположение", finishing: "Отделка",
+  condition: "Состояние", contract_type: "Тип договора", contract_kind: "Вид договора", date: "Дата обращения",
+} as const;
+
+export type OwnerObjectField = keyof typeof OWNER_OBJECT_FIELDS;
+export type OwnerObjectDetails = Partial<Record<OwnerObjectField, string>>;
+
 export interface CrmOwner {
   id: number;
   name: string;
@@ -17,6 +28,25 @@ export interface CrmOwner {
   legacy_table: string | null;
   legacy_id: number | null;
   legacy_data: Record<string, unknown> | null;
+  object_details?: OwnerObjectDetails | null;
+}
+
+const LEGACY_OBJECT_TYPES = {
+  owners_kvartiry: "Квартира", owners_doma: "Дом",
+  owners_pomescheniya: "Помещение", owners_zemlya: "Участок",
+} as const;
+
+export function readOwnerObjectDetails(owner: CrmOwner | null): OwnerObjectDetails {
+  const values: OwnerObjectDetails = {};
+  for (const field of Object.keys(OWNER_OBJECT_FIELDS) as OwnerObjectField[]) {
+    const value = owner?.object_details?.[field] ?? owner?.legacy_data?.[field];
+    if (typeof value === "string" || typeof value === "number") values[field] = String(value);
+  }
+  const legacyTable = owner?.legacy_table;
+  if (owner?.object_details?.type === undefined && legacyTable && Object.hasOwn(LEGACY_OBJECT_TYPES, legacyTable)) {
+    values.type = LEGACY_OBJECT_TYPES[legacyTable as keyof typeof LEGACY_OBJECT_TYPES];
+  }
+  return values;
 }
 
 export interface OwnerObject {
