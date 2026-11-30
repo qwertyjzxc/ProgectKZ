@@ -15,9 +15,15 @@ export async function GET(request: NextRequest) {
   const gate = await requireUser();
   if (gate.denied) return gate.denied;
   const { supabase } = gate;
+  const id = request.nextUrl.searchParams.get("id");
+  if (id !== null && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
+    return NextResponse.json({ error: "Некорректный ID объекта" }, { status: 400 });
+  }
   // Защита от выгрузки всей таблицы целиком при росте данных
   const limit = Math.min(1000, Math.max(1, parseInt(request.nextUrl.searchParams.get("limit") || "1000", 10) || 1000));
-  const { data, error } = await supabase.from("properties").select("*").order("created_at", { ascending: false }).limit(limit);
+  let query = supabase.from("properties").select("*");
+  if (id !== null) query = query.eq("id", id);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);
 }

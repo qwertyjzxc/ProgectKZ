@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Search, ChevronDown } from "lucide-react";
+import { getReference } from "@/lib/ref-cache";
 import {
   KRISHA_BUILDING_TYPES, KRISHA_CONDITIONS, KRISHA_SELLERS,
   KRISHA_PROP_TYPES, KRISHA_PROP_TYPE_LABELS,
@@ -59,42 +60,35 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 export default function FilterPanel({
   onSearch,
   autoApply = true,
+  initialFilters = EMPTY_FILTERS,
 }: {
   onSearch?: (filters: SearchFilters) => void;
   autoApply?: boolean;
+  initialFilters?: SearchFilters;
 }) {
-  const [f, setF] = useState<SearchFilters>(EMPTY_FILTERS);
+  const [f, setF] = useState<SearchFilters>(initialFilters);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [districtOptions, setDistrictOptions] = useState<string[]>([]);
   const [complexOptions, setComplexOptions] = useState<string[]>([]);
-  const set = <K extends keyof SearchFilters>(k: K, v: SearchFilters[K]) => setF(prev => ({ ...prev, [k]: v }));
+  const set = <K extends keyof SearchFilters>(k: K, v: SearchFilters[K]) => setF(prev => prev[k] === v ? prev : { ...prev, [k]: v });
 
   useEffect(() => {
-    fetch("/api/districts")
-      .then((res) => res.json())
-      .then((d) => setDistrictOptions(Array.isArray(d) ? d.map((x: { name: string }) => x.name) : []))
-      .catch(() => setDistrictOptions([]));
-    fetch("/api/residential-complexes")
-      .then((res) => res.json())
-      .then((d) => setComplexOptions(Array.isArray(d) ? d.map((x: { name: string }) => x.name) : []))
-      .catch(() => setComplexOptions([]));
+    let active = true;
+    getReference("districts").then(options => { if (active) setDistrictOptions(options); });
+    getReference("residential-complexes").then(options => { if (active) setComplexOptions(options); });
+    return () => { active = false; };
   }, []);
 
   const onSearchRef = useRef(onSearch);
-  const firstRender = useRef(true);
   useEffect(() => {
     onSearchRef.current = onSearch;
   });
 
   useEffect(() => {
-    if (!autoApply) return;
-    if (firstRender.current) {
-      firstRender.current = false;
-      return;
-    }
+    if (!autoApply || f === initialFilters) return;
     const timer = setTimeout(() => onSearchRef.current?.(f), 600);
     return () => clearTimeout(timer);
-  }, [autoApply, f]);
+  }, [autoApply, f, initialFilters]);
 
   const rent = f.dealType === "Аренда";
   // Единица цены зависит от сделки (ТЗ п.15.7): продажа — ₸, аренда — ₸/мес

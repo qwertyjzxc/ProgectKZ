@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import FilterPanel, { EMPTY_FILTERS, type SearchFilters } from "@/components/dashboard/FilterPanel";
 import KrishaObjectModal, { formatRemovedDate, type KrishaObject } from "@/components/dashboard/KrishaObjectModal";
@@ -103,7 +103,6 @@ function ObjectCard({ o, removed, onOpen }: { o: KrishaObject; removed?: boolean
 }
 
 export default function KrishaObjectsTab() {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const objectParam = searchParams.get("object");
@@ -124,13 +123,20 @@ export default function KrishaObjectsTab() {
   const [inactivePage, setInactivePage] = useState(1);
   const [inactiveData, setInactiveData] = useState<PageData | null>(null);
   const [inactiveLoading, setInactiveLoading] = useState(false);
+  const [inactiveRefresh, setInactiveRefresh] = useState(0);
 
   const [selected, setSelected] = useState<KrishaObject | null>(null);
+  const [lastObjectParam, setLastObjectParam] = useState(objectParam);
+  if (objectParam !== lastObjectParam) {
+    setLastObjectParam(objectParam);
+    if (lastObjectParam && String(selected?.krisha_id) === lastObjectParam) setSelected(null);
+  }
+  const [objectError, setObjectError] = useState<{ id: string; message: string }>();
   const [picking, setPicking] = useState<KrishaObject | null>(null);
   const [taskFor, setTaskFor] = useState<KrishaObject | null>(null);
   const [notice, setNotice] = useState("");
 
-  const loadPage = useCallback((f: SearchFilters, p: number, own: boolean) => {
+  const loadPage = useCallback((f: SearchFilters, p: number, own: boolean, signal: AbortSignal) => {
     const params: Record<string, string> = {
       dealType: f.dealType, propType: f.propType, district: f.district, jc: f.jc,
       rooms: f.rooms ?? "", budgetFrom: f.budgetFrom, budgetTo: f.budgetTo,
@@ -140,9 +146,10 @@ export default function KrishaObjectsTab() {
       page: String(p),
     };
     if (own) params.owner = String(OWN_KRISHA_PROFILE_ID);
-    fetch(`/api/krisha?${new URLSearchParams(params).toString()}`)
+    fetch(`/api/krisha?${new URLSearchParams(params).toString()}`, { signal })
       .then((res) => res.json())
       .then((d) => {
+        if (signal.aborted) return;
         if (d.items) {
           setItems(d.items);
           setTotalPages(d.totalPages || 1);
@@ -153,61 +160,84 @@ export default function KrishaObjectsTab() {
           } else {
             setDbNote("");
           }
-        } else if (d.error) {
-          setError(d.error);
+        } else {
+          setError(d.error || "Не удалось загрузить объявления");
         }
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Ошибка загрузки с Krisha.kz"))
-      .finally(() => setLoading(false));
+      .catch((err) => { if (!signal.aborted) setError(err instanceof Error ? err.message : "Ошибка загрузки с Krisha.kz"); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
   }, []);
 
   useEffect(() => {
     if (mode !== "live") return;
-    loadPage(filters, page, scope === "own");
+    const controller = new AbortController();
+    loadPage(filters, page, scope === "own", controller.signal);
+    return () => controller.abort();
   }, [loadPage, mode, page, scope, filters]);
 
-  const loadInactive = useCallback((p: number, own: boolean) => {
-    fetch(`/api/objects?status=inactive&page=${p}&perPage=${PER_PAGE}${own ? "&own=1" : ""}`)
+  const loadInactive = useCallback((p: number, own: boolean, signal: AbortSignal) => {
+    fetch(`/api/objects?status=inactive&page=${p}&perPage=${PER_PAGE}${own ? "&own=1" : ""}`, { signal })
       .then((res) => res.json())
       .then((d) => {
-        if (d.items) setInactiveData(d);
-        else if (d.error) setError(d.error);
+        if (signal.aborted) return;
+        if (d.items) { setInactiveData(d); setError(""); }
+        else setError(d.error || "Не удалось загрузить снятые объявления");
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Ошибка загрузки снятых"))
-      .finally(() => setInactiveLoading(false));
+      .catch((err) => { if (!signal.aborted) setError(err instanceof Error ? err.message : "Ошибка загрузки снятых"); })
+      .finally(() => { if (!signal.aborted) setInactiveLoading(false); });
   }, []);
 
   useEffect(() => {
-    if (mode === "inactive") loadInactive(inactivePage, scope === "own");
-  }, [mode, inactivePage, scope, loadInactive]);
+    if (mode !== "inactive") return;
+    const controller = new AbortController();
+    loadInactive(inactivePage, scope === "own", controller.signal);
+    return () => controller.abort();
+  }, [mode, inactivePage, scope, loadInactive, inactiveRefresh]);
 
   // Ссылка из глобального поиска: /dashboard/krisha?object=<ID> открывает карточку объекта
+  const listedObject = objectParam
+    ? inactiveData?.items.find(item => String(item.krisha_id) === objectParam)
+      ?? items.find(item => String(item.krisha_id) === objectParam)
+    : undefined;
   useEffect(() => {
     if (!objectParam) return;
-    let cancelled = false;
-    fetch("/api/objects?krisha_id=" + encodeURIComponent(objectParam))
-      .then(r => r.json())
-      .then(d => { if (!cancelled && d.item) setSelected(d.item); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [objectParam]);
+    if (listedObject) {
+      setSelected(listedObject);
+      return;
+    }
+    const controller = new AbortController();
+    fetch("/api/objects?krisha_id=" + encodeURIComponent(objectParam), { signal: controller.signal })
+      .then(async r => {
+        const d = await r.json();
+        if (controller.signal.aborted) return;
+        if (!r.ok || !d.item) throw new Error("Объявление недоступно");
+        setObjectError(undefined);
+        setSelected(d.item);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setObjectError({ id: objectParam, message: "Не удалось открыть объявление" });
+      });
+    return () => controller.abort();
+  }, [objectParam, listedObject]);
 
   const closeSelected = () => {
     setSelected(null);
     if (objectParam) {
       const sp = new URLSearchParams(searchParams.toString());
       sp.delete("object");
-      router.replace(pathname + (sp.toString() ? "?" + sp.toString() : ""));
+      window.history.replaceState(null, "", pathname + (sp.toString() ? "?" + sp.toString() : ""));
     }
   };
 
   const handleFiltersChange = useCallback((f: SearchFilters) => {
+    if (f === filters && page === 1) return;
     setFilters(f);
     setPage(1);
     setLoading(true);
-  }, []);
+  }, [filters, page]);
 
   const switchMode = (m: "live" | "inactive") => {
+    if (m === mode) return;
     setMode(m);
     setError("");
     if (m === "inactive") {
@@ -271,6 +301,8 @@ export default function KrishaObjectsTab() {
         <div className="mt-4 bg-amber-50 text-amber-800 rounded-xl border border-amber-200 px-4 py-3 text-sm">{dbNote}</div>
       )}
 
+      {objectError && objectError.id === objectParam && !listedObject &&
+        <p role="alert" className="mt-3 text-sm text-red-700">{objectError.message}</p>}
       {error && (
         <div className="mt-4 bg-red-50 text-red-700 rounded-xl border border-red-100 p-4 text-sm flex items-center justify-between gap-2">
           <span>{error}</span>
@@ -280,7 +312,7 @@ export default function KrishaObjectsTab() {
 
       {mode === "live" ? (
         <>
-          <div className="mt-4"><FilterPanel onSearch={handleFiltersChange} /></div>
+          <div className="mt-4"><FilterPanel onSearch={handleFiltersChange} initialFilters={filters} /></div>
 
           {loading ? (
             <div className="mt-6 bg-white rounded-xl shadow-sm border p-12 text-center text-gray-400">
@@ -309,7 +341,7 @@ export default function KrishaObjectsTab() {
             <h2 className="text-lg font-semibold text-gray-800">
               Снятые с публикации: <span className="text-gray-500">{inactiveData?.total ?? 0}</span>
             </h2>
-            <Button variant="outline" size="sm" onClick={() => { setInactiveLoading(true); loadInactive(inactivePage, scope === "own"); }}>
+            <Button variant="outline" size="sm" onClick={() => { setInactiveLoading(true); setInactiveRefresh(value => value + 1); }}>
               <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Обновить
             </Button>
           </div>

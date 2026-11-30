@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import PhoneInput from "@/components/PhoneInput";
+import { invalidateReference } from "@/lib/ref-cache";
 import { useProfile, profileName, profileInitials, type Profile } from "@/lib/profile-context";
 import { updateMyProfile, changeMyPassword, updateNotificationSettings } from "./actions";
 import { CheckCircle2, Loader2, Shield, UserRound, Phone, Mail, AtSign, Lock, KeyRound, Bell, Plus, Trash2, MapPin, Building } from "lucide-react";
@@ -90,6 +91,7 @@ function ReferenceBooks() {
         body: JSON.stringify({ name: newDistrict }),
       });
       if (res.ok) {
+        invalidateReference("districts");
         setNewDistrict("");
         load();
       } else {
@@ -113,6 +115,7 @@ function ReferenceBooks() {
         setError(d.error || "Не удалось удалить район");
         return;
       }
+      invalidateReference("districts");
       setError("");
       load();
     } catch {
@@ -130,6 +133,7 @@ function ReferenceBooks() {
         body: JSON.stringify({ name: newComplex }),
       });
       if (res.ok) {
+        invalidateReference("residential-complexes");
         setNewComplex("");
         load();
       } else {
@@ -153,6 +157,7 @@ function ReferenceBooks() {
         setError(d.error || "Не удалось удалить жилой комплекс");
         return;
       }
+      invalidateReference("residential-complexes");
       setError("");
       load();
     } catch {

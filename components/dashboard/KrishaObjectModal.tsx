@@ -79,15 +79,15 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
   const [photoIdx, setPhotoIdx] = useState(0);
 
   useEffect(() => {
-    let cancelled = false;
-    fetch("/api/krisha/item?id=" + item.krisha_id)
+    const controller = new AbortController();
+    fetch("/api/krisha/item?id=" + item.krisha_id, { signal: controller.signal })
       .then(r => r.json().then(d => ({ ok: r.ok, d })))
       .then(({ ok, d }) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         if (ok) { setDetails(d); setDetailsState("ok"); } else setDetailsState("error");
       })
-      .catch(() => { if (!cancelled) setDetailsState("error"); });
-    return () => { cancelled = true; };
+      .catch(() => { if (!controller.signal.aborted) setDetailsState("error"); });
+    return () => controller.abort();
   }, [item.krisha_id]);
 
   const removed = item.is_active === false;

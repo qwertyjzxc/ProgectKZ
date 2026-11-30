@@ -78,9 +78,17 @@ export default function ActivityPage() {
 function ActivityContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { currentProfile } = useProfile();
+  const { currentProfile, loading: profileLoading } = useProfile();
+  const isAdmin = currentProfile?.role === "admin";
+  const canView = isAdmin || currentProfile?.role === "manager";
+  const notifTable = searchParams.get("table");
+  const notifClient = searchParams.get("client");
+  const activityQuery = notifTable && notifClient ? "?" + new URLSearchParams({
+    client_table: notifTable, client_id: notifClient,
+  }) : "";
   const [entries, setEntries] = useState<ActivityEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadedQuery, setLoadedQuery] = useState<string>();
+  const loading = loadedQuery !== activityQuery;
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [tableFilter, setTableFilter] = useState("");
@@ -104,51 +112,44 @@ function ActivityContent() {
     };
   }, []);
 
-  const fetchEntries = useCallback(() => {
-    fetch("/api/activity")
+  const fetchEntries = useCallback((signal?: AbortSignal) => {
+    fetch("/api/activity" + activityQuery, { signal })
       .then(res => res.json())
       .then(data => {
-        if (Array.isArray(data)) setEntries(data);
-        else if (data.error) setError(data.error);
+        if (signal?.aborted) return;
+        if (Array.isArray(data)) { setEntries(data); setError(null); }
+        else setError(data.error || "Не удалось загрузить журнал");
       })
-      .catch(err => setError(err instanceof Error ? err.message : "Ошибка загрузки"))
-      .finally(() => setLoading(false));
-  }, []);
+      .catch(err => { if (!signal?.aborted) setError(err instanceof Error ? err.message : "Ошибка загрузки"); })
+      .finally(() => { if (!signal?.aborted) setLoadedQuery(activityQuery); });
+  }, [activityQuery]);
 
-  useEffect(() => { fetchEntries(); }, [fetchEntries]);
+  useEffect(() => {
+    if (!canView) return;
+    const controller = new AbortController();
+    fetchEntries(controller.signal);
+    return () => controller.abort();
+  }, [fetchEntries, canView]);
 
-  // Переход из уведомления: ?table=<таблица>&client=<id> — фильтруем ветку
-  // клиента и раскрываем первое событие, плюс плашка с кнопкой сброса.
-  const [fromNotif, setFromNotif] = useState(false);
+  const fromNotif = Boolean(activityQuery);
   const [lastNotifKey, setLastNotifKey] = useState<string | null>(null);
-  const notifTable = searchParams.get("table");
-  const notifClient = searchParams.get("client");
-  const notifKey = notifTable && notifClient ? notifTable + "|" + notifClient : null;
-  if (notifKey && notifKey !== lastNotifKey && !loading && entries.length > 0) {
-    setLastNotifKey(notifKey);
-    setTableFilter(notifTable!);
-    setFromNotif(true);
-    const target = entries.find(e => e.client_table === notifTable && String(e.client_id) === String(notifClient));
-    if (target) {
-      setExpandedId(target.id);
-      const tid = target.id;
-      setTimeout(() => {
-        document.getElementById("activity-" + tid)?.scrollIntoView({ block: "center", behavior: "smooth" });
-      }, 300);
-    }
+  if (fromNotif && activityQuery !== lastNotifKey && !loading) {
+    setLastNotifKey(activityQuery);
+    setTableFilter(notifTable ?? "");
+    setSearchQuery("");
+    setExpandedId(error ? null : entries[0]?.id ?? null);
+  } else if (!fromNotif && lastNotifKey) {
+    setLastNotifKey(null);
+    setTableFilter("");
+    setExpandedId(null);
   }
 
   const clearNotifFilter = () => {
-    setFromNotif(false);
-    setLastNotifKey(null);
     setTableFilter("");
     setSearchQuery("");
     setExpandedId(null);
-    router.replace("/activity");
+    window.history.replaceState(null, "", "/activity");
   };
-
-  const isAdmin = currentProfile?.role === "admin";
-  const canView = isAdmin || currentProfile?.role === "manager";
 
   // Журнал — только для админа (сотрудники видят историю в карточках)
   useEffect(() => {
@@ -257,7 +258,7 @@ function ActivityContent() {
     }
   };
 
-  if (currentProfile && !canView) return null;
+  if (!profileLoading && !canView) return currentProfile ? null : <p role="alert">Нет доступа к журналу</p>;
 
   return (
     <div className="max-w-4xl">

@@ -60,10 +60,10 @@ function NotificationsContent() {
 
   const markAsRead = async (id: number) => {
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
-    window.dispatchEvent(new Event("notifications-updated"));
     try {
       const res = await fetch("/api/notifications", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       if (!res.ok) throw new Error("Не удалось отметить уведомление");
+      window.dispatchEvent(new Event("notifications-updated"));
     } catch {
       fetchAll();
     }
@@ -72,10 +72,10 @@ function NotificationsContent() {
   const markAllAsRead = async () => {
     if (!currentProfile?.id) return;
     setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
-    window.dispatchEvent(new Event("notifications-updated"));
     try {
       const res = await fetch("/api/notifications", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mark_all: true, profile_id: currentProfile.id }) });
       if (!res.ok) throw new Error("Не удалось отметить уведомления");
+      window.dispatchEvent(new Event("notifications-updated"));
     } catch {
       fetchAll();
     }
@@ -83,10 +83,10 @@ function NotificationsContent() {
 
   const removeOne = async (id: number) => {
     setNotifications(prev => prev.filter(n => n.id !== id));
-    window.dispatchEvent(new Event("notifications-updated"));
     try {
       const res = await fetch("/api/notifications", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       if (!res.ok) throw new Error("Не удалось удалить уведомление");
+      window.dispatchEvent(new Event("notifications-updated"));
     } catch {
       fetchAll();
     }
@@ -97,17 +97,17 @@ function NotificationsContent() {
     if (!currentProfile?.id) return;
     setConfirmClear(false);
     setNotifications([]);
-    window.dispatchEvent(new Event("notifications-updated"));
     try {
       const res = await fetch("/api/notifications", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ all: true, profile_id: currentProfile.id }) });
       if (!res.ok) throw new Error("Не удалось удалить уведомления");
+      window.dispatchEvent(new Event("notifications-updated"));
     } catch {
       fetchAll();
     }
   };
 
   const openOne = (n: Notification) => {
-    markAsRead(n.id);
+    if (!n.is_read) void markAsRead(n.id);
     if (n.related_to === "/tasks" && n.related_id) {
       setTaskModal(n.related_id);
       return;
@@ -207,7 +207,7 @@ function NotificationsContent() {
         </div>
       )}
 
-      {taskModal && <TaskModal taskId={taskModal} onClose={() => setTaskModal(null)} />}
+      {taskModal && <TaskModal key={taskModal} taskId={taskModal} onClose={() => setTaskModal(null)} />}
       <ConfirmDialog
         open={confirmClear}
         title="Удаление уведомлений"

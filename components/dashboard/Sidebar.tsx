@@ -59,25 +59,11 @@ export default function Sidebar({ collapsed, onToggle, unreadCount }: SidebarPro
     if (group === "deals") setDealsOpen(true);
   };
 
-  // Клик по пункту меню, который уже является текущим pathname, но с query
-  // в адресе (глубокая ссылка ?cat=/?view=?tab=...): Next дедуплицирует такой
-  // переход, и query не сбрасывается — делаем полный переход.
-  const subLinkGuard = (href: string) => (e: React.MouseEvent) => {
-    if (pathname === href && searchParams.toString()) {
+  const samePageLink = (href: string) => (e: React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (pathname === href.split("?")[0] && currentHref !== href) {
       e.preventDefault();
-      window.location.assign(href);
-    }
-  };
-
-  // Подпункты сделок: переход всегда внутри /deals, меняется только query
-  // (?category=arenda <-> ?category=pokupka). Клиентский переход с тем же
-  // pathname не всегда обновляет страницу — остаётся старая категория, и
-  // следующий клик по типу открывает таблицу НЕ ТОЙ категории.
-  // Поэтому внутри /deals всегда делаем полный переход.
-  const dealsLinkGuard = (href: string) => (e: React.MouseEvent) => {
-    if (pathname === "/deals" && currentHref !== href) {
-      e.preventDefault();
-      window.location.assign(href);
+      window.history.pushState(null, "", href);
     }
   };
 
@@ -154,7 +140,7 @@ export default function Sidebar({ collapsed, onToggle, unreadCount }: SidebarPro
                   <Link
                     key={sub.href}
                     href={sub.href}
-                    onClick={subLinkGuard(sub.href)}
+                    onClick={samePageLink(sub.href)}
                     className={
                       "flex items-center gap-3 px-3 py-2 text-sm rounded-lg transition-colors "
                       + (isSubActive
@@ -200,7 +186,7 @@ export default function Sidebar({ collapsed, onToggle, unreadCount }: SidebarPro
                   <Link
                     key={sub.href}
                     href={sub.href}
-                    onClick={subLinkGuard(sub.href)}
+                    onClick={samePageLink(sub.href)}
                     className={
                       "flex items-center gap-3 px-3 py-2 text-sm rounded-lg transition-colors "
                       + (isSubActive
@@ -249,7 +235,7 @@ export default function Sidebar({ collapsed, onToggle, unreadCount }: SidebarPro
                     <Link
                       key={cat.id}
                       href={href}
-                      onClick={dealsLinkGuard(href)}
+                      onClick={samePageLink(href)}
                       className={
                         "flex items-center gap-3 px-3 py-2 text-sm rounded-lg transition-colors "
                         + (isSubActive

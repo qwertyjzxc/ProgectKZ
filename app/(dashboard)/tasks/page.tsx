@@ -5,7 +5,8 @@ import DatePicker from "@/components/DatePicker";
 import { Select, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense } from "react";
 import dynamic from "next/dynamic";
-import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useLinkedRecord } from "@/lib/use-linked-record";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -155,31 +156,30 @@ function TasksContent() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // Глубокая ссылка из глобального поиска: ?view=<id> открывает карточку задачи.
-  // guard ставим только когда задача найдена: список может ещё догружаться.
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const context = parseTaskContext(searchParams.get("entity_table"), searchParams.get("entity_id"));
   const contextQuery = context ? "?" + new URLSearchParams({ entity_table: context.table, entity_id: context.id }) : "";
   const viewParam = searchParams.get("view");
   const [lastViewParam, setLastViewParam] = useState<string | null>(null);
-  if (viewParam && viewParam !== lastViewParam && tasks.length> 0) {
-    const target = tasks.find(x => x.id === Number(viewParam));
-    if (target) {
-      setLastViewParam(viewParam);
-      setEditTask({ id: target.id, title: target.title, client: target.client, description: target.description, created_date: target.created_date, due_date: target.due_date, priority: target.priority, status: target.status, assignee_ids: target.assignee_ids });
-    }
+  const { record: target, error: linkError } = useLinkedRecord<Task>(
+    viewParam ? "/api/tasks?id=" + encodeURIComponent(viewParam) : null,
+    tasks.find(task => String(task.id) === viewParam),
+  );
+  if (viewParam && viewParam !== lastViewParam && target) {
+    setLastViewParam(viewParam);
+    setEditTask({ id: target.id, title: target.title, client: target.client, description: target.description, created_date: target.created_date, due_date: target.due_date, priority: target.priority, status: target.status, assignee_ids: target.assignee_ids });
   } else if (!viewParam && lastViewParam) {
     setLastViewParam(null);
+    setEditTask(null);
   }
   const clearViewParam = useCallback(() => {
     if (!searchParams.has("view")) return;
     const params = new URLSearchParams(searchParams.toString());
     params.delete("view");
     const qs = params.toString();
-    router.replace(pathname + (qs ? "?" + qs : ""));
-  }, [searchParams, pathname, router]);
+    window.history.replaceState(null, "", pathname + (qs ? "?" + qs : ""));
+  }, [searchParams, pathname]);
   const dragRef = useRef(false);
 
   useEffect(() => {
@@ -226,22 +226,28 @@ function TasksContent() {
     return m;
   }, [allProfiles]);
 
-  const fetchTasks = useCallback(() => {
-    fetch("/api/tasks" + contextQuery)
+  const fetchTasks = useCallback((signal?: AbortSignal) => {
+    fetch("/api/tasks" + contextQuery, { signal })
       .then(res => res.json())
       .then(data => {
+        if (signal?.aborted) return;
         if (Array.isArray(data)) { setTasks(data); setError(null); }
         else if (data.error) setError(data.error);
       })
-      .catch(err => setError(err instanceof Error ? err.message : "Ошибка загрузки"))
-      .finally(() => setLoading(false));
+      .catch(err => { if (!signal?.aborted) setError(err instanceof Error ? err.message : "Ошибка загрузки"); })
+      .finally(() => { if (!signal?.aborted) setLoading(false); });
   }, [contextQuery]);
 
-  useEffect(() => { fetchTasks(); }, [fetchTasks]);
-
   useEffect(() => {
-    const timer = setInterval(fetchTasks, 60000);
-    return () => clearInterval(timer);
+    let controller: AbortController;
+    const refresh = () => {
+      controller?.abort();
+      controller = new AbortController();
+      fetchTasks(controller.signal);
+    };
+    refresh();
+    const timer = setInterval(refresh, 60000);
+    return () => { clearInterval(timer); controller.abort(); };
   }, [fetchTasks]);
 
   const filtered = useMemo(() => {
@@ -435,7 +441,7 @@ function TasksContent() {
 
       {context && <div className="mb-3 flex items-center gap-3 text-sm">
         <span>Задачи карточки · {taskContextLabel(context)} №{context.id}</span>
-        <Button variant="ghost" size="sm" onClick={() => router.replace(pathname)}>Сбросить связь</Button>
+        <Button variant="ghost" size="sm" onClick={() => window.history.replaceState(null, "", pathname)}>Сбросить связь</Button>
       </div>}
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
         <div className="relative flex-1">
@@ -547,6 +553,7 @@ function TasksContent() {
         </div>
       )}
 
+      {linkError && <p role="alert" className="mb-3 text-sm text-red-600">{linkError}</p>}
       {!loading && !error && (
         <TableFrame scrollClassName="max-h-[60vh]" footer={
             <div className="border-t bg-gray-50/50 px-4 py-2 text-xs text-gray-400">

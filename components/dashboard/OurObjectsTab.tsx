@@ -3,7 +3,8 @@ import { Select, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import dynamic from "next/dynamic";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useLinkedRecord } from "@/lib/use-linked-record";
 import { Button } from "@/components/ui/button";
 import { Copy, Check, Loader2, Trash2, Plus, X, Filter, Square, CheckSquare, ChevronLeft, ChevronRight } from "lucide-react";
 // Форма тяжёлая (загрузчик файлов, справочники) — отдельным чанком, только при открытии
@@ -122,6 +123,7 @@ export default function OurObjectsTab() {
   const [archiveError, setArchiveError] = useState("");
   const [props, setProps] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [editProp, setEditProp] = useState<Property | null>(null);
@@ -151,33 +153,31 @@ export default function OurObjectsTab() {
   const [deleting, setDeleting] = useState(false);
   const dragRef = useRef(false);
 
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
   // Глубокая ссылка из уведомления: ?view=<uuid> открывает карточку объекта
   const viewParam = searchParams.get("view");
   const [lastViewParam, setLastViewParam] = useState<string | null>(null);
-  if (viewParam && viewParam !== lastViewParam && props.length> 0) {
-    const target = props.find(p => String(p.id) === viewParam);
-    if (target) {
-      setLastViewParam(viewParam);
-      setEditProp(target);
-    }
+  const { record: linkedProperty, error: linkError } = useLinkedRecord<Property>(
+    viewParam ? "/api/properties?id=" + encodeURIComponent(viewParam) : null,
+    props.find(property => property.id === viewParam),
+  );
+  if (viewParam && viewParam !== lastViewParam && linkedProperty) {
+    setLastViewParam(viewParam);
+    setEditProp(linkedProperty);
   } else if (!viewParam && lastViewParam) {
-    // URL уже почищен закрытием — сбрасываем guard для повторного клика
     setLastViewParam(null);
+    setEditProp(null);
   }
 
   const closeEdit = () => {
     setEditProp(null);
-    // lastViewParam НЕ сбрасываем: иначе карточка переоткрывается,
-    // пока router.replace чистит URL (приходилось закрывать дважды)
     const params = new URLSearchParams(searchParams.toString());
     if (params.has("view")) {
       params.delete("view");
       const qs = params.toString();
-      router.replace(pathname + (qs ? "?" + qs : ""));
+      window.history.replaceState(null, "", pathname + (qs ? "?" + qs : ""));
     }
   };
   useEscapeKey(() => closeEdit(), editProp !== null);
@@ -188,9 +188,23 @@ export default function OurObjectsTab() {
     return () => window.removeEventListener("pointerup", up);
   }, []);
 
-  const load = async () => {const r=await window.fetch("/api/properties");const d=await r.json();if(Array.isArray(d))setProps(d);setLoading(false);};
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount
-  useEffect(()=>{load();},[]);
+  const load = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const response = await fetch("/api/properties", { signal });
+      if (!response.ok) throw new Error("Не удалось загрузить объекты");
+      const rows = await response.json();
+      if (!signal?.aborted) { setProps(rows); setLoadError(""); }
+    } catch {
+      if (!signal?.aborted) setLoadError("Не удалось загрузить объекты");
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
 
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const doDel = async () => {
@@ -305,6 +319,10 @@ export default function OurObjectsTab() {
   return (
     <div>
       {archiveError && <p role="alert" className="mb-3 text-sm text-red-700">{archiveError}</p>}
+      {linkError && <p role="alert" className="mb-3 text-sm text-red-700">{linkError}</p>}
+      {loadError && <p role="alert" className="mb-3 text-sm text-red-700">{loadError}{" "}
+        <button type="button" className="underline" onClick={() => { setLoading(true); void load(); }}>Повторить</button>
+      </p>}
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Button variant={hasFilters?"default":"outline"} size="sm" className="gap-1" onClick={()=>setShowFilters(!showFilters)}><Filter className="w-4 h-4"/> Фильтры</Button>

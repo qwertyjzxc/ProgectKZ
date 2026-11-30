@@ -136,7 +136,7 @@ export default function DashboardHeader({ unreadCount, setUnreadCount }: {
   // - type "activity" (действие сотрудника) — в журнал с раскрытой веткой;
   // - остальное (сущность: клиент/сделка/объект) — прямо в её карточку.
   const openNotification = (n: Notification) => {
-    markAsRead(n.id);
+    if (!n.is_read) void markAsRead(n.id);
     if (n.related_to === "/tasks" && n.related_id) {
       setTaskModal(n.related_id);
       return;
@@ -348,7 +348,7 @@ export default function DashboardHeader({ unreadCount, setUnreadCount }: {
         </div>
       </div>
 
-      {taskModal && <TaskModal taskId={taskModal} onClose={() => setTaskModal(null)} />}
+      {taskModal && <TaskModal key={taskModal} taskId={taskModal} onClose={() => setTaskModal(null)} />}
       <ConfirmDialog
         open={confirmClear}
         title="Удаление уведомлений"

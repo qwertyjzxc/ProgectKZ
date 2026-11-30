@@ -1,6 +1,9 @@
 // Кэш справочников (районы, ЖК) на сессию: вместо 2+ одинаковых запросов
 // с каждой страницы (клиенты, сделки, модалки) — один запрос на таблицу.
 const cache = new Map<string, Promise<string[]>>();
+export function invalidateReference(table: "districts" | "residential-complexes") {
+  cache.delete(table);
+}
 
 export function getReference(table: "districts" | "residential_complexes" | "residential-complexes"): Promise<string[]> {
   const key = table === "districts" ? "districts" : "residential-complexes";
@@ -16,7 +19,7 @@ export function getReference(table: "districts" | "residential_complexes" | "res
       .catch((err: Error) => {
         // Ошибку не кэшируем на всю сессию: следующий вызов попробует ещё раз,
         // а не покажет закэшированный пустой список справочников.
-        cache.delete(key);
+        if (cache.get(key) === p) cache.delete(key);
         console.warn("[ref-cache] Не удалось загрузить «" + key + "»:", err?.message || err);
         return [] as string[];
       });

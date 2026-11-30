@@ -229,23 +229,24 @@ function ActivityBlock({ lines }: { lines: ActivityLine[] }) {
 
 function OverviewContent() {
   const router = useRouter();
-  const { currentProfile } = useProfile();
+  const { currentProfile, loading: profileLoading } = useProfile();
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let cancelled = false;
+    if (profileLoading) return;
+    const controller = new AbortController();
     const pid = currentProfile?.id ? "?profile_id=" + currentProfile.id : "";
-    fetch("/api/overview" + pid)
+    fetch("/api/overview" + pid, { signal: controller.signal })
       .then(async res => {
         const json = await res.json();
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         if (res.ok) setData(json);
         setLoading(false);
       })
-      .catch(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [currentProfile?.id]);
+      .catch(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [currentProfile?.id, profileLoading]);
 
   const hour = new Date().getHours();
   const greeting = hour < 5 ? "Доброй ночи" : hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";

@@ -3,7 +3,8 @@
 import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense } from "react";
 import dynamic from "next/dynamic";
-import { useRouter, useSearchParams, usePathname } from "next/navigation";
+import { useSearchParams, usePathname } from "next/navigation";
+import { useLinkedRecord } from "@/lib/use-linked-record";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useEscapeKey } from "@/lib/use-escape";
@@ -87,35 +88,34 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   const [editDeal, setEditDeal] = useState<Deal | null>(null);
   const [viewDeal, setViewDeal] = useState<Deal | null>(null);
 
-  const dealsRouter = useRouter();
   const dealsPathname = usePathname();
   const dealsSearchParams = useSearchParams();
 
-  // Глубокая ссылка из уведомления: ?view=<id> открывает карточку сделки
   const dealViewParam = dealsSearchParams.get("view");
   const [lastDealViewParam, setLastDealViewParam] = useState<string | null>(null);
-  if (dealViewParam && dealViewParam !== lastDealViewParam && deals.length > 0) {
-    const target = deals.find(d => d.id === Number(dealViewParam));
-    if (target) {
-      setLastDealViewParam(dealViewParam);
-      setViewDeal(target);
-    }
+  const dealLink = dealViewParam ? "/api/deals?" + new URLSearchParams({
+    type: dealType ?? "", category: category ?? "", id: dealViewParam,
+  }) : null;
+  const { record: linkedDeal, error: linkError } = useLinkedRecord<Deal>(
+    dealLink, deals.find(deal => String(deal.id) === dealViewParam),
+  );
+  if (dealViewParam && dealViewParam !== lastDealViewParam && linkedDeal) {
+    setLastDealViewParam(dealViewParam);
+    setViewDeal(linkedDeal);
   } else if (!dealViewParam && lastDealViewParam) {
-    // URL уже почищен закрытием — сбрасываем guard для повторного клика
     setLastDealViewParam(null);
+    setViewDeal(null);
   }
 
   const closeViewDeal = useCallback(() => {
     setViewDeal(null);
-    // lastDealViewParam НЕ сбрасываем: иначе карточка переоткрывается,
-    // пока router.replace чистит URL (приходилось закрывать дважды)
     const params = new URLSearchParams(dealsSearchParams.toString());
     if (params.has("view")) {
       params.delete("view");
       const qs = params.toString();
-      dealsRouter.replace(dealsPathname + (qs ? "?" + qs : ""));
+      window.history.replaceState(null, "", dealsPathname + (qs ? "?" + qs : ""));
     }
-  }, [dealsSearchParams, dealsPathname, dealsRouter]);
+  }, [dealsSearchParams, dealsPathname]);
   useEscapeKey(closeViewDeal, viewDeal !== null);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -483,6 +483,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
       {loading && <div className="bg-white rounded-xl shadow-sm border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /><p className="text-gray-500 mt-2">Загрузка из Supabase...</p></div>}
       {error && <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700">Ошибка: {error}<button onClick={() => { setLoading(true); setError(null); fetchDeals(); }} className="ml-3 underline text-red-600 hover:text-red-800">Повторить</button></div>}
 
+      {linkError && <p role="alert" className="mb-3 text-sm text-red-600">{linkError}</p>}
       {!loading && !error && (
         <TableFrame className="[container-type:inline-size]" footer={
             <div className="border-t bg-gray-50/50 px-4 py-2.5 text-xs text-gray-400 flex items-center justify-between rounded-b-xl">
@@ -685,19 +686,20 @@ function DealsPageInner() {
   const selectedCategory = normalized && VALID_CATEGORIES.includes(normalized) ? normalized : null;
   const selectedType = typeParam && VALID_TYPES.includes(typeParam) ? typeParam : null;
 
-  if (!selectedCategory) return <DealCategorySelector onSelect={cat => window.location.replace("/deals?category=" + cat)} />;
+  if (!selectedCategory) return <DealCategorySelector onSelect={cat => window.history.replaceState(null, "", "/deals?category=" + cat)} />;
   if (!selectedType) return (
       <DealTypeSelector
         category={selectedCategory}
-        onSelect={type => window.location.replace("/deals?category=" + selectedCategory + "&type=" + type)}
+        onSelect={type => window.history.replaceState(null, "", "/deals?category=" + selectedCategory + "&type=" + type)}
       />
   );
 
   return (
     <DealsContent
+      key={selectedCategory + ":" + selectedType}
       dealType={selectedType}
       category={selectedCategory}
-      onBack={() => window.location.replace("/deals?category=" + selectedCategory)}
+      onBack={() => window.history.replaceState(null, "", "/deals?category=" + selectedCategory)}
     />
   );
 }

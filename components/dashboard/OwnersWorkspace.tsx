@@ -339,6 +339,9 @@ export default function OwnersWorkspace() {
   const detailQuery = new URLSearchParams({ section: "profile", ...(oldCategory ? { category: oldCategory } : {}) });
   const detailKey = detailPath ? detailPath + "?" + detailQuery.toString() : "";
   const current = detail?.key === detailKey ? detail : undefined;
+  // The scoped list already includes the full owner record.
+  const listedOwner = view && !oldCategory ? list?.find(owner => String(owner.id) === view) : undefined;
+  const currentOwner = current?.owner ?? listedOwner;
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -351,13 +354,13 @@ export default function OwnersWorkspace() {
   }, [listQuery, revision]);
 
   useEffect(() => {
-    if (!detailKey) return;
+    if (!detailKey || currentOwner) return;
     const ctrl = new AbortController();
     requestJson(detailKey, { signal: ctrl.signal })
       .then(({ owner }) => { if (!ctrl.signal.aborted) setDetail({ key: detailKey, owner }); })
       .catch(e => { if (!ctrl.signal.aborted) setDetail({ key: detailKey, error: e.message }); });
     return () => ctrl.abort();
-  }, [detailKey, revision]);
+  }, [detailKey, currentOwner]);
 
   const refresh = () => setRevision(rev => rev + 1);
   const openOwner = (id: number) => window.history.replaceState(null, "", ownerListLink("owners", id));
@@ -429,8 +432,8 @@ export default function OwnersWorkspace() {
         <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Назад</Button>
         <Button size="sm" variant="outline" disabled={list?.length !== 50} onClick={() => setOffset(offset + 50)}>Далее</Button>
       </div>}
-      {view && (current?.owner ? <OwnerCard key={current.owner.id} owner={current.owner} editing={editor !== false}
-        revision={revision} onClose={closeOwner} onEdit={() => setEditor(current.owner!)} onChanged={refresh} /> : (
+      {view && (currentOwner ? <OwnerCard key={currentOwner.id} owner={currentOwner} editing={editor !== false}
+        revision={revision} onClose={closeOwner} onEdit={() => setEditor(currentOwner)} onChanged={refresh} /> : (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
           <div className="rounded-xl bg-white p-5"><p>{current?.error || "Загрузка карточки…"}</p>
             <Button size="sm" variant="outline" className="mt-3" onClick={closeOwner}>Закрыть</Button>
@@ -440,6 +443,7 @@ export default function OwnersWorkspace() {
       {editor !== false && <OwnerEditor owner={editor} onClose={() => setEditor(false)} onSaved={owner => {
         setEditor(false);
         setDetail({ key: "/api/owners/" + owner.id + "?section=profile", owner });
+        setList(previous => previous?.map(row => row.id === owner.id ? owner : row));
         refresh();
         openOwner(owner.id);
       }} />}

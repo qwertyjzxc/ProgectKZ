@@ -87,7 +87,8 @@ function Card({ icon: Icon, title, subtitle, children }: {
 
 function AnalyticsContent() {
   const router = useRouter();
-  const { currentProfile } = useProfile();
+  const { currentProfile, loading: profileLoading } = useProfile();
+  const canView = currentProfile?.role === "admin" || currentProfile?.role === "manager";
 
   useEffect(() => {
     if (currentProfile && !["admin", "manager"].includes(currentProfile.role)) router.replace("/overview");
@@ -105,25 +106,24 @@ function AnalyticsContent() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/analytics?months=${months}&category=${category}&from=${dateFrom}&to=${dateTo}`)
+    if (profileLoading || !canView) return;
+    const controller = new AbortController();
+    fetch(`/api/analytics?months=${months}&category=${category}&from=${dateFrom}&to=${dateTo}`, { signal: controller.signal })
       .then(async (res) => {
         const json = await res.json();
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         if (!res.ok) throw new Error(json.error || "Ошибка загрузки");
         setData(json);
         setError("");
         setLoading(false);
       })
       .catch((e) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setError(e instanceof Error ? e.message : "Ошибка загрузки");
         setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [months, category, dateFrom, dateTo, reloadKey]);
+    return () => controller.abort();
+  }, [months, category, dateFrom, dateTo, reloadKey, profileLoading, canView]);
 
   // setLoading(true) вызываем только если состояние реально изменится: эффект
   // перезапускается лишь при смене зависимостей, и клик по уже выбранному
@@ -163,7 +163,7 @@ function AnalyticsContent() {
     setReloadKey(k => k + 1);
   };
 
-  if (currentProfile && !["admin", "manager"].includes(currentProfile.role)) return null;
+  if (!profileLoading && !canView) return currentProfile ? null : <p role="alert">Нет доступа к аналитике</p>;
 
   return (
     <div className="space-y-5">

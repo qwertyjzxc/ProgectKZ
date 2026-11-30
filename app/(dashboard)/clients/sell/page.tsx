@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import ClientCategoryContent from "@/components/ClientCategoryContent";
 import RentCategorySelector, { type RentCategory } from "@/components/RentCategorySelector";
 import { Suspense } from "react";
@@ -9,7 +9,6 @@ import { Loader2 } from "lucide-react";
 const VALID_CATEGORIES = ["houses", "premises", "apartments"];
 
 function SellClientsContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const cat = searchParams.get("cat");
   const selectedCategory: RentCategory | null = VALID_CATEGORIES.includes(cat ?? "")
@@ -17,19 +16,18 @@ function SellClientsContent() {
     : null;
 
   const handleSelect = (category: RentCategory) => {
-    router.replace("/clients/sell?cat=" + category);
+    window.history.replaceState(null, "", "/clients/sell?cat=" + category);
   };
 
-  // Выход из подстраницы: router.replace на тот же pathname без query
-  // Next дедуплицирует, поэтому полный переход (см. clients/page.tsx).
   const handleBack = () => {
-    window.location.replace("/clients/sell");
+    window.history.replaceState(null, "", "/clients/sell");
   };
 
   return selectedCategory === null ? (
     <RentCategorySelector onSelect={handleSelect} category="prodaja" />
   ) : (
     <ClientCategoryContent
+      key={selectedCategory}
       category="prodaja"
       propertyType={selectedCategory}
       onBack={handleBack}

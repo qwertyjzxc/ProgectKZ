@@ -2,7 +2,8 @@
 
 import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { useRouter, useSearchParams, usePathname } from "next/navigation";
+import { useSearchParams, usePathname } from "next/navigation";
+import { useLinkedRecord } from "@/lib/use-linked-record";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -178,7 +179,6 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const [completeClient, setCompleteClient] = useState<Client | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -186,43 +186,27 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   // Строки может не быть на загруженной странице — тогда тянем карточку напрямую.
   const viewParam = searchParams.get("view");
   const [lastViewParam, setLastViewParam] = useState<string | null>(null);
-  useEffect(() => {
-    // URL уже почищен — сбрасываем guard, чтобы повторный клик по тому же
-    // уведомлению снова открывал карточку
-    if (!viewParam) {
-      if (lastViewParam) setLastViewParam(null);
-      return;
-    }
-    if (viewParam === lastViewParam || loading) return;
-    const target = clients.find(c => c.id === Number(viewParam));
-    if (target) {
-      setLastViewParam(viewParam);
-      setViewClient(target);
-      return;
-    }
-    fetch("/api/clients/" + category + "/" + viewParam)
-      .then(res => (res.ok ? res.json() : null))
-      .then(d => {
-        if (d && d.id) {
-          setLastViewParam(viewParam);
-          setViewClient(d);
-        }
-      })
-      .catch(() => {});
-  }, [viewParam, lastViewParam, loading, clients, category]);
+  const { record: linkedClient, error: linkError } = useLinkedRecord<Client>(
+    viewParam ? "/api/clients/" + category + "/" + encodeURIComponent(viewParam) : null,
+    clients.find(client => String(client.id) === viewParam),
+  );
+  if (viewParam && viewParam !== lastViewParam && linkedClient) {
+    setLastViewParam(viewParam);
+    setViewClient(linkedClient);
+  } else if (!viewParam && lastViewParam) {
+    setLastViewParam(null);
+    setViewClient(null);
+  }
 
   const closeViewClient = useCallback(() => {
     setViewClient(null);
-    // lastViewParam НЕ сбрасываем здесь: router.replace асинхронен, и сброс
-    // приводил к повторному открытию карточки (закрывать приходилось дважды).
-    // Сброс происходит в эффекте выше, когда view уже убран из URL.
     const params = new URLSearchParams(searchParams.toString());
     if (params.has("view")) {
       params.delete("view");
       const qs = params.toString();
-      router.replace(pathname + (qs ? "?" + qs : ""));
+      window.history.replaceState(null, "", pathname + (qs ? "?" + qs : ""));
     }
-  }, [searchParams, pathname, router]);
+  }, [searchParams, pathname]);
 
   // Filter state
   const [searchQuery, setSearchQuery] = useState("");
@@ -1024,7 +1008,8 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       {editClient && <ClientFormModal client={editClient} category={category} onClose={() => setEditClient(null)} onSave={handleEdit} />}
       {viewClient && <ViewClientModal client={viewClient} category={category} isAdmin={isAdmin} onClose={closeViewClient} onEdit={() => { setEditClient(viewClient); closeViewClient(); }} onAssign={() => setAssignClient(viewClient)} onComplete={() => setCompleteClient(viewClient)} />}
       {assignClient && <AssignTaskModal clientName={assignClient.name || ""} clientId={assignClient.id} clientTable={"clients_" + category} onClose={() => setAssignClient(null)} />}
-      {completeClient && <CompleteDealModal client={completeClient} propertyType={propertyType} category={category} onClose={() => setCompleteClient(null)} onDone={() => { setCompleteClient(null); setViewClient(null); loadAll(true, 0); }} />}
+      {linkError && <p role="alert" className="text-sm text-red-600">{linkError}</p>}
+      {completeClient && <CompleteDealModal client={completeClient} propertyType={propertyType} category={category} onClose={() => setCompleteClient(null)} onDone={() => { setCompleteClient(null); closeViewClient(); loadAll(true, 0); }} />}
 
       <ConfirmDialog
         open={confirmDelete}

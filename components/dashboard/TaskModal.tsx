@@ -20,10 +20,12 @@ export default function TaskModal({ taskId, onClose }: { taskId: number; onClose
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/tasks/" + taskId)
-      .then(r => r.json())
-      .then(d => { setTask(d); setLoading(false); })
-      .catch(() => setLoading(false));
+    const controller = new AbortController();
+    fetch("/api/tasks/" + taskId, { signal: controller.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (!controller.signal.aborted) { setTask(d); setLoading(false); } })
+      .catch(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [taskId]);
 
   return (

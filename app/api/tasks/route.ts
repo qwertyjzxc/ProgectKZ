@@ -11,18 +11,23 @@ import { resolveKrishaReference } from "@/lib/krisha-reference";
 export async function GET(request: NextRequest) {
   const gate = await requireUser();
   if (gate.denied) return gate.denied;
-  const supabase = await createClient();
+  const { supabase } = gate;
 
   // Защита от выгрузки всей таблицы целиком при росте данных
   const limit = Math.min(1000, Math.max(1, parseInt(request.nextUrl.searchParams.get("limit") || "1000", 10) || 1000));
   const table = request.nextUrl.searchParams.get("entity_table");
   const id = request.nextUrl.searchParams.get("entity_id");
+  const taskId = request.nextUrl.searchParams.get("id");
+  if (taskId !== null && (!/^\d+$/.test(taskId) || !Number.isSafeInteger(Number(taskId)) || Number(taskId) < 1)) {
+    return NextResponse.json({ error: "Некорректный номер задачи" }, { status: 400 });
+  }
   const context = parseTaskContext(table, id);
   if ((table || id) && !context) return NextResponse.json({ error: "Некорректная связь задачи" }, { status: 400 });
   if (context && !await canAccessRecord(gate.supabase, context.table, context.id)) {
     return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
   }
   let query = supabase.from("tasks").select("*").order("created_at", { ascending: false }).limit(limit);
+  if (taskId !== null) query = query.eq("id", taskId);
   if (context) {
     query = context.table.startsWith("clients_")
       ? query.eq("client_table", context.table).eq("client_id", context.id)
@@ -40,9 +45,15 @@ export async function GET(request: NextRequest) {
       .in("task_id", ids);
     links = (linkRows || []) as Array<{ task_id: number; assignee_id: number }>;
   }
+  const assigneesByTask = new Map<number, number[]>();
+  for (const { task_id, assignee_id } of links) {
+    const assignees = assigneesByTask.get(task_id);
+    if (assignees) assignees.push(assignee_id);
+    else assigneesByTask.set(task_id, [assignee_id]);
+  }
   const normalized = (data || []).map(t => ({
     ...t,
-    assignee_ids: links.filter(a => a.task_id === (t.id as number)).map(a => a.assignee_id),
+    assignee_ids: assigneesByTask.get(t.id as number) ?? [],
   }));
   return NextResponse.json(normalized);
 }
