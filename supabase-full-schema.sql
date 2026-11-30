@@ -332,6 +332,7 @@ CREATE TABLE IF NOT EXISTS objects (
   description TEXT DEFAULT '',
   image_url TEXT DEFAULT '',
   krisha_url TEXT DEFAULT '',
+  published_at TEXT,
   created_at TIMESTAMPTZ DEFAULT now(),
   is_active BOOLEAN DEFAULT TRUE,
   last_seen_at TIMESTAMPTZ DEFAULT now(),

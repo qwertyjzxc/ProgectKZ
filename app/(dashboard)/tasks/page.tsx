@@ -21,6 +21,7 @@ import AssigneePicker from "@/components/AssigneePicker";
 import { useProfile, profileName, profileInitials, type Profile } from "@/lib/profile-context";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { parseTaskContext, taskContextLabel, taskContextOf, TASK_CONTEXT_KINDS, type TaskReference } from "@/lib/task-context";
+import { isInactiveTask, TASK_STATUSES } from "@/lib/task-status";
 
 interface Task extends TaskReference {
   id: number;
@@ -45,6 +46,8 @@ const priorityColors: Record<string, string> = {
 };
 
 const statusColors: Record<string, string> = {
+  "Новая": "bg-sky-50 text-sky-700",
+  "Отменена": "bg-gray-100 text-gray-600",
   "В работе": "bg-green-100 text-green-800",
   "Запланировано": "bg-gray-100 text-gray-700",
   "Просрочено": "bg-red-100 text-red-800",
@@ -77,7 +80,7 @@ function formatDisplay(s: string): string {
 }
 
 function isTaskOverdue(t: Task): boolean {
-  if (t.status === "Завершено" || !t.due_date) return false;
+  if (isInactiveTask(t.status) || !t.due_date) return false;
   const due = parseFlexibleDate(t.due_date);
   return !isNaN(due) && due < Date.now();
 }
@@ -306,7 +309,7 @@ function TasksContent() {
     } else if (showCompleted) {
       result = result.filter(t => t.status === "Завершено");
     } else {
-      result = result.filter(t => t.status !== "Завершено");
+      result = result.filter(t => !isInactiveTask(t.status));
     }
     return result;
   }, [tasks, searchQuery, filterPriority, filterStatus, filterContext, filterAssignees, profileMap, showCompleted, filterDueDate, filterCreatedFrom, filterCreatedTo, showMineOnly, currentProfile]);
@@ -342,11 +345,11 @@ function TasksContent() {
 
   const handleAdd = async (t: TaskFormData) => {
     setShowAdd(false);
-    const temp: Task = { ...t, id: -Date.now(), status: "В работе", completed_at: null, created_at: new Date().toISOString() };
+    const temp: Task = { ...t, id: -Date.now(), status: "Новая", completed_at: null, created_at: new Date().toISOString() };
     const sameContext = !context || (t.entity_id === context.id && t.entity_table === context.table);
     if (sameContext) setTasks(prev => [temp, ...prev]);
     try {
-      const res = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...t, status: "В работе" }) });
+      const res = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t) });
       if (res.ok) {
         const saved = await res.json();
         setTasks(prev => prev.map(x => x.id === temp.id ? saved : x));
@@ -500,7 +503,7 @@ function TasksContent() {
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Статус</span>
             <div className="flex flex-wrap gap-1.5">
-              {[{ value: "", label: "Все" }, { value: "В работе", label: "В работе" }, { value: "Запланировано", label: "Запланировано" }, { value: "Завершено", label: "Завершено" }, { value: "Просрочено", label: "Просрочено" }].map(opt => (
+              {[{ value: "", label: "Все" }, ...[...TASK_STATUSES, "Просрочено"].map(value => ({ value, label: value }))].map(opt => (
                 <button key={opt.value} onClick={() => setFilterStatus(opt.value)}
                   className={"px-3 py-1.5 rounded-full text-xs font-medium border transition-all " + (filterStatus === opt.value ? "bg-blue-600 text-white border-blue-600 shadow-sm" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300 hover:bg-gray-50")}
 >{opt.label}{filterStatus === opt.value && <Check className="w-3 h-3 inline ml-1" />}</button>
@@ -619,7 +622,8 @@ function TasksContent() {
                           {!deleteMode && (
                             <button
                               onClick={() => toggleStatus(t.id, t.status)}
-                              title={t.status === "Завершено" ? "Вернуть в работу" : "Завершить"}
+                              disabled={t.status === "Отменена"}
+                              title={t.status === "Отменена" ? "Задача отменена" : t.status === "Завершено" ? "Вернуть в работу" : "Завершить"}
                               className={"mx-auto w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all " + (t.status === "Завершено" ? "bg-blue-500 border-blue-500" : "border-gray-300 hover:border-blue-400")}
 >
                               {t.status === "Завершено" && <CheckCircle2 className="w-3.5 h-3.5 text-white" />}

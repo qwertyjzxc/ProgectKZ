@@ -26,6 +26,7 @@ export interface KrishaObject {
   district?: string;
   complex_name?: string;
   listing_updated?: string;
+  published_at?: string | null;
   // только для объектов из базы
   is_active?: boolean;
   removed_at?: string | null;
@@ -70,8 +71,8 @@ function Fact({ label, value }: { label: string; value?: string | null }) {
 export default function KrishaObjectModal({ item, onClose, onSendToClient, onCreateTask }: {
   item: KrishaObject;
   onClose: () => void;
-  onSendToClient: () => void;
-  onCreateTask: () => void;
+  onSendToClient: (listing: KrishaObject) => void;
+  onCreateTask: (listing: KrishaObject) => void;
 }) {
   useEscapeKey(onClose);
   const [details, setDetails] = useState<Details | null>(null);
@@ -80,7 +81,9 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/krisha/item?id=" + item.krisha_id, { signal: controller.signal })
+    fetch("/api/krisha/item?id=" + item.krisha_id, {
+      method: item.published_at ? "GET" : "POST", signal: controller.signal,
+    })
       .then(r => r.json().then(d => ({ ok: r.ok, d })))
       .then(({ ok, d }) => {
         if (controller.signal.aborted) return;
@@ -96,6 +99,7 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
   const description = details?.description || item.description;
   const attrs = details?.attrs || {};
   const price = item.price ? formatMoney(item.price) + (item.deal_type === "Аренда" ? "/мес" : "") : item.price_text;
+  const listing = details?.published ? { ...item, published_at: details.published } : item;
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
@@ -170,7 +174,7 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
               <p className="text-sm text-gray-400">Описание не найдено</p>
             )}
             <div className="mt-3 grid grid-cols-2 gap-4">
-              <Fact label="Дата публикации" value={prettyDate(details?.published || "")} />
+              <Fact label="Дата публикации" value={prettyDate(listing.published_at || "")} />
               <Fact label="Дата последнего обновления" value={prettyDate(details?.updated || item.listing_updated || "")} />
             </div>
             {detailsState === "error" && (
@@ -192,8 +196,8 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-4 border-t bg-gray-50/60 rounded-b-2xl">
-          <Button variant="outline" onClick={onCreateTask}><ListTodo className="w-4 h-4 mr-1.5" />Создать задачу</Button>
-          <Button onClick={onSendToClient}><Send className="w-4 h-4 mr-1.5" />Добавить клиенту</Button>
+          <Button variant="outline" onClick={() => onCreateTask(listing)}><ListTodo className="w-4 h-4 mr-1.5" />Создать задачу</Button>
+          <Button onClick={() => onSendToClient(listing)}><Send className="w-4 h-4 mr-1.5" />Добавить клиенту</Button>
         </div>
       </div>
     </div>

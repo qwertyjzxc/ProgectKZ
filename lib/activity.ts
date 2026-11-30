@@ -230,7 +230,7 @@ export async function fetchNextActions(
       .select("id,title,due_date,status,client_id")
       .eq("client_table", table)
       .in("client_id", clientIds)
-      .neq("status", "Завершено")
+      .not("status", "in", '("Завершено","Отменена")')
       // пустой срок — в конец, реальные даты по возрастанию
       .order("due_date", { ascending: true, nullsFirst: false })
       .limit(300);

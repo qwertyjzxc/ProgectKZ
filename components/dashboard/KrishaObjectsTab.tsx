@@ -374,8 +374,8 @@ export default function KrishaObjectsTab() {
           key={selected.krisha_id}
           item={selected}
           onClose={closeSelected}
-          onSendToClient={() => setPicking(selected)}
-          onCreateTask={() => setTaskFor(selected)}
+          onSendToClient={setPicking}
+          onCreateTask={setTaskFor}
         />
       )}
       {picking && (

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireManager } from "@/lib/route-auth";
-import { normalizeDealCategory } from "@/lib/deal-types";
+import { isClosedDeal, normalizeDealCategory } from "@/lib/deal-types";
 import { creditShares } from "@/lib/deal-split";
+import { analyticsDayBound, dealReportingTime } from "@/lib/analytics-date";
 
 const TABLES = [
   { key: "kvartiry", table: "deals_kvartiry", label: "Квартиры" },
@@ -10,18 +11,13 @@ const TABLES = [
   { key: "zemlya", table: "deals_zemlya", label: "Земля" },
 ] as const;
 
-const LOST = "Отказ";
-// Терминальный статус закрытой сделки — "Сделка".
-// "Завершено" — legacy, оставлен для старых строк до миграции.
-const CLOSED = ["Завершено", "Сделка"];
-
 interface RawDeal {
   id: number;
   amount: number | string | null;
   commission: number | string | null;
   completed: string | null;
   category: string | null;
-  date: string | null;
+  completion_date?: string | null;
   created_at: string | null;
   broker: string | null;
   commission_split?: unknown;
@@ -101,22 +97,12 @@ function median(sorted: number[]): number {
   return (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-// Произвольный период "от–до": фронт шлёт YYYY-MM-DD (DatePicker).
-function parseBound(v: string, endOfDay: boolean): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim());
-  if (!m) return null;
-  const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  if (isNaN(t)) return null;
-  return t - TZ_OFFSET_MS + (endOfDay ? 86399999 : 0);
-}
-
-// Помесячные корзины между двумя датами. Максимум 36 — берём ПОСЛЕДНИЕ 36 месяцев
-// (раньше обрезались самые свежие, и график не доходил до текущего месяца).
+// Корзины покрывают тот же период, что и итоговые показатели.
 function rangeBuckets(fromTs: number, toTs: number): Bucket[] {
   const a = almaty(fromTs);
   const b = almaty(toTs);
   const endIdx = b.getUTCFullYear() * 12 + b.getUTCMonth();
-  const startIdx = Math.max(a.getUTCFullYear() * 12 + a.getUTCMonth(), endIdx - 35);
+  const startIdx = a.getUTCFullYear() * 12 + a.getUTCMonth();
   const out: Bucket[] = [];
   for (let i = startIdx; i <= endIdx; i++) out.push(bucketAt(Math.floor(i / 12), i % 12));
   return out;
@@ -128,10 +114,10 @@ export async function GET(request: NextRequest) {
   const { supabase } = gate;
   const monthsParam = request.nextUrl.searchParams.get("months") || "12";
   const categoryParam = request.nextUrl.searchParams.get("category") || "";
-  const months = monthsParam === "all" ? null : Math.max(1, parseInt(monthsParam, 10) || 12);
+  const months = monthsParam === "all" ? null : Math.min(120, Math.max(1, parseInt(monthsParam, 10) || 12));
   // Свой период имеет приоритет над пресетом months
-  let fromTs = parseBound(request.nextUrl.searchParams.get("from") || "", false);
-  let toTs = parseBound(request.nextUrl.searchParams.get("to") || "", true);
+  let fromTs = analyticsDayBound(request.nextUrl.searchParams.get("from") || "");
+  let toTs = analyticsDayBound(request.nextUrl.searchParams.get("to") || "", true);
   if (fromTs !== null && toTs !== null && fromTs > toTs) {
     const tmp = fromTs;
     fromTs = toTs - 86399999;
@@ -139,21 +125,31 @@ export async function GET(request: NextRequest) {
   }
   const useCustom = fromTs !== null || toTs !== null;
 
-  const all: Array<RawDeal & { dealType: string; typeLabel: string }> = [];
+  const all: Array<RawDeal & { typeLabel: string; reportAt: number }> = [];
   // Параллельно: таблицы независимы, последовательные await-ы утраивали латентность
   const perTable = await Promise.all(
     TABLES.map(async t => {
       // Колонки commission может не быть в старых БД — тогда откатываемся
       // на список без неё (комиссии посчитаются нулями, в логах будет warn).
-      let { data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,commission_split,completed,category,date,created_at,broker");
+      let { data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,commission_split,completed,category,completion_date,created_at,broker");
+      if (error && /completion_date/.test(error.message)) {
+        console.warn(`[schema-drift] ${t.table}: нет completion_date, применяется дата создания сделки`);
+        ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,commission_split,completed,category,created_at,broker"));
+      }
       // Колонки commission_split (совместные сделки) может не быть, пока не выполнен supabase-crm-upgrade.sql
       if (error && /commission_split/.test(error.message)) {
         console.warn(`[schema-drift] таблица "${t.table}": нет колонки commission_split, доли совместных сделок не учтены. Примените supabase-crm-upgrade.sql.`);
-        ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,completed,category,date,created_at,broker"));
+        ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,completed,category,completion_date,created_at,broker"));
+        if (error && /completion_date/.test(error.message)) {
+          ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,completed,category,created_at,broker"));
+        }
       }
       if (error && /commission/.test(error.message)) {
         console.warn(`[schema-drift] таблица "${t.table}": нет колонки commission, аналитика посчитает её нулём. Примените supabase-full-schema.sql.`);
-        ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,completed,category,date,created_at,broker"));
+        ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,completed,category,completion_date,created_at,broker"));
+        if (error && /completion_date/.test(error.message)) {
+          ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,completed,category,created_at,broker"));
+        }
       }
       if (error) throw new Error(error.message);
       return { t, rows: (data || []) as RawDeal[] };
@@ -164,7 +160,7 @@ export async function GET(request: NextRequest) {
   }
   for (const { t, rows } of perTable as Array<{ t: (typeof TABLES)[number]; rows: RawDeal[] }>) {
     for (const d of rows) {
-      all.push({ ...d, dealType: t.key, typeLabel: t.label });
+      all.push({ ...d, typeLabel: t.label, reportAt: dealReportingTime(d.completion_date, d.created_at) });
     }
   }
 
@@ -178,58 +174,26 @@ export async function GET(request: NextRequest) {
     ? monthStartTs(nowA.getUTCFullYear(), nowA.getUTCMonth() - (months - 1))
     : null;
 
-  // Сделки без даты нельзя отнести к периоду: раньше они попадали в KPI любого
-  // периода, но не на график, и суммы расходились. Без ограничения периода — оставляем.
-  const hasBound = fromTs !== null || toTs !== null || startTs !== null;
+  // Сделки без обеих пригодных дат нельзя отнести к месяцу.
+  const endTs = toTs ?? (months !== null || fromTs !== null ? now.getTime() : null);
   const inRange = filtered.filter(d => {
-    const t = d.created_at ? new Date(d.created_at).getTime() : NaN;
-    if (isNaN(t)) return !hasBound;
+    const t = d.reportAt;
+    if (!Number.isFinite(t)) return false;
     if (fromTs !== null && t < fromTs) return false;
-    if (toTs !== null && t > toTs) return false;
+    if (endTs !== null && t > endTs) return false;
     if (startTs !== null && t < startTs) return false;
     return true;
   });
 
-  const closed = inRange.filter(d => CLOSED.includes(d.completed || ""));
-  const lost = inRange.filter(d => (d.completed || "") === LOST);
-
-  // Потери на клиентах («Закрыт без сделки»): такие клиенты до сделок не
-  // доходят, но для конверсии это отказы. Считаем в том же периоде/категории.
-  // Ошибка чтения клиентских таблиц конверсию ронять не должна.
-  let lostClients = 0;
-  try {
-    // Покупатели хранятся в clients_prodaja.
-    const clientTables = !categoryParam || normalizeDealCategory(categoryParam) === "arenda"
-      ? ["clients_arenda"]
-      : ["clients_prodaja"];
-    if (!categoryParam) clientTables.push("clients_prodaja");
-    const counts = await Promise.all(
-      clientTables.map(async t => {
-        let q = supabase.from(t).select("id", { count: "exact", head: true }).eq("completed", "Закрыт без сделки");
-        if (fromTs !== null) q = q.gte("created_at", new Date(fromTs).toISOString());
-        if (toTs !== null) q = q.lte("created_at", new Date(toTs).toISOString());
-        if (startTs !== null) q = q.gte("created_at", new Date(startTs).toISOString());
-        const { count, error } = await q;
-        if (error) throw new Error(error.message);
-        return count || 0;
-      })
-    );
-    lostClients = counts.reduce((a, b) => a + b, 0);
-  } catch (e) {
-    console.warn("[analytics] не удалось посчитать потери клиентов:", e instanceof Error ? e.message : e);
-  }
+  const closed = inRange.filter(d => isClosedDeal(d.completed));
 
   const amounts = closed.map(d => dealCommission(d)).sort((a, b) => a - b);
   const revenue = amounts.reduce((a, b) => a + b, 0);
   const avg = closed.length ? revenue / closed.length : 0;
   const med = median(amounts);
   const total = inRange.length;
-  const lostTotal = lost.length + lostClients;
-  const winRate = closed.length + lostTotal > 0
-    ? (closed.length / (closed.length + lostTotal)) * 100
-    : 0;
 
-  // Помесячная динамика комиссий (по created_at).
+  // Помесячная динамика комиссий по дате завершения сделки.
   // При своём периоде корзины строятся по нему, иначе — последние N месяцев.
   // «Всё время» и открытые периоды (только «от» / только «до») раньше рисовали
   // график на фиксированные 12 месяцев, хотя KPI считались по всему диапазону.
@@ -241,12 +205,12 @@ export async function GET(request: NextRequest) {
       // Начало графика — самая ранняя закрытая сделка в выборке
       let earliest = Infinity;
       for (const d of closed) {
-        const t = d.created_at ? new Date(d.created_at).getTime() : NaN;
+        const t = d.reportAt;
         if (!isNaN(t) && t < earliest) earliest = t;
       }
       rangeFrom = earliest === Infinity ? nowTs : earliest;
     }
-    const rangeTo = toTs !== null ? toTs : nowTs;
+    const rangeTo = endTs ?? closed.reduce((latest, d) => Number.isFinite(d.reportAt) ? Math.max(latest, d.reportAt) : latest, nowTs);
     buckets = rangeBuckets(Math.min(rangeFrom, rangeTo), Math.max(rangeFrom, rangeTo));
   } else {
     buckets = [];
@@ -256,8 +220,7 @@ export async function GET(request: NextRequest) {
   }
   const byKey = new Map(buckets.map(b => [b.key, b]));
   for (const d of closed) {
-    if (!d.created_at) continue;
-    const ts = new Date(d.created_at).getTime();
+    const ts = d.reportAt;
     if (isNaN(ts)) continue;
     const b = byKey.get(monthKeyTs(ts));
     if (b) {
@@ -280,31 +243,6 @@ export async function GET(request: NextRequest) {
   }
   const byCategory = [...catMap.entries()].map(([category, v]) => ({ category, ...v }));
 
-  // Аренда vs покупка по каждому брокеру (для селектора в карточке).
-  // Сделки без брокера пропускаем — псевдо-брокера «Без брокера» нет.
-  const brokerCatMap = new Map<string, Map<string, { revenue: number; count: number }>>();
-  for (const d of closed) {
-    const b = (d.broker || "").trim();
-    if (!b) continue;
-    const c = normCat(d);
-    let inner = brokerCatMap.get(b);
-    if (!inner) {
-      inner = new Map();
-      brokerCatMap.set(b, inner);
-    }
-    const cur = inner.get(c) || { revenue: 0, count: 0 };
-    cur.revenue += dealCommission(d);
-    cur.count += 1;
-    inner.set(c, cur);
-  }
-  const byBrokerCategory = [...brokerCatMap.entries()]
-    .map(([broker, inner]) => ({
-      broker,
-      rows: [...inner.entries()].map(([category, v]) => ({ category, ...v })),
-      total: [...inner.values()].reduce((a, v) => a + v.revenue, 0),
-    }))
-    .sort((a, b) => b.total - a.total);
-
   // По типам объектов
   const typeMap = new Map<string, { revenue: number; count: number }>();
   for (const d of closed) {
@@ -315,26 +253,34 @@ export async function GET(request: NextRequest) {
   }
   const byType = [...typeMap.entries()].map(([type, v]) => ({ type, ...v }));
 
-  // Топ брокеров по закрытым комиссиям (без брокера — пропускаем)
-  const brokerMap = new Map<string, { revenue: number; count: number }>();
-  // Совместные сделки делятся по долям участников; обычные идут основному брокеру целиком
-  for (const d of closed) {
-    for (const share of creditShares(dealCommission(d), d.broker || "", d.commission_split)) {
-      const cur = brokerMap.get(share.name) || { revenue: 0, count: 0 };
-      cur.revenue += share.amount;
-      cur.count += 1;
-      brokerMap.set(share.name, cur);
+  const brokerCategories = new Map<string, Map<string, { revenue: number; count: number }>>();
+  for (const deal of closed) {
+    const category = normCat(deal);
+    for (const share of creditShares(dealCommission(deal), deal.broker || "", deal.commission_split)) {
+      const categories = brokerCategories.get(share.name) ?? new Map<string, { revenue: number; count: number }>();
+      const current = categories.get(category) ?? { revenue: 0, count: 0 };
+      current.revenue += share.amount;
+      current.count += 1;
+      categories.set(category, current);
+      brokerCategories.set(share.name, categories);
     }
   }
-  const topBrokers = [...brokerMap.entries()]
-    .map(([broker, v]) => ({ broker, ...v }))
-    .sort((a, b) => b.revenue - a.revenue)
-    .slice(0, 8);
+  const byBrokerCategory = [...brokerCategories.entries()]
+    .map(([broker, categories]) => {
+      const rows = [...categories].map(([category, values]) => ({ category, ...values }));
+      return {
+        broker, rows,
+        revenue: rows.reduce((total, row) => total + row.revenue, 0),
+        count: rows.reduce((total, row) => total + row.count, 0),
+      };
+    })
+    .sort((a, b) => b.revenue - a.revenue);
+  const topBrokers = byBrokerCategory.slice(0, 8).map(({ broker, revenue, count }) => ({ broker, revenue, count }));
 
   const rangeStart = fromTs ?? startTs;
   const { data: insights, error: insightsError } = await supabase.rpc("crm_insights", {
     p_from: rangeStart == null ? null : new Date(rangeStart).toISOString(),
-    p_to: toTs == null ? null : new Date(toTs).toISOString(),
+    p_to: endTs == null ? null : new Date(endTs).toISOString(),
     p_category: categoryParam ? normalizeDealCategory(categoryParam) : null,
   });
   if (insightsError) console.error("[analytics] insights", insightsError.message);
@@ -346,9 +292,6 @@ export async function GET(request: NextRequest) {
       average: avg,
       closedCount: closed.length,
       totalCount: total,
-      winRate: Math.round(winRate * 10) / 10,
-      lostDeals: lost.length,
-      lostClients,
     },
     monthly: buckets,
     byCategory,

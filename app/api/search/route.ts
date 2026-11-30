@@ -92,8 +92,12 @@ export async function GET(request: NextRequest) {
   const text = stripContractPrefix(raw);
 
   const clientFilter: Filter = { fields: ["name", "address", "jk", "contract"], phoneFields: ["phone"] };
-  const ownerFilter: Filter = { fields: ["name", "legacy_data->>address", "legacy_data->>jk"], phoneFields: ["phone"],
+  const ownerFilter: Filter = { fields: ["name", "object_details->>address", "object_details->>jk"], phoneFields: ["phone"],
     exact: numericId ? [{ field: "id", value: numericId }] : [] };
+  const ownerQuery = [
+    buildOr(text, ownerFilter, phoneLike, pattern),
+    ...["address", "jk"].map(field => `and(object_details->>${field}.is.null,legacy_data->>${field}.ilike.%${text}%)`),
+  ].join(",");
   const dealFilter: Filter = {
     fields: ["name", "client", "contract", "number"],
     phoneFields: ["phone"],
@@ -131,12 +135,15 @@ export async function GET(request: NextRequest) {
   const [clientsA, clientsP, owners, deals, tasks, props, krisha] = await Promise.all([
     run(supabase, "clients_arenda", "id,name,phone,address,jk,contract,broker,type", buildOr(text, clientFilter, phoneLike, pattern), clientHit("arenda", "Аренда")),
     run(supabase, "clients_prodaja", "id,name,phone,address,jk,contract,broker,type", buildOr(text, clientFilter, phoneLike, pattern), clientHit("prodaja", "Покупка")),
-      run(supabase, "owners", "id,name,phone,legacy_data",
-        buildOr(text, ownerFilter, phoneLike, pattern),
+      run(supabase, "owners", "id,name,phone,legacy_data,object_details",
+        ownerQuery,
         r => ({
           kind: "Собственник",
           title: String(r.name || "—"),
-          subtitle: [r.phone, (r.legacy_data as Row | null)?.address].filter(Boolean).join(" · "),
+          subtitle: [r.phone,
+            (r.object_details as Row | null)?.address ?? (r.legacy_data as Row | null)?.address,
+            (r.object_details as Row | null)?.jk ?? (r.legacy_data as Row | null)?.jk,
+          ].filter(Boolean).join(" · "),
           href: ownerListLink("owners", r.id as number),
           ref: { source: "owner", id: String(r.id), table: "owners" },
         })),

@@ -5,6 +5,7 @@ import { logActivity, buildChanges, buildUpdateMessage, TASK_LABELS } from "@/li
 import { requireUser } from "@/lib/route-auth";
 import { taskContextOf } from "@/lib/task-context";
 import { serviceClient } from "@/lib/supabase/service";
+import { isTaskStatus } from "@/lib/task-status";
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireUser();
@@ -22,6 +23,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const supabase = await createClient();
   const { id } = await params;
   const body = await request.json();
+  if (body.status !== undefined && !isTaskStatus(body.status)) {
+    return NextResponse.json({ error: "Выберите статус задачи" }, { status: 400 });
+  }
 
   const { data: existing } = await supabase.from("tasks").select("*").eq("id", id).single();
   if (!existing) return NextResponse.json({ error: "Задача не найдена или недоступна" }, { status: 404 });

@@ -23,9 +23,6 @@ interface AnalyticsData {
     average: number;
     closedCount: number;
     totalCount: number;
-    winRate: number;
-    lostDeals: number;
-    lostClients: number;
   };
   monthly: MonthPoint[];
   byCategory: Array<{ category: string; revenue: number; count: number }>;
@@ -245,7 +242,9 @@ function AnalyticsContent() {
             <KpiCard icon={Scale} label="Медиана комиссии" value={data.kpi.closedCount ? formatMoney(data.kpi.median) : "—"} hint="типичная комиссия без выбросов" />
             <KpiCard icon={Calculator} label="Средняя комиссия" value={data.kpi.closedCount ? formatMoney(data.kpi.average) : "—"} hint="комиссия / закрытые" />
             <KpiCard icon={CheckCircle2} label="Закрыто сделок" value={String(data.kpi.closedCount)} hint={`всего в периоде: ${data.kpi.totalCount}`} />
-            <KpiCard icon={Percent} label="Конверсия в продажу" value={data.kpi.closedCount + data.kpi.lostDeals + data.kpi.lostClients> 0 ? data.kpi.winRate + " %" : "—"} hint={`закрытые / (закрытые + отказы ${data.kpi.lostDeals} + без сделки ${data.kpi.lostClients})`} />
+            <KpiCard icon={Percent} label="Конверсия новых обращений"
+              value={data.insights?.clients.new ? Math.round(data.insights.clients.converted / data.insights.clients.new * 1000) / 10 + " %" : "—"}
+              hint="клиенты из новых обращений периода, завершившие сделку" />
           </div>
 
           <Card icon={Wallet} title="Динамика комиссий" subtitle="Закрытые сделки по месяцам · комиссия в тенге">

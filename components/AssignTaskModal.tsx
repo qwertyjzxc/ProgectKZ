@@ -44,7 +44,6 @@ export default function AssignTaskModal({ clientName, clientId, clientTable, con
           description,
           due_date: due,
           priority,
-          status: "В работе",
           assignee_ids: assigneeIds,
         }),
       });

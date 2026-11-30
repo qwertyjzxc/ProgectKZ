@@ -30,13 +30,12 @@ function List({ title, data }: { title: string; data: Count[] }) {
 }
 
 export default function CrmInsights({ data }: { data: CrmInsightsData }) {
-  const rate = data.clients.new ? Math.round(data.clients.converted / data.clients.new * 1000) / 10 + "%" : "—";
   const coverage = data.finance.withExpenses + " из " + data.finance.deals + " закрытых сделок с учётом расходов";
   return (
     <div className="grid gap-4 xl:grid-cols-2">
       <section className="space-y-3 rounded-xl border bg-white p-4">
         <h3 className="font-semibold">Клиенты</h3>
-        <p className="text-sm">Новых в периоде {data.clients.new} · Сейчас активных {data.clients.active} · Конверсия новых обращений {rate}</p>
+        <p className="text-sm">Новых в периоде {data.clients.new} · Сейчас активных {data.clients.active}</p>
         <div className="grid gap-2 sm:grid-cols-2"><List title="Источники обращений" data={data.sources} /><List title="Текущая воронка" data={data.funnel} /></div>
       </section>
       <section className="space-y-3 rounded-xl border bg-white p-4">

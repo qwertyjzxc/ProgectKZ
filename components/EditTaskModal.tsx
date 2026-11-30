@@ -1,4 +1,5 @@
 "use client";
+import { TASK_STATUSES } from "@/lib/task-status";
 
 import DatePicker from "@/components/DatePicker";
 import { Select, SelectOption } from "@/components/ui/select";
@@ -81,7 +82,7 @@ export default function EditTaskModal({ task, onClose, onSave }: { task: Editabl
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Статус</label>
               <Select aria-label="Статус" value={status} onChange={setStatus}>
-                <SelectOption>В работе</SelectOption><SelectOption>Запланировано</SelectOption><SelectOption>Завершено</SelectOption>
+                {TASK_STATUSES.map(value => <SelectOption key={value}>{value}</SelectOption>)}
               </Select>
             </div>
             <div>

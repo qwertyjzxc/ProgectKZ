@@ -4,10 +4,12 @@ const text = (value: unknown, max: number) => String(value ?? "").slice(0, max);
 
 export async function resolveKrishaReference(id: number, listing: unknown) {
   const current = await serviceClient.from("objects").select("title,owner_id").eq("krisha_id", id).order("id").limit(1);
-  if (current.error || current.data?.length || !listing || typeof listing !== "object") {
+  if (current.error || !listing || typeof listing !== "object") {
     return { object: current.data?.[0], error: current.error };
   }
   const l = listing as Record<string, unknown>;
+  const published = typeof l.published_at === "string" ? text(l.published_at.trim(), 100) : "";
+  if (current.data?.length && !published) return { object: current.data[0], error: null };
   if (Number(l.krisha_id) !== id) return { object: undefined, error: null };
   const url = String(l.krisha_url || "");
   const { data, error } = await serviceClient.rpc("remember_crm_krisha_listing", {
@@ -19,6 +21,7 @@ export async function resolveKrishaReference(id: number, listing: unknown) {
       address: text(l.address, 300), description: text(l.description, 4000), image_url: text(l.image_url, 1000),
       krisha_url: url.startsWith("https://krisha.kz/") ? url : "https://krisha.kz/a/show/" + id,
       district: text(l.district, 100), complex_name: text(l.complex_name, 150), listing_updated: text(l.listing_updated, 60),
+      published_at: published || null,
     },
   });
   return { object: data as { title: string; owner_id: number | null } | null, error };

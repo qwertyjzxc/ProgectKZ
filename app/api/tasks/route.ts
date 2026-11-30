@@ -7,6 +7,7 @@ import { serviceClient } from "@/lib/supabase/service";
 import { parseTaskContext, taskContextLabel } from "@/lib/task-context";
 import { canAccessRecord, crmRole } from "@/lib/crm-access";
 import { resolveKrishaReference } from "@/lib/krisha-reference";
+import { isTaskStatus } from "@/lib/task-status";
 
 export async function GET(request: NextRequest) {
   const gate = await requireUser();
@@ -67,14 +68,15 @@ export async function POST(request: NextRequest) {
   if (!body || typeof body.title !== "string" || !body.title.trim()) {
     return NextResponse.json({ error: "Введите название задачи" }, { status: 400 });
   }
-  const status = body.status || "В работе";
+  const status = body.status ?? "Новая";
+  if (!isTaskStatus(status)) return NextResponse.json({ error: "Выберите статус задачи" }, { status: 400 });
   const assigneeIds = Array.isArray(body.assignee_ids)
     ? [...new Set<number>(body.assignee_ids.map(Number).filter((id: number) => Number.isSafeInteger(id) && id > 0))]
     : [];
   const table = body.entity_table ?? body.client_table;
   const id = body.entity_id ?? body.client_id;
   const context = parseTaskContext(table, id);
-  if ((table || id) && !context) return NextResponse.json({ error: "Выберите связанную карточку" }, { status: 400 });
+  if (!context) return NextResponse.json({ error: "Выберите связанную карточку" }, { status: 400 });
   let contextName = body.client || "";
   if (context) {
     if (!await canAccessRecord(gate.supabase, context.table, context.id)) {
