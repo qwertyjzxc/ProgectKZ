@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { updateWithColumnFallback } from "@/lib/supabase-column-fallback";
 import { logActivity, buildChanges, buildUpdateMessage, DEAL_LABELS } from "@/lib/activity";
 import { notifyAll, getActorUserId } from "@/lib/notify";
 import { dealListLink } from "@/lib/notify-links";
-import { isAdminUser } from "@/lib/admin";
-import { normalizeDealCategory } from "@/lib/deal-types";
+import { requireAdmin } from "@/lib/route-auth";
+import { isClosedDeal, normalizeDealCategory } from "@/lib/deal-types";
 import { cleanParticipants, validateParticipants, computeSplit, parseSplit } from "@/lib/deal-split";
+import { brokerProfile } from "@/lib/crm-access";
 
 const TABLE_MAP: Record<string, string> = {
   kvartiry: "deals_kvartiry",
@@ -19,21 +19,15 @@ function getTable(type: string | null): string {
   return TABLE_MAP[type || "kvartiry"] || "deals_kvartiry";
 }
 
-async function requireAdmin() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user || !(await isAdminUser(user.id))) {
-    return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
-  }
-  return null;
-}
-
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const denied = await requireAdmin();
-  if (denied) return denied;
-  const supabase = await createClient();
+  const gate = await requireAdmin();
+  if (gate.denied) return gate.denied;
+  const { supabase } = gate;
   const { id } = await params;
   const body = await request.json();
+  if (body.expenses != null && (typeof body.expenses !== "number" || !Number.isFinite(body.expenses) || body.expenses < 0)) {
+    return NextResponse.json({ error: "Проверьте сумму расходов" }, { status: 400 });
+  }
   // Таблицу выбираем по dealType (ключ вкладки), а не по type: type в форме —
   // это «Квартира/Дома/Помещение», по нему таблица не определить.
   const table = getTable(body.dealType || body.type);
@@ -67,6 +61,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     renter_type: body.renter_type,
     payment: body.payment,
     commission: body.commission,
+    expenses: body.expenses,
     owner_name: body.owner_name,
     finishing: body.finishing,
     premise_type: body.premise_type,
@@ -84,6 +79,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   // Разбивка комиссии: явная правка — проверяем и пересчитываем; а если поменялась
   // только комиссия, пересчитываем суммы по сохранённым процентам, чтобы они не устарели.
   const commissionNow = body.commission !== undefined ? Number(body.commission) || 0 : Number(existing?.commission) || 0;
+  if (typeof body.broker === "string" && body.broker.trim() !== existing?.broker) {
+    updateRow.broker = body.broker.trim();
+    updateRow.broker_id = body.broker.trim() ? await brokerProfile(body.broker) : null;
+  }
   if (body.commission_split !== undefined) {
     if (body.commission_split === null) {
       updateRow.commission_split = null;
@@ -133,19 +132,21 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const denied = await requireAdmin();
-  if (denied) return denied;
-  const supabase = await createClient();
+  const gate = await requireAdmin();
+  if (gate.denied) return gate.denied;
+  const { supabase } = gate;
   const { id } = await params;
   const type = request.nextUrl.searchParams.get("type");
   const table = getTable(type);
-  const { data: existing } = await supabase.from(table).select("*").eq("id", id).maybeSingle();
+  const { data: existing, error } = await supabase.from(table).select("*").eq("id", id).maybeSingle();
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (isClosedDeal(existing?.completed)) return NextResponse.json({ error: "Завершённые сделки сохраняются в истории" }, { status: 409 });
   const [delRes, actorUserId] = await Promise.all([
-    supabase.from(table).delete().eq("id", id),
+    supabase.from(table).delete().eq("id", id).select("id").maybeSingle(),
     getActorUserId(supabase),
   ]);
   if (delRes.error) return NextResponse.json({ error: delRes.error.message }, { status: 500 });
-  if (existing) {
+  if (existing && delRes.data) {
     const row = existing;
     after(async () => {
       await Promise.all([

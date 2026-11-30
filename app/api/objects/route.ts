@@ -61,6 +61,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const { denied } = await requireCronOrAdmin(request);
   if (denied) return denied;
+  if (process.env.KRISHA_IMPORT_ENABLED !== "true") {
+    return NextResponse.json({ error: "Импорт Krisha выключен в настройках сервера" }, { status: 503 });
+  }
   try {
     const body = await request.json().catch(() => ({}));
     const params: KrishaParams = {

@@ -2,22 +2,33 @@ import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { logActivity, buildChanges, TASK_LABELS } from "@/lib/activity";
-import { insertWithColumnFallback } from "@/lib/supabase-column-fallback";
 import { requireUser } from "@/lib/route-auth";
+import { serviceClient } from "@/lib/supabase/service";
+import { parseTaskContext, taskContextLabel } from "@/lib/task-context";
+import { canAccessRecord, crmRole } from "@/lib/crm-access";
+import { resolveKrishaReference } from "@/lib/krisha-reference";
 
 export async function GET(request: NextRequest) {
   const gate = await requireUser();
   if (gate.denied) return gate.denied;
   const supabase = await createClient();
 
-  // Чистка завершённых задач — в GET /api/cleanup по крону, не здесь.
   // Защита от выгрузки всей таблицы целиком при росте данных
   const limit = Math.min(1000, Math.max(1, parseInt(request.nextUrl.searchParams.get("limit") || "1000", 10) || 1000));
-  const { data, error } = await supabase
-    .from("tasks")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(limit);
+  const table = request.nextUrl.searchParams.get("entity_table");
+  const id = request.nextUrl.searchParams.get("entity_id");
+  const context = parseTaskContext(table, id);
+  if ((table || id) && !context) return NextResponse.json({ error: "Некорректная связь задачи" }, { status: 400 });
+  if (context && !await canAccessRecord(gate.supabase, context.table, context.id)) {
+    return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
+  }
+  let query = supabase.from("tasks").select("*").order("created_at", { ascending: false }).limit(limit);
+  if (context) {
+    query = context.table.startsWith("clients_")
+      ? query.eq("client_table", context.table).eq("client_id", context.id)
+      : query.eq("entity_table", context.table).eq("entity_id", context.id);
+  }
+  const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   // Исполнителей докачиваем отдельно (без FK-embed: работает на любой схеме)
   const ids = (data || []).map(t => t.id as number);
@@ -40,17 +51,37 @@ export async function POST(request: NextRequest) {
   const gate = await requireUser();
   if (gate.denied) return gate.denied;
   const supabase = await createClient();
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (!await crmRole(gate.user.id)) return NextResponse.json({ error: "Нет активного профиля" }, { status: 403 });
+  if (!body || typeof body.title !== "string" || !body.title.trim()) {
+    return NextResponse.json({ error: "Введите название задачи" }, { status: 400 });
+  }
   const status = body.status || "В работе";
   const assigneeIds = Array.isArray(body.assignee_ids)
-    ? [...new Set(body.assignee_ids.map(Number).filter(Boolean))]
+    ? [...new Set<number>(body.assignee_ids.map(Number).filter((id: number) => Number.isSafeInteger(id) && id > 0))]
     : [];
-  // Связь с клиентом (для «Следующего действия» и журнала карточки).
-  // insertWithColumnFallback: до миграции card-v2 колонок нет — поля молча
-  // отбросятся, создание задачи не сломается.
+  const table = body.entity_table ?? body.client_table;
+  const id = body.entity_id ?? body.client_id;
+  const context = parseTaskContext(table, id);
+  if ((table || id) && !context) return NextResponse.json({ error: "Выберите связанную карточку" }, { status: 400 });
+  let contextName = body.client || "";
+  if (context) {
+    if (!await canAccessRecord(gate.supabase, context.table, context.id)) {
+      return NextResponse.json({ error: "Нет доступа к карточке" }, { status: 403 });
+    }
+    const isObject = taskContextLabel(context) === "Объект";
+    const column = isObject ? "title" : "name";
+    const { data: rows, error: contextError } = context.table === "objects"
+      ? await resolveKrishaReference(Number(context.id), body.krisha_listing)
+        .then(({ object, error }) => ({ data: object ? [object] : [], error }))
+      : await serviceClient.from(context.table).select(column).eq("id", context.id).limit(1);
+    if (contextError) return NextResponse.json({ error: "Не удалось проверить связанную карточку" }, { status: 500 });
+    if (!rows?.[0]) return NextResponse.json({ error: "Связанная карточка не найдена" }, { status: 404 });
+    contextName = (rows[0] as Record<string, string>)[column] || body.client || taskContextLabel(context);
+  }
   const taskRow: Record<string, unknown> = {
-    title: body.title,
-    client: body.client || "",
+    title: body.title.trim(),
+    client: contextName,
     description: body.description || "",
     created_date: body.created_date || "",
     due_date: body.due_date || "",
@@ -58,34 +89,28 @@ export async function POST(request: NextRequest) {
     status,
     completed_at: status === "Завершено" ? new Date().toISOString() : null,
   };
-  if (body.client_id) {
-    taskRow.client_id = Number(body.client_id) || null;
-    taskRow.client_table = String(body.client_table || "");
+  if (context) {
+    if (context.table.startsWith("clients_")) {
+      taskRow.client_id = Number(context.id);
+      taskRow.client_table = context.table;
+    } else {
+      taskRow.entity_id = context.id;
+      taskRow.entity_table = context.table;
+    }
   }
-  const { data, error } = await insertWithColumnFallback(supabase as unknown as { from: (table: string) => unknown }, "tasks", taskRow);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  if (assigneeIds.length) {
-    const { error: linkError } = await supabase.from("task_assignees").insert(
-      assigneeIds.map(aid => ({ task_id: data.id, assignee_id: aid }))
-    );
-    if (linkError) console.error("Ошибка назначения исполнителей:", linkError.message);
-  }
-
-  for (const aid of assigneeIds) {
-    void (async () => {
-      const { error: notifyError } = await supabase.from("notifications").insert({
-        profile_id: aid,
-        message: "Вам назначена задача: «" + (data.title || "") + "»",
-        type: "task",
-        related_to: "/tasks",
-        related_id: data.id,
-      });
-      if (notifyError) console.error("Ошибка уведомления о задаче:", notifyError.message);
-    })();
-  }
+  const { data, error } = await serviceClient.rpc("crm_create_task", { p_task: taskRow, p_assignees: assigneeIds, p_creator: gate.user.id });
+  if (error) return NextResponse.json({ error: error.code === "PGRST202"
+    ? "Выполните миграцию supabase-owners-and-task-context.sql"
+    : error.code === "P0001" ? error.message : "Не удалось создать задачу" }, { status: error.code === "P0001" ? 400 : 500 });
 
   after(async () => {
+    if (assigneeIds.length) {
+      const { error: notifyError } = await serviceClient.from("notifications").insert(assigneeIds.map(aid => ({
+        profile_id: aid, message: "Вам назначена задача: «" + (data.title || "") + "»",
+        type: "task", related_to: "/tasks", related_id: data.id,
+      })));
+      if (notifyError) console.error("Ошибка уведомления о задаче:", notifyError.message);
+    }
     await logActivity({
       client_table: "tasks",
       client_id: data.id,
@@ -96,13 +121,13 @@ export async function POST(request: NextRequest) {
     });
     // Дубль в журнал клиента: «Создана задача … Выполнить до …» — так журнал
     // карточки показывает события задач в хронологии клиента (ТЗ §10)
-    if (taskRow.client_id) {
+    if (context) {
       const due = String(data.due_date || "");
       const dueLabel = due ? due.replace(/^(\d{4})-(\d{2})-(\d{2})T?(\d{2}:\d{2}).*$/, "$3.$2.$1, $4") : "";
       await logActivity({
-        client_table: String(taskRow.client_table || ""),
-        client_id: Number(taskRow.client_id),
-        client_name: body.client || "",
+        client_table: context.table,
+        client_id: context.id,
+        client_name: contextName,
         action: "task",
         message: "Создана задача «" + (data.title || "") + "»" + (dueLabel ? " · Выполнить до " + dueLabel : ""),
       });
@@ -119,13 +144,14 @@ export async function DELETE(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
   const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).map(Number).filter((n: number) => Number.isFinite(n) && n > 0) : [];
   if (ids.length === 0) return NextResponse.json({ error: "Нет выбранных задач" }, { status: 400 });
-  const { data: existing } = await supabase.from("tasks").select("id, title").in("id", ids);
-  const { error } = await supabase.from("tasks").delete().in("id", ids);
+  const { data: existing } = await supabase.from("tasks").select("id,title").in("id", ids).neq("status", "Завершено");
+  if (existing?.length !== new Set(ids).size) return NextResponse.json({ error: "Нельзя удалить недоступные или выполненные задачи" }, { status: 403 });
+  const { error } = await serviceClient.from("tasks").delete().in("id", ids).neq("status", "Завершено");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   // assignees висячих назначений чистятся следом, не задерживая ответ
   const goneIds = [...ids];
   after(async () => {
-    await supabase.from("task_assignees").delete().in("task_id", goneIds);
+    await serviceClient.from("task_assignees").delete().in("task_id", goneIds);
     if (goneIds.length === 1 && existing?.[0]) {
       await logActivity({
         client_table: "tasks",

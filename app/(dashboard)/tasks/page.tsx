@@ -16,8 +16,9 @@ const EditTaskModalDyn = dynamic(() => import("@/components/EditTaskModal"), { s
 import AssigneePicker from "@/components/AssigneePicker";
 import { useProfile, profileName, profileInitials, type Profile } from "@/lib/profile-context";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { parseTaskContext, taskContextLabel, taskContextOf, TASK_CONTEXT_KINDS, type TaskReference } from "@/lib/task-context";
 
-interface Task {
+interface Task extends TaskReference {
   id: number;
   title: string;
   client: string;
@@ -136,6 +137,7 @@ function TasksContent() {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterPriority, setFilterPriority] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
+  const [filterContext, setFilterContext] = useState("");
   const [filterAssignees, setFilterAssignees] = useState<number[]>([]);
   const [showMineOnly, setShowMineOnly] = useState(false);
   const [filterDueDate, setFilterDueDate] = useState("");
@@ -155,6 +157,8 @@ function TasksContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const context = parseTaskContext(searchParams.get("entity_table"), searchParams.get("entity_id"));
+  const contextQuery = context ? "?" + new URLSearchParams({ entity_table: context.table, entity_id: context.id }) : "";
   const viewParam = searchParams.get("view");
   const [lastViewParam, setLastViewParam] = useState<string | null>(null);
   if (viewParam && viewParam !== lastViewParam && tasks.length > 0) {
@@ -220,19 +224,18 @@ function TasksContent() {
   }, [allProfiles]);
 
   const fetchTasks = useCallback(() => {
-    fetch("/api/tasks")
+    fetch("/api/tasks" + contextQuery)
       .then(res => res.json())
       .then(data => {
-        if (Array.isArray(data)) setTasks(data);
+        if (Array.isArray(data)) { setTasks(data); setError(null); }
         else if (data.error) setError(data.error);
       })
       .catch(err => setError(err instanceof Error ? err.message : "Ошибка загрузки"))
       .finally(() => setLoading(false));
-  }, []);
+  }, [contextQuery]);
 
   useEffect(() => { fetchTasks(); }, [fetchTasks]);
 
-  // Периодическое обновление: завершённые задачи удаляются на сервере через 10 минут
   useEffect(() => {
     const timer = setInterval(fetchTasks, 60000);
     return () => clearInterval(timer);
@@ -250,6 +253,10 @@ function TasksContent() {
       );
     }
     if (filterPriority) result = result.filter(t => t.priority === filterPriority);
+    if (filterContext) result = result.filter(t => {
+      const ref = taskContextOf(t);
+      return ref && taskContextLabel(ref) === filterContext;
+    });
     if (filterAssignees.length > 0) result = result.filter(t => t.assignee_ids.some(id => filterAssignees.includes(id)));
     // Галочка «Мои задачи»: сначала свои — назначенные текущему профилю
     if (showMineOnly && currentProfile?.id) result = result.filter(t => t.assignee_ids.includes(currentProfile.id));
@@ -293,7 +300,7 @@ function TasksContent() {
       result = result.filter(t => t.status !== "Завершено");
     }
     return result;
-  }, [tasks, searchQuery, filterPriority, filterStatus, filterAssignees, profileMap, showCompleted, filterDueDate, filterCreatedFrom, filterCreatedTo, showMineOnly, currentProfile]);
+  }, [tasks, searchQuery, filterPriority, filterStatus, filterContext, filterAssignees, profileMap, showCompleted, filterDueDate, filterCreatedFrom, filterCreatedTo, showMineOnly, currentProfile]);
 
   const [confirmComplete, setConfirmComplete] = useState<{ id: number; currentStatus: string } | null>(null);
 
@@ -327,7 +334,8 @@ function TasksContent() {
   const handleAdd = async (t: TaskFormData) => {
     setShowAdd(false);
     const temp: Task = { ...t, id: -Date.now(), status: "В работе", completed_at: null, created_at: new Date().toISOString() };
-    setTasks(prev => [temp, ...prev]);
+    const sameContext = !context || (t.entity_id === context.id && t.entity_table === context.table);
+    if (sameContext) setTasks(prev => [temp, ...prev]);
     try {
       const res = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...t, status: "В работе" }) });
       if (res.ok) {
@@ -335,7 +343,8 @@ function TasksContent() {
         setTasks(prev => prev.map(x => x.id === temp.id ? saved : x));
       } else {
         setTasks(prev => prev.filter(x => x.id !== temp.id));
-        setActionError("Не удалось создать задачу");
+        const data = await res.json().catch(() => ({}));
+        setActionError(data.error || "Не удалось создать задачу");
       }
     } catch {
       setTasks(prev => prev.filter(x => x.id !== temp.id));
@@ -404,8 +413,8 @@ function TasksContent() {
 
   const overdueCount = tasks.filter(isTaskOverdue).length;
 
-  const hasFilters = !!(searchQuery || filterPriority || filterStatus || filterAssignees.length > 0 || filterDueDate || filterCreatedFrom || filterCreatedTo || showMineOnly);
-  const resetFilters = () => { setSearchQuery(""); setFilterPriority(""); setFilterStatus(""); setFilterAssignees([]); setFilterDueDate(""); setFilterCreatedFrom(""); setFilterCreatedTo(""); setShowMineOnly(false); };
+  const hasFilters = !!(searchQuery || filterPriority || filterStatus || filterContext || filterAssignees.length > 0 || filterDueDate || filterCreatedFrom || filterCreatedTo || showMineOnly);
+  const resetFilters = () => { setSearchQuery(""); setFilterPriority(""); setFilterStatus(""); setFilterContext(""); setFilterAssignees([]); setFilterDueDate(""); setFilterCreatedFrom(""); setFilterCreatedTo(""); setShowMineOnly(false); };
 
   return (
     <div>
@@ -421,6 +430,10 @@ function TasksContent() {
         </Button>
       </div>
 
+      {context && <div className="mb-3 flex items-center gap-3 text-sm">
+        <span>Задачи карточки · {taskContextLabel(context)} №{context.id}</span>
+        <Button variant="ghost" size="sm" onClick={() => router.replace(pathname)}>Сбросить связь</Button>
+      </div>}
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
         <div className="relative flex-1">
           <Input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Поиск по названию, клиенту, описанию..." className="pl-10 h-9 text-sm bg-white" />
@@ -459,6 +472,12 @@ function TasksContent() {
 
       {showFilters && (
         <div className="mb-4 p-3 bg-white rounded-xl border shadow-sm space-y-3">
+          <label className="flex items-center gap-3 text-sm">
+            Связанная сущность
+            <select className="h-8 rounded border bg-white px-2" value={filterContext} onChange={e => setFilterContext(e.target.value)}>
+              <option value="">Все</option>{TASK_CONTEXT_KINDS.map(kind => <option key={kind}>{kind}</option>)}
+            </select>
+          </label>
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Приоритет</span>
             <div className="flex flex-wrap gap-1.5">
@@ -603,7 +622,7 @@ function TasksContent() {
                           {t.description && (
                             <p className={"text-xs mt-0.5 " + (t.status === "Завершено" ? "text-gray-300" : "text-gray-500")}>{t.description}</p>
                           )}
-                          {t.client && <p className="text-xs text-gray-400 mt-0.5">Клиент: {t.client}</p>}
+                          {t.client && <p className="text-xs text-gray-500 mt-0.5">{taskContextOf(t) ? taskContextLabel(taskContextOf(t)!) : "Контекст"} · {t.client}</p>}
                         </td>
                         <td className="px-3 py-3">
                           <div className="flex justify-center">

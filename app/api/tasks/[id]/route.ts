@@ -3,6 +3,8 @@ import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { logActivity, buildChanges, buildUpdateMessage, TASK_LABELS } from "@/lib/activity";
 import { requireUser } from "@/lib/route-auth";
+import { taskContextOf } from "@/lib/task-context";
+import { serviceClient } from "@/lib/supabase/service";
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireUser();
@@ -22,6 +24,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const body = await request.json();
 
   const { data: existing } = await supabase.from("tasks").select("*").eq("id", id).single();
+  if (!existing) return NextResponse.json({ error: "Задача не найдена или недоступна" }, { status: 404 });
   // Исполнители отдельно (без FK-embed: работает на любой схеме)
   const { data: existingLinks } = await supabase
     .from("task_assignees")
@@ -57,9 +60,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     newAssignees = Array.isArray(body.assignee_ids)
       ? [...new Set((body.assignee_ids as unknown[]).map(a => Number(a)).filter((n): n is number => Boolean(n)))]
       : [];
-    await supabase.from("task_assignees").delete().eq("task_id", id);
+    await serviceClient.from("task_assignees").delete().eq("task_id", id);
     if (newAssignees.length) {
-      const { error: linkError } = await supabase.from("task_assignees").insert(
+      const { error: linkError } = await serviceClient.from("task_assignees").insert(
         newAssignees.map(aid => ({ task_id: Number(id), assignee_id: aid }))
       );
       if (linkError) console.error("Ошибка назначения исполнителей:", linkError.message);
@@ -69,7 +72,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const newlyAdded = newAssignees.filter(aid => !existingAssignees.includes(aid));
   for (const aid of newlyAdded) {
     void (async () => {
-      const { error: notifyError } = await supabase.from("notifications").insert({
+      const { error: notifyError } = await serviceClient.from("notifications").insert({
         profile_id: aid,
         message: "Вам назначена задача: «" + (data.title || "") + "»",
         type: "task",
@@ -83,6 +86,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const oldRow = { ...existing, assignee_ids: existingAssignees };
   const newRow = { ...data, assignee_ids: newAssignees };
   const changes = buildChanges(oldRow, newRow, TASK_LABELS);
+  const completed = existing?.status !== "Завершено" && data.status === "Завершено";
+  const context = taskContextOf(data);
   if (changes.length > 0) {
     after(async () => {
       await logActivity({
@@ -93,6 +98,15 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         message: buildUpdateMessage(changes),
         changes,
       });
+      if (completed && context) {
+        await logActivity({
+          client_table: context.table,
+          client_id: context.id,
+          client_name: data.client || "",
+          action: "task",
+          message: "Выполнена задача «" + (data.title || "") + "»",
+        });
+      }
     });
   }
 
@@ -105,12 +119,13 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   const supabase = await createClient();
   const { id } = await params;
   const { data: existing } = await supabase.from("tasks").select("*").eq("id", id).maybeSingle();
-  const { error } = await supabase.from("tasks").delete().eq("id", id);
+  if (!existing || existing.status === "Завершено") return NextResponse.json({ error: "Нельзя удалить недоступную или выполненную задачу" }, { status: 403 });
+  const { error } = await serviceClient.from("tasks").delete().eq("id", id).neq("status", "Завершено");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (existing) {
     const row = existing;
     after(async () => {
-      await supabase.from("task_assignees").delete().eq("task_id", id);
+      await serviceClient.from("task_assignees").delete().eq("task_id", id);
       await logActivity({
         client_table: "tasks",
         client_id: row.id,

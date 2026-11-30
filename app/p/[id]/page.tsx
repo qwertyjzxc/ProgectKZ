@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { serviceClient } from "@/lib/supabase/service";
 import { notFound } from "next/navigation";
 import PropertyGallery from "@/components/PropertyGallery";
 import { formatMoney } from "@/lib/format";
@@ -23,8 +23,9 @@ interface PublicProperty {
 
 export default async function PublicPropertyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const { data: raw } = await supabase.from("properties").select("*").eq("id", id).single();
+  const { data: raw } = await serviceClient.from("properties")
+    .select("title,price,rooms,address,description,image_url,image_urls,city,building_type,complex_name,year_built,area,bathroom,ceiling_height,status,property_type")
+    .eq("id", id).eq("status", "Активно").single();
   if (!raw) notFound();
   const p = raw as unknown as PublicProperty;
   // Публично показываем только активные объявления

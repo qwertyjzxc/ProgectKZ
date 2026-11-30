@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { assertAttachmentLinks } from "@/lib/attachment-access";
 import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { serviceClient } from "@/lib/supabase/service";
@@ -6,8 +7,9 @@ import { logActivity, buildChanges, buildUpdateMessage, fetchNextActions } from 
 import { updateWithColumnFallback } from "@/lib/supabase-column-fallback";
 import { notifyAll, getActorUserId, maybeCreateResumeTask } from "@/lib/notify";
 import { clientListLink } from "@/lib/notify-links";
-import { getPhoneVisibility, canSeePhone, maskRowsPhones } from "@/lib/phone-visibility";
-import { requireUser, requireAdmin } from "@/lib/route-auth";
+import { requireUser, requireAdmin, forbidden } from "@/lib/route-auth";
+import { brokerProfile, canAccessRecord, crmRole } from "@/lib/crm-access";
+import { clientStatusReasonError, DEAL_DONE_STATUS } from "@/lib/client-status";
 
 const TABLE_MAP: Record<string, string> = {
   arenda: "clients_arenda",
@@ -25,18 +27,13 @@ export async function GET(
     if (!table) return NextResponse.json({ error: "Неизвестная категория" }, { status: 400 });
     const gate = await requireUser();
     if (gate.denied) return gate.denied;
-    // Читаем через service-клиент: колонка phone закрыта для роли authenticated
-    // (RLS v2), а владелец клиента должен видеть свой телефон. Маска ниже
-    // по-прежнему прячет телефон от чужих сотрудников.
+    if (!await canAccessRecord(gate.supabase, table, id)) return forbidden();
     const { data, error } = await serviceClient.from(table).select("*").eq("id", id).maybeSingle();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     if (!data) return NextResponse.json({ error: "Не найден" }, { status: 404 });
-    const vis = await getPhoneVisibility();
     // «Следующее действие» — ближайшая открытая задача клиента
-    const nextActions = await fetchNextActions(table, [Number(id)]);
-    const masked = maskRowsPhones([data], vis)[0] as Record<string, unknown>;
-    masked.next_action = nextActions.get(Number(id)) || null;
-    return NextResponse.json(masked);
+    const nextActions = await fetchNextActions(gate.supabase, table, [Number(id)]);
+    return NextResponse.json({ ...data, next_action: nextActions.get(Number(id)) || null });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Unknown error" }, { status: 400 });
   }
@@ -53,26 +50,40 @@ export async function PUT(
 
     const gate = await requireUser();
     if (gate.denied) return gate.denied;
+    if (!await canAccessRecord(gate.supabase, table, id)) return forbidden();
     const supabase = await createClient();
     const body = await request.json();
     // Существующую строку читаем через service-клиент: select("*") включает
     // phone, а у роли authenticated его нет (RLS v2) — сохранение карточки
     // падало с "permission denied for table clients_arenda".
-    const { data: existing } = await serviceClient.from(table).select("*").eq("id", id).maybeSingle();
+    const { data: existing, error: readError } = await serviceClient.from(table).select("*").eq("id", id).maybeSingle();
+    if (readError) return NextResponse.json({ error: readError.message }, { status: 500 });
+    if (!existing) return NextResponse.json({ error: "Клиент не найден" }, { status: 404 });
+    assertAttachmentLinks(gate.user.id, [body.documents, body.contract_file], [existing.documents, existing.contract_file]);
 
-    // Телефоны видит только тот, кто добавил клиента; админу видны все.
-    // Чужой номер не показываем в ответе и не даём перезаписывать.
-    const vis = await getPhoneVisibility();
-    const canEditPhone = vis.isAdmin || canSeePhone(existing?.broker as string | undefined, vis);
+    const status = typeof body.completed === "string" ? body.completed.trim() : body.completed;
+    if (status === DEAL_DONE_STATUS && existing.completed !== DEAL_DONE_STATUS) {
+      return NextResponse.json({ error: "Завершите сделку из карточки клиента" }, { status: 400 });
+    }
+    if (status !== undefined || body.reason !== undefined || body.status_comment !== undefined) {
+      const reasonError = clientStatusReasonError(
+        status === undefined ? existing.completed : status,
+        body.reason === undefined ? existing.reason : body.reason,
+        body.status_comment === undefined ? existing.status_comment : body.status_comment,
+      );
+      if (reasonError) return NextResponse.json({ error: reasonError }, { status: 400 });
+    }
 
     const updateRow: Record<string, unknown> = {
       type: body.type,
       area: body.area,
-      area_min: body.area_min ?? null,
-      area_max: body.area_max ?? null,
+      area_min: body.area_min,
+      area_max: body.area_max,
       address: body.address,
       jk: body.jk,
       contract: body.contract,
+      source: body.source,
+      contract_comment: body.contract_comment,
       move_in_date: body.move_in_date,
       pets: body.pets,
       contract_status: body.contract_status,
@@ -87,12 +98,11 @@ export async function PUT(
       amount_min: body.amount_min,
       furniture: body.furniture,
       rental_period: body.rental_period,
-      phone: canEditPhone ? body.phone : existing?.phone,
+      phone: body.phone,
       who_lives: body.who_lives,
       people_count: body.people_count,
       notes: body.notes,
-      completed: body.completed,
-      broker: body.broker,
+      completed: status,
       documents: body.documents,
       preferences: body.preferences,
       client_category: body.client_category,
@@ -105,6 +115,10 @@ export async function PUT(
       status_comment: body.status_comment,
       resume_date: body.resume_date,
     };
+    if (typeof body.broker === "string" && body.broker !== existing.broker && await crmRole(gate.user.id) === "admin") {
+      updateRow.broker = body.broker;
+      updateRow.broker_id = body.broker.trim() ? await brokerProfile(body.broker) : null;
+    }
     if (body.type === "Земля" || body.type === "Дома") {
       updateRow.area_unit = body.area_unit;
       updateRow.plot_type = body.plot_type;
@@ -118,9 +132,11 @@ export async function PUT(
     // Как и чтение выше: update().select("*") делает RETURNING * с phone.
     const { data, error } = await updateWithColumnFallback(serviceClient as unknown as { from: (table: string) => unknown }, table, updateRow, id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (!data) return NextResponse.json({ error: "Клиент не найден" }, { status: 404 });
     const changes = buildChanges(existing || {}, data);
     if (changes.length > 0) {
       const snapshot = { data, existing, changes, table, category, body };
+      const resumeChanged = data.completed !== existing.completed || data.resume_date !== existing.resume_date;
       after(async () => {
         const actorUserId = await getActorUserId(supabase);
         await Promise.all([
@@ -139,14 +155,11 @@ export async function PUT(
             related_id: snapshot.data.id,
             actorUserId,
           }),
-          maybeCreateResumeTask(supabase, snapshot.data),
+          resumeChanged ? maybeCreateResumeTask(supabase, snapshot.table, snapshot.data) : undefined,
         ]);
       });
     }
     // Чужой клиент: телефон в ответе скрываем, чтобы он не утёк в клиентский стейт
-    if (!canEditPhone) {
-      return NextResponse.json({ ...data, phone: "", phone_masked: true });
-    }
     return NextResponse.json(data);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Unknown error" }, { status: 400 });
@@ -170,7 +183,7 @@ export async function DELETE(
     // Удаление и id автора — независимо, параллельно.
     const [delRes, actorUserId] = await Promise.all([
       // service-клиент: delete().select("*") иначе упирается в phone (RLS v2)
-      serviceClient.from(table).delete().eq("id", id).select("*"),
+      serviceClient.from(table).update({ archived_at: new Date().toISOString() }).is("archived_at", null).eq("id", id).select("*"),
       getActorUserId(supabase),
     ]);
     if (delRes.error) return NextResponse.json({ error: delRes.error.message }, { status: 500 });
@@ -184,13 +197,12 @@ export async function DELETE(
             client_table: table,
             client_id: Number(id),
             client_name: row.name || "",
-            action: "delete",
-            message: "Удалил клиента",
-            changes: buildChanges(row, {}),
+            action: "update",
+            message: "Архивировал клиента",
           }),
           notifyAll({
             key: "clients_delete",
-            message: "Удалён клиент: «" + (row.name || "") + "»",
+            message: "Клиент в архиве: «" + (row.name || "") + "»",
             related_to: clientListLink(category, row.type),
             actorUserId,
           }),

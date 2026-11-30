@@ -1,43 +1,55 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, Home, Loader2, Trash2, X } from "lucide-react";
+import { ExternalLink, Home, Loader2, Star, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import ClientObjectEditor from "@/components/ClientObjectEditor";
 import { useEscapeKey } from "@/lib/use-escape";
 import { formatMoney } from "@/lib/format";
+import { taskListLink } from "@/lib/notify-links";
 import {
-  CLIENT_OBJECT_STATUS_LABELS, summaryLine,
-  type ClientObjectCounts, type ClientObjectItem, type ClientObjectStatus,
+  CLIENT_OBJECT_SOURCE_LABELS, CLIENT_OBJECT_STATUS_LABELS, countStatuses, summaryLine, viewingDateLabel,
+  type ClientObjectItem, type ClientObjectStatus,
 } from "@/lib/client-objects";
 
 const STATUS_STYLES: Record<ClientObjectStatus, string> = {
   picked: "bg-gray-100 text-gray-700",
   sent: "bg-indigo-100 text-indigo-800",
+  viewing_scheduled: "bg-blue-100 text-blue-800",
   viewed: "bg-green-100 text-green-800",
+  interested: "bg-emerald-100 text-emerald-800",
+  rejected: "bg-red-100 text-red-800",
 };
 
-// Блок «Предложенные объекты» в карточке клиента (ТЗ п.16): не отдельный модуль,
-// а связь «Клиенты ↔ Объекты». Объекты попадают сюда из Krisha («Отправить клиенту»).
-export default function ClientObjectsBlock({ clientTable, clientId, onChanged }: { clientTable: string; clientId: number; onChanged?: () => void }) {
+export default function ClientObjectsBlock({ clientTable, clientId, open, onOpenChange, onChanged }: {
+  clientTable: string; clientId: number; open: boolean; onOpenChange: (open: boolean) => void; onChanged?: () => void;
+}) {
   const [items, setItems] = useState<ClientObjectItem[]>([]);
-  const [counts, setCounts] = useState<ClientObjectCounts>({ picked: 0, sent: 0, viewed: 0 });
   const [loading, setLoading] = useState(true);
-  const [open, setOpen] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
-  const load = useCallback(() => {
-    fetch(`/api/client-objects?client_table=${clientTable}&client_id=${clientId}`)
-      .then(r => r.json())
-      .then(d => {
-        if (Array.isArray(d.items)) { setItems(d.items); setCounts(d.counts); }
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+  const load = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const response = await fetch(`/api/client-objects?client_table=${clientTable}&client_id=${clientId}`, { signal });
+      const data = await response.json();
+      if (data.migrationMissing) throw new Error("Выполните миграцию supabase-client-object-viewings.sql");
+      if (!response.ok || !Array.isArray(data.items)) throw new Error(data.error || "Не удалось загрузить подборку");
+      if (!signal?.aborted) { setItems(data.items); setLoadError(""); }
+    } catch (e) {
+      if (!signal?.aborted) setLoadError(e instanceof Error ? e.message : "Не удалось загрузить подборку");
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
   }, [clientTable, clientId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
 
-  const changed = () => { load(); onChanged?.(); };
+  const changed = async () => { await load(); onChanged?.(); };
 
   return (
     <div className="border border-gray-200 rounded-xl p-4">
@@ -46,38 +58,51 @@ export default function ClientObjectsBlock({ clientTable, clientId, onChanged }:
       </p>
       {loading ? (
         <p className="text-sm text-gray-400 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />Загрузка…</p>
+      ) : loadError ? (
+        <p role="alert" className="text-sm text-red-600">{loadError}</p>
       ) : (
         <>
-          <p className="text-sm font-medium text-gray-900 tabular-nums">{summaryLine(counts)}</p>
+          <p className="text-sm font-medium text-gray-900 tabular-nums">{summaryLine(countStatuses(items))}</p>
           <button
             type="button"
-            onClick={() => setOpen(true)}
+            onClick={() => onOpenChange(true)}
             className="mt-2 text-sm text-blue-600 hover:underline"
           >
             Открыть объекты клиента
           </button>
         </>
       )}
-      {open && <ClientObjectsModal items={items} onClose={() => setOpen(false)} onChanged={changed} />}
+      {open && <ClientObjectsModal items={items} loading={loading} loadError={loadError}
+        onClose={() => onOpenChange(false)} onChanged={changed} />}
     </div>
   );
 }
 
-function ClientObjectsModal({ items, onClose, onChanged }: { items: ClientObjectItem[]; onClose: () => void; onChanged: () => void }) {
-  useEscapeKey(onClose);
+function ClientObjectsModal({ items, loading, loadError, onClose, onChanged }: {
+  items: ClientObjectItem[]; loading: boolean; loadError: string; onClose: () => void; onChanged: () => Promise<void>;
+}) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [removeTarget, setRemoveTarget] = useState<ClientObjectItem | null>(null);
+  const [editor, setEditor] = useState<{ id: number; status: ClientObjectStatus } | null>(null);
+  const close = () => {
+    if (busyId !== null) return;
+    if (editor) setEditor(null);
+    else onClose();
+  };
+  useEscapeKey(close, !removeTarget);
 
-  const setStatus = async (it: ClientObjectItem, status: ClientObjectStatus) => {
+  const save = async (it: ClientObjectItem, patch: Record<string, unknown>, closeEditor = false) => {
+    if (busyId !== null) return;
     setBusyId(it.id);
     setError("");
     try {
       const res = await fetch("/api/client-objects/" + it.id, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }),
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Не удалось сменить статус");
-      onChanged();
+      await onChanged();
+      if (closeEditor) setEditor(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка");
     } finally {
@@ -86,7 +111,7 @@ function ClientObjectsModal({ items, onClose, onChanged }: { items: ClientObject
   };
 
   const remove = async () => {
-    if (!removeTarget) return;
+    if (!removeTarget || busyId !== null) return;
     const it = removeTarget;
     setRemoveTarget(null);
     setBusyId(it.id);
@@ -94,7 +119,8 @@ function ClientObjectsModal({ items, onClose, onChanged }: { items: ClientObject
     try {
       const res = await fetch("/api/client-objects/" + it.id, { method: "DELETE" });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Не удалось убрать объект");
-      onChanged();
+      await onChanged();
+      if (editor?.id === it.id) setEditor(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка");
     } finally {
@@ -103,24 +129,22 @@ function ClientObjectsModal({ items, onClose, onChanged }: { items: ClientObject
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={close}>
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-5 py-4 border-b">
           <div>
             <h2 className="text-lg font-semibold text-gray-900">Предложенные объекты</h2>
-            <p className="text-xs text-gray-500 mt-0.5 tabular-nums">{summaryLine({
-              picked: items.length,
-              sent: items.filter(i => i.status !== "picked").length,
-              viewed: items.filter(i => i.status === "viewed").length,
-            })}</p>
+            <p className="text-xs text-gray-500 mt-0.5 tabular-nums">{summaryLine(countStatuses(items))}</p>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
+          <button type="button" aria-label="Закрыть" onClick={close} disabled={busyId !== null} className="text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
         </div>
         <div className="overflow-y-auto p-4 space-y-3">
-          {error && <p className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</p>}
-          {items.length === 0 ? (
+          {error && !editor && <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</p>}
+          {loadError ? <p role="alert" className="text-sm text-red-600">{loadError}</p> : loading ? (
+            <p className="text-sm text-gray-500">Загрузка…</p>
+          ) : items.length === 0 ? (
             <p className="text-sm text-gray-400 text-center py-8">
-              Пока нет объектов. Откройте объект в разделе Krisha.kz и нажмите «Отправить клиенту».
+              Пока нет объектов. В каталоге Krisha.kz или в «Наших объектах» откройте карточку и нажмите «Добавить клиенту».
             </p>
           ) : items.map(it => (
             <div key={it.id} className="flex gap-3 border border-gray-200 rounded-xl p-3">
@@ -136,17 +160,42 @@ function ClientObjectsModal({ items, onClose, onChanged }: { items: ClientObject
                   <span className={"text-[11px] font-medium rounded-full px-2 py-0.5 shrink-0 " + STATUS_STYLES[it.status]}>{CLIENT_OBJECT_STATUS_LABELS[it.status]}</span>
                 </div>
                 <p className="text-sm font-bold text-blue-600">{it.price ? formatMoney(it.price) : it.price_text}</p>
+                <p className="text-xs text-gray-500">{CLIENT_OBJECT_SOURCE_LABELS[it.object_source]}</p>
                 <p className="text-xs text-gray-500 line-clamp-1">{[it.rooms, it.area, it.floor && it.floor + " эт.", it.complex_name, it.address].filter(Boolean).join(" · ")}</p>
-                {!it.is_active && <p className="text-xs text-red-600 mt-0.5">Снято с публикации</p>}
+                {!it.is_active && <p className="text-xs text-red-600 mt-0.5">{it.source === "krisha" ? "Снято с публикации" : it.url ? "Объект неактивен" : "Карточка объекта недоступна"}</p>}
+                <dl className="space-y-1 pt-2 text-xs text-gray-600">
+                  {it.sent_at && <div><dt className="inline font-medium">Отправлен</dt> · <dd className="inline">{viewingDateLabel(it.sent_at)}</dd></div>}
+                  {it.viewing_at && <div><dt className="inline font-medium">Просмотр</dt> · <dd className="inline">{viewingDateLabel(it.viewing_at)}</dd></div>}
+                  {([
+                    ["Результат", it.viewing_result], ["Комментарий клиента", it.client_comment],
+                    ["Комментарий брокера", it.broker_comment], ["Причина отказа", it.rejection_reason],
+                  ]).filter(([, value]) => value).map(([label, value]) => (
+                    <div key={label} className="break-words"><dt className="inline font-medium">{label}</dt> · <dd className="inline whitespace-pre-wrap">{value}</dd></div>
+                  ))}
+                </dl>
                 <div className="flex flex-wrap items-center gap-2 mt-2">
-                  {it.status === "picked" && <Button size="sm" variant="outline" disabled={busyId === it.id} onClick={() => setStatus(it, "sent")}>Отметить отправленным</Button>}
-                  {it.status === "sent" && <Button size="sm" variant="outline" disabled={busyId === it.id} onClick={() => setStatus(it, "viewed")}>Отметить просмотренным</Button>}
-                  {it.status !== "picked" && <button disabled={busyId === it.id} onClick={() => setStatus(it, "picked")} className="text-xs text-gray-400 hover:text-gray-600">Сбросить</button>}
-                  <a href={it.url} target={it.source === "krisha" ? "_blank" : undefined} rel="noreferrer" className="text-xs text-blue-600 hover:underline inline-flex items-center gap-1">
+                  {it.status === "picked" && <Button size="sm" variant="outline" disabled={busyId !== null} onClick={() => void save(it, { status: "sent" })}>Отметить отправленным</Button>}
+                  <Button size="sm" variant="outline" disabled={busyId !== null} onClick={() => {
+                    setError("");
+                    setEditor({ id: it.id, status: it.status === "viewing_scheduled" ? "viewed" : "viewing_scheduled" });
+                  }}>{it.status === "viewing_scheduled" ? "Завершить просмотр" : "Назначить просмотр"}</Button>
+                  <button type="button" disabled={busyId !== null} onClick={() => { setError(""); setEditor({ id: it.id, status: it.status }); }}
+                    className="text-xs text-blue-600 hover:underline">Изменить</button>
+                  {it.viewing_task_id && <a href={taskListLink(it.viewing_task_id)} className="text-xs text-blue-600 hover:underline">Задача на просмотр</a>}
+                  {it.url && <a href={it.url} target={it.source === "krisha" ? "_blank" : undefined} rel="noreferrer" className="text-xs text-blue-600 hover:underline inline-flex items-center gap-1">
                     {it.source === "krisha" ? "Открыть на Krisha" : "Открыть объект"}<ExternalLink className="w-3 h-3" />
-                  </a>
-                  <button disabled={busyId === it.id} onClick={() => setRemoveTarget(it)} className="ml-auto text-gray-400 hover:text-red-600" title="Убрать из подборки"><Trash2 className="w-4 h-4" /></button>
+                  </a>}
+                  <button type="button" disabled={busyId !== null} onClick={() => void save(it, { favorite: !it.favorite })}
+                    aria-pressed={it.favorite} aria-label={it.favorite ? "Убрать из избранного" : "В избранное"}
+                    className="text-amber-600"><Star className={it.favorite ? "w-4 h-4 fill-amber-400" : "w-4 h-4"} /></button>
+                  <button type="button" disabled={busyId !== null} onClick={() => setRemoveTarget(it)}
+                    className="ml-auto text-gray-400 hover:text-red-600" aria-label="Убрать из подборки"><Trash2 className="w-4 h-4" /></button>
                 </div>
+                {editor?.id === it.id && (
+                  <ClientObjectEditor key={it.id + ":" + editor.status} item={it} initialStatus={editor.status}
+                    busy={busyId !== null} error={error} onSave={patch => void save(it, patch, true)}
+                    onCancel={() => { setError(""); setEditor(null); }} />
+                )}
               </div>
             </div>
           ))}

@@ -1,4 +1,5 @@
 "use client";
+import AccessGrantsPanel from "@/components/dashboard/AccessGrantsPanel";
 
 import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
@@ -89,6 +90,7 @@ function CreateUserModal({ onClose, onSave }: { onClose: () => void; onSave: () 
           <div><label className="text-xs text-gray-500 mb-1 block">Роль</label>
             <select value={role} onChange={e => setRole(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm">
               <option value="user">Сотрудник</option>
+              <option value="manager">Руководитель</option>
               <option value="admin">Администратор</option>
             </select>
           </div>
@@ -163,6 +165,7 @@ function ProfileFormModal({ profile, onClose, onSave }: { profile: Profile; onCl
             <label className="block text-sm font-medium text-gray-700 mb-1">Роль</label>
             <select value={role} onChange={e => setRole(e.target.value)} className="w-full border rounded-lg px-3 py-2 text-sm">
               <option value="user">Сотрудник</option>
+              <option value="manager">Руководитель</option>
               <option value="admin">Администратор</option>
             </select>
           </div>
@@ -272,7 +275,7 @@ function ProfileCard({ profile, onEdit, onDelete }: { profile: Profile; onEdit: 
           <div className={"w-12 h-12 rounded-full flex items-center justify-center text-lg font-bold " + avatarClass}>{initials}</div>
           <div>
             <p className="font-semibold text-gray-900">{profileName(profile) || profile.username}</p>
-            <p className="text-xs text-gray-500">{profile.role === "admin" ? "Администратор" : "Сотрудник"}</p>
+            <p className="text-xs text-gray-500">{profile.role === "admin" ? "Администратор" : profile.role === "manager" ? "Руководитель" : "Брокер"}</p>
           </div>
         </div>
         {profile.role === "admin" && <Shield className="w-5 h-5 text-yellow-500" />}
@@ -385,6 +388,8 @@ export default function ProfilesPage() {
         </Button>
       </div>
 
+      {!loading && <AccessGrantsPanel profiles={profiles.filter(p => p.is_active && !["admin", "manager"].includes(p.role))
+        .map(p => ({ id: p.id, name: [p.first_name, p.last_name].filter(Boolean).join(" ") || p.username }))} />}
       {loading && <div className="bg-white rounded-xl shadow-sm border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /></div>}
 
       {!loading && (

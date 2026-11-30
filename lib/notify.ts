@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { serviceClient } from "@/lib/supabase/service";
+import { PAUSED_STATUS } from "@/lib/client-status";
+import { toISODate } from "@/lib/format";
 
 export type NotifyKey =
   | "clients_create" | "clients_update" | "clients_delete"
@@ -50,7 +52,7 @@ export async function notifyAll(opts: NotifyOpts): Promise<void> {
     const targets = (profiles as Array<{ id: number; role: string | null; notification_settings: Record<string, boolean> | null }>).filter(p => {
       if (ownIds.has(p.id)) return false;
       // Уведомления о сделках — только админам
-      if (opts.key.startsWith("deals_") && p.role !== "admin") return false;
+      if (p.role !== "admin" && p.role !== "manager") return false;
       const s = p.notification_settings || {};
       return s[opts.key] !== false;
     });
@@ -86,21 +88,50 @@ export async function getActorUserId(
 // Ошибки только логируются — задача не должна ронять основной запрос.
 export async function maybeCreateResumeTask(
   supabase: SupabaseClient,
-  row: { name?: unknown; completed?: unknown; resume_date?: unknown; reason?: unknown }
+  clientTable: string,
+  row: { id: number; name?: string; broker?: string; completed?: string; resume_date?: string; reason?: string },
 ): Promise<void> {
   try {
-    if (row.completed !== "Приостановлен" || !row.resume_date) return;
-    const name = String(row.name || "");
-    const { error } = await supabase.from("tasks").insert({
+    if (row.completed !== PAUSED_STATUS || !row.resume_date) return;
+    const dueDate = toISODate(row.resume_date);
+    if (!dueDate) return;
+    const name = row.name || "";
+    const task = {
       title: "Связаться повторно: " + name,
       client: name,
       description: "Автозадача: клиент приостановлен" + (row.reason ? " — " + String(row.reason) : ""),
-      due_date: String(row.resume_date),
-      priority: "Средний",
-      status: "Запланировано",
+      due_date: dueDate,
+      client_id: row.id,
+      client_table: clientTable,
+    };
+    const { data: scheduled, error: lookupError } = await supabase.from("tasks").select("id")
+      .eq("client_table", clientTable).eq("client_id", row.id)
+      .eq("status", "Запланировано").like("description", "Автозадача: клиент приостановлен%")
+      .order("id", { ascending: false }).limit(1).maybeSingle();
+    if (lookupError) throw lookupError;
+    if (scheduled) {
+      const { error } = await supabase.from("tasks").update(task).eq("id", scheduled.id).eq("status", "Запланировано");
+      if (error) throw error;
+      return;
+    }
+
+    const { data: created, error } = await supabase.from("tasks")
+      .insert({ ...task, priority: "Средний", status: "Запланировано" }).select("id").single();
+    if (error) throw error;
+    if (!row.broker) return;
+
+    const { data: profiles, error: profilesError } = await serviceClient.from("profiles")
+      .select("id, first_name, last_name, full_name").eq("is_active", true);
+    if (profilesError) throw profilesError;
+    const matches = profiles.filter(profile => {
+      const name = [profile.first_name, profile.last_name].filter(Boolean).join(" ").trim() || profile.full_name;
+      return name === row.broker;
     });
-    if (error) console.error("resume task:", error.message);
+    if (matches.length !== 1) return;
+    const { error: assignmentError } = await supabase.from("task_assignees")
+      .insert({ task_id: created.id, assignee_id: matches[0].id });
+    if (assignmentError) throw assignmentError;
   } catch (e) {
-    console.error("resume task:", e instanceof Error ? e.message : e);
+    console.error("resume task:", e);
   }
 }

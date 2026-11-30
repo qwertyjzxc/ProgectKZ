@@ -1,0 +1,35 @@
+import { serviceClient } from "@/lib/supabase/service";
+
+export async function propertyDetails(form: FormData, admin: boolean) {
+  const fields: Record<string, unknown> = {};
+  if (form.has("deal_type")) {
+    const value = form.get("deal_type")?.toString() || "";
+    if (!["", "arenda", "pokupka"].includes(value)) throw new Error("Выберите направление сделки");
+    fields.deal_type = value;
+  }
+  if (form.has("video_url")) {
+    const value = form.get("video_url")?.toString().trim() || "";
+    if (value) {
+      try { if (new URL(value).protocol !== "https:") throw new Error(); }
+      catch { throw new Error("Укажите ссылку на видео с https"); }
+    }
+    fields.video_url = value;
+  }
+  if (form.has("documents")) {
+    const files = JSON.parse(form.get("documents")?.toString() || "[]");
+    if (!Array.isArray(files) || files.some(file => !file || typeof file.name !== "string" || typeof file.url !== "string")) {
+      throw new Error("Проверьте документы объекта");
+    }
+    fields.documents = JSON.stringify(files);
+  }
+  if (admin && form.has("broker_id")) {
+    const value = form.get("broker_id")?.toString() || "";
+    if (value) {
+      if (!/^[1-9]\d{0,15}$/.test(value)) throw new Error("Выберите брокера");
+      const { data } = await serviceClient.from("profiles").select("id").eq("id", value).eq("is_active", true).maybeSingle();
+      if (!data) throw new Error("Брокер недоступен");
+      fields.broker_id = data.id;
+    } else fields.broker_id = null;
+  }
+  return fields;
+}

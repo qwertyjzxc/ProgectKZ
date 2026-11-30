@@ -12,6 +12,7 @@ import { getInitials } from "@/lib/client-types";
 import { useProfile } from "@/lib/profile-context";
 import { ImagePlus, Loader2, CheckCircle, AlertCircle, History, Trash2 } from "lucide-react";
 import MoneyInput from "@/components/MoneyInput";
+import FileUploader, { type AttachmentFile } from "@/components/FileUploader";
 
 function formatDateTime(dateStr: string): string {
   const d = new Date(dateStr);
@@ -43,6 +44,10 @@ export interface Property {
   contract_number?: string;
   payment_method?: string;
   contacts?: string;
+  deal_type?: string;
+  video_url?: string;
+  documents?: string;
+  broker_id?: number | null;
 }
 
 export default function AddPropertyForm({ property, onSuccess }: { property?: Property; onSuccess?: () => void }) {
@@ -65,6 +70,16 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
   const [paymentMethod, setPaymentMethod] = useState(property?.payment_method || "");
   const [contacts, setContacts] = useState(property?.contacts || "");
   const [desc, setDesc] = useState(property?.description || "");
+  const [direction, setDirection] = useState(property?.deal_type || "");
+  const [video, setVideo] = useState(property?.video_url || "");
+  const [brokerId, setBrokerId] = useState(property?.broker_id ? String(property.broker_id) : "");
+  const [documents, setDocuments] = useState<AttachmentFile[]>(() => {
+    try {
+      const value = JSON.parse(property?.documents || "[]");
+      return Array.isArray(value) ? value : [];
+    } catch { return []; }
+  });
+  const [uploadingDocuments, setUploadingDocuments] = useState(false);
   const [propStatus, setPropStatus] = useState(property?.status || "Активно");
   const [files, setFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>(property?.image_urls?.length ? property.image_urls : []);
@@ -82,7 +97,7 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
   }, []);
 
   // Журнал действий объекта (как в карточках клиентов и собственников)
-  const { currentProfile } = useProfile();
+  const { currentProfile, allProfiles } = useProfile();
   const isAdmin = currentProfile?.role === "admin";
   const propertyId = property?.id || "";
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
@@ -127,6 +142,10 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
     fd.append("complex_name",complex);fd.append("year_built",year);fd.append("area",area);
     fd.append("bathroom",bath);fd.append("ceiling_height",ceil);fd.append("description",desc);fd.append("status",propStatus);
     fd.append("contract_number",contractNumber);fd.append("payment_method",paymentMethod);fd.append("contacts",contacts);
+    fd.append("deal_type", direction);
+    fd.append("video_url", video.trim());
+    fd.append("documents", JSON.stringify(documents));
+    if (isAdmin) fd.append("broker_id", brokerId);
     files.forEach(f=>fd.append("images",f));
     const url = isEdit ? `/api/properties/${property.id}` : "/api/properties";
     try {
@@ -209,6 +228,25 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
       </div>
       <p className="text-xs text-gray-400 -mt-1">Номер договора, способ оплаты и контакты видны только в системе и не отображаются на странице для клиентов.</p>
       <div><label className="text-xs text-gray-500 mb-1 block">Описание</label><textarea value={desc} onChange={e=>setDesc(e.target.value)} rows={3} placeholder="Описание..." className="w-full rounded-lg border px-3 py-2 text-sm resize-y" /></div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1 text-xs text-gray-600">Направление сделки
+          <select value={direction} onChange={e => setDirection(e.target.value)} className="block h-9 w-full rounded-lg border bg-white px-2 text-sm">
+            <option value="">Не указано</option><option value="arenda">Аренда</option><option value="pokupka">Продажа</option>
+          </select>
+        </label>
+        <label className="space-y-1 text-xs text-gray-600">Ссылка на видео
+          <Input type="url" value={video} onChange={e => setVideo(e.target.value)} />
+        </label>
+      </div>
+      <FileUploader unlinkOnly title="Документы объекта" files={documents} onChange={setDocuments} onUploadStateChange={setUploadingDocuments} />
+      {isAdmin && <label className="space-y-1 text-xs text-gray-600">Ответственный за объект
+        <select value={brokerId} onChange={e => setBrokerId(e.target.value)} className="block h-9 w-full rounded-lg border bg-white px-2 text-sm">
+          <option value="">Не назначен</option>
+          {allProfiles.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>
+            {[p.first_name, p.last_name].filter(Boolean).join(" ") || p.full_name || p.username}
+          </option>)}
+        </select>
+      </label>}
       <div>
         <label className="text-xs text-gray-500 mb-2 block">Фото</label>
         <div className="flex flex-wrap gap-3">
@@ -221,7 +259,7 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
       </div>
       {status==="success"&&<div className="flex items-center gap-2 bg-green-50 text-green-700 px-4 py-2 rounded-lg text-sm"><CheckCircle className="w-4 h-4"/>{msg}</div>}
       {status==="error"&&<div className="flex items-center gap-2 bg-red-50 text-red-700 px-4 py-2 rounded-lg text-sm"><AlertCircle className="w-4 h-4"/>{msg}</div>}
-      <div className="flex justify-end"><Button type="submit" disabled={loading} className="bg-blue-600 hover:bg-blue-700 gap-2">{loading&&<><Loader2 className="w-4 h-4 animate-spin"/> </>}{btnText}</Button></div>
+      <div className="flex justify-end"><Button type="submit" disabled={loading || uploadingDocuments} className="bg-blue-600 hover:bg-blue-700 gap-2">{loading&&<><Loader2 className="w-4 h-4 animate-spin"/> </>}{btnText}</Button></div>
       </form>
 
       <ConfirmDialog

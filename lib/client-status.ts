@@ -1,7 +1,9 @@
 // Статусы клиентов по ТЗ §5: воронка «на каком этапе сейчас клиент».
 
+export const NEW_CLIENT_STATUS = "Новый Клиент";
+
 export const CLIENT_FUNNEL_STATUSES = [
-  "Новый Клиент",
+  NEW_CLIENT_STATUS,
   "Запрос уточняется",
   "Подбор объектов",
   "Варианты отправлены",
@@ -94,6 +96,16 @@ export function reasonsFor(status: string, category?: string): string[] {
 
 export function needsReason(status: string): boolean {
   return status === PAUSED_STATUS || status === CLOSED_LOST_STATUS;
+}
+
+export function clientStatusReasonError(status: unknown, reason: unknown, comment: unknown): string | null {
+  if (typeof status !== "string" || !needsReason(status)) return null;
+  const reasonText = typeof reason === "string" ? reason.trim() : "";
+  if (!reasonText) return "Укажите причину изменения статуса";
+  if (reasonText === "Другое" && (typeof comment !== "string" || !comment.trim())) {
+    return "Добавьте комментарий к причине «Другое»";
+  }
+  return null;
 }
 
 export function needsResumeDate(status: string): boolean {

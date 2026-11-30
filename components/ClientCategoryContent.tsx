@@ -237,6 +237,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const [searchQuery, setSearchQuery] = useState("");
   const [filterName, setFilterName] = useState("");
   const [filterCompleted, setFilterCompleted] = useState("");
+  const [showArchive, setShowArchive] = useState(false);
   const [filterDistrict, setFilterDistrict] = useState("");
   const [filterBroker, setFilterBroker] = useState("");
   const [filterRooms, setFilterRooms] = useState("");
@@ -364,7 +365,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     return label;
   }, [propertyType]);
 
-  const isDefaultView = !searchQuery.trim() && !filterName.trim() && !filterCompleted && !filterDistrict && !filterBroker && !filterRooms.trim() && !filterJk && !filterAddress.trim() && !filterAreaMin.trim() && !filterAreaMax.trim() && !filterAmountMin.trim() && !filterAmountMax.trim() && !filterDateFrom.trim() && !filterDateTo.trim();
+  const isDefaultView = !showArchive && !searchQuery.trim() && !filterName.trim() && !filterCompleted && !filterDistrict && !filterBroker && !filterRooms.trim() && !filterJk && !filterAddress.trim() && !filterAreaMin.trim() && !filterAreaMax.trim() && !filterAmountMin.trim() && !filterAmountMax.trim() && !filterDateFrom.trim() && !filterDateTo.trim();
 
   const buildListParams = useCallback((offset: number) => {
     const p = new URLSearchParams();
@@ -372,7 +373,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     p.set("offset", String(offset));
     if (typesParam) p.set("types", typesParam);
     if (filterCompleted) p.set("completed", filterCompleted);
-    else p.set("activeOnly", "1");
+    if (showArchive) p.set("activeOnly", "0");
     if (searchQuery.trim()) p.set("search", searchQuery.trim());
     if (filterName.trim()) p.set("name", filterName.trim());
     if (filterDistrict) p.set("district", filterDistrict);
@@ -387,7 +388,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     if (filterDateFrom.trim()) p.set("dateFrom", filterDateFrom.trim());
     if (filterDateTo.trim()) p.set("dateTo", filterDateTo.trim());
     return p;
-  }, [typesParam, filterCompleted, searchQuery, filterName, filterDistrict, filterBroker, filterRooms, filterJk, filterAddress, filterAreaMin, filterAreaMax, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo]);
+  }, [typesParam, filterCompleted, showArchive, searchQuery, filterName, filterDistrict, filterBroker, filterRooms, filterJk, filterAddress, filterAreaMin, filterAreaMax, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo]);
 
   // Одна загрузка на всё: строки + тотал + разбивки приходят одним RPC.
   // keepPreviousData (как у react-query в живых CRM): при смене фильтра старые
@@ -667,16 +668,17 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
           Фильтры
           {hasActiveFilters && <span className="ml-1 w-2 h-2 rounded-full bg-blue-500" />}
         </Button>
-        {/* ТЗ: удаление клиентов — только администратор */}
+        <Button variant={showArchive ? "default" : "outline"} size="sm"
+          onClick={() => setShowArchive(value => !value)}>{showArchive ? "Включая архив" : "Показать архив"}</Button>
         {isAdmin && !deleteMode ? (
           <Button variant="outline" size="sm" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} className="gap-1 text-red-600 hover:text-red-700">
-            <Trash2 className="w-4 h-4" />Удалить
+            <Trash2 className="w-4 h-4" />Архивировать
           </Button>
         ) : isAdmin && deleteMode ? (
           <>
             <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={selectedIds.size === 0 || deleting} className="gap-1">
               {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-              Удалить ({selectedIds.size})
+              В архив ({selectedIds.size})
             </Button>
             <Button variant="ghost" size="sm" onClick={exitDeleteMode} className="gap-1 text-gray-500">
               <X className="w-4 h-4" />Отмена
@@ -948,6 +950,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                         <span className="text-[11px] text-gray-400 ml-0.5">₸</span>
                       </>
                     ) : EMPTY}
+                    {c.archived_at && <span className="ml-1 rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-600">Архив</span>}
                   </td>
                   <td className="px-3 py-2.5 text-center">
                     {c.broker ? (
@@ -1013,7 +1016,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                           </DropdownMenuItem>
                           {isAdmin && (
                             <DropdownMenuItem onClick={() => setSingleDelete(c)} className="text-red-600 focus:text-red-700 focus:bg-red-50">
-                              <Trash2 className="w-4 h-4 mr-2" />Удалить
+                              <Trash2 className="w-4 h-4 mr-2" />В архив
                             </DropdownMenuItem>
                           )}
                         </DropdownMenuContent>
@@ -1057,10 +1060,10 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
 
       <ConfirmDialog
         open={confirmDelete}
-        title="Удаление клиентов"
-        message={`Удалить ${selectedIds.size} ${selectedIds.size === 1 ? "клиента" : selectedIds.size < 5 ? "клиентов" : "клиентов"}?`}
-        hint="Действие необратимо."
-        confirmLabel="Удалить"
+        title="Архивация клиентов"
+        message={`В архив ${selectedIds.size} ${selectedIds.size === 1 ? "клиента" : selectedIds.size < 5 ? "клиентов" : "клиентов"}?`}
+        hint="Карточка и история сохранятся."
+        confirmLabel="В архив"
         cancelLabel="Отмена"
         onConfirm={handleBulkDelete}
         onCancel={() => setConfirmDelete(false)}
@@ -1068,10 +1071,10 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
 
       <ConfirmDialog
         open={!!singleDelete}
-        title="Удаление клиента"
-        message={`Удалить «${singleDelete?.name || "без имени"}»?`}
-        hint="Действие необратимо."
-        confirmLabel="Удалить"
+        title="Архивация клиента"
+        message={`В архив «${singleDelete?.name || "без имени"}»?`}
+        hint="Карточка и история сохранятся."
+        confirmLabel="В архив"
         cancelLabel="Отмена"
         onConfirm={() => { const target = singleDelete; setSingleDelete(null); if (target) handleDelete(target.id); }}
         onCancel={() => setSingleDelete(null)}

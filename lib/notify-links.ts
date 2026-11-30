@@ -45,6 +45,7 @@ export function propertyListLink(id?: string | number | null): string {
 const OWNER_CATS = ["kvartiry", "pomescheniya", "zemlya", "doma"];
 
 export function ownerListLink(category: unknown, id?: number | null): string {
+  if (category === "owners") return id ? "/dashboard/owners?view=" + id : "/dashboard/owners";
   const c = OWNER_CATS.includes(String(category)) ? String(category) : "kvartiry";
   return `/dashboard/owners?cat=${c}` + (id ? `&view=${id}` : "");
 }
@@ -62,6 +63,7 @@ export function activityTarget(href: string, relatedId: number | null): string |
     }
     if (u.pathname === "/clients") return `/activity?table=clients_arenda&client=${relatedId}`;
     if (u.pathname === "/clients/sell") return `/activity?table=clients_prodaja&client=${relatedId}`;
+    if (u.pathname === "/dashboard/owners") return href;
   } catch {
     return null;
   }

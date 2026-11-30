@@ -20,7 +20,7 @@ export default function OwnerCompleteDealModal({ owner, category, onClose, onDon
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!contract.trim()) return setError("Укажите номер договора");
+    if (!completionDate) return setError("Укажите дату завершения сделки");
     if (!amount) return setError("Укажите сумму сделки");
     setLoading(true);
     setError("");
@@ -44,7 +44,7 @@ export default function OwnerCompleteDealModal({ owner, category, onClose, onDon
             <p>Категория: <span className="font-medium text-gray-800">{OWNER_CATEGORY_LABELS[category]}</span></p>
           </div>
           <div>
-            <label className="text-xs text-gray-500 mb-1 block">Номер договора *</label>
+            <label className="text-xs text-gray-500 mb-1 block">Номер договора, если присвоен</label>
             <Input value={contract} onChange={e => setContract(e.target.value)} placeholder="Например: ПК-2026-001" className="text-sm" />
           </div>
           <div>

@@ -5,8 +5,13 @@ import { Input } from "@/components/ui/input";
 import { X, Save, CheckCircle2, ChevronDown } from "lucide-react";
 import AssigneePicker from "@/components/AssigneePicker";
 import { useEscapeKey } from "@/lib/use-escape";
+import type { TaskContext } from "@/lib/task-context";
 
-export default function AssignTaskModal({ clientName, clientId, clientTable, defaultTitle = "", defaultDescription = "", onClose }: { clientName: string; clientId?: number; clientTable?: string; defaultTitle?: string; defaultDescription?: string; onClose: () => void }) {
+export default function AssignTaskModal({ clientName, clientId, clientTable, context, krishaListing, defaultTitle = "", defaultDescription = "", onClose }: {
+  clientName: string; clientId?: number; clientTable?: string; context?: TaskContext;
+  krishaListing?: object;
+  defaultTitle?: string; defaultDescription?: string; onClose: () => void;
+}) {
   useEscapeKey(onClose);
   const [title, setTitle] = useState(defaultTitle);
   const [description, setDescription] = useState(defaultDescription);
@@ -31,6 +36,9 @@ export default function AssignTaskModal({ clientName, clientId, clientTable, def
           client: clientName,
           client_id: clientId,
           client_table: clientTable,
+          entity_table: context?.table,
+          entity_id: context?.id,
+          krisha_listing: krishaListing,
           description,
           due_date: due,
           priority,
@@ -41,6 +49,7 @@ export default function AssignTaskModal({ clientName, clientId, clientTable, def
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Ошибка создания задачи");
       setSaved(true);
+      window.dispatchEvent(new Event("crm-task-created"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ошибка создания задачи");
     } finally {

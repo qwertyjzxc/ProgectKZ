@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { isAdminUser } from "@/lib/admin";
+import { requireManager } from "@/lib/route-auth";
 import { normalizeDealCategory } from "@/lib/deal-types";
 import { creditShares } from "@/lib/deal-split";
 
@@ -123,11 +123,9 @@ function rangeBuckets(fromTs: number, toTs: number): Bucket[] {
 }
 
 export async function GET(request: NextRequest) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user || !(await isAdminUser(user.id))) {
-    return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
-  }
+  const gate = await requireManager();
+  if (gate.denied) return gate.denied;
+  const { supabase } = gate;
   const monthsParam = request.nextUrl.searchParams.get("months") || "12";
   const categoryParam = request.nextUrl.searchParams.get("category") || "";
   const months = monthsParam === "all" ? null : Math.max(1, parseInt(monthsParam, 10) || 12);
@@ -333,6 +331,14 @@ export async function GET(request: NextRequest) {
     .sort((a, b) => b.revenue - a.revenue)
     .slice(0, 8);
 
+  const rangeStart = fromTs ?? startTs;
+  const { data: insights, error: insightsError } = await supabase.rpc("crm_insights", {
+    p_from: rangeStart == null ? null : new Date(rangeStart).toISOString(),
+    p_to: toTs == null ? null : new Date(toTs).toISOString(),
+    p_category: categoryParam ? normalizeDealCategory(categoryParam) : null,
+  });
+  if (insightsError) console.error("[analytics] insights", insightsError.message);
+
   return NextResponse.json({
     kpi: {
       revenue,
@@ -349,5 +355,6 @@ export async function GET(request: NextRequest) {
     byBrokerCategory,
     byType,
     topBrokers,
+    insights,
   });
 }

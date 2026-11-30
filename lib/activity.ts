@@ -30,10 +30,12 @@ export const ACTIVITY_TABLE_LABELS: Record<string, string> = {
   deals_pomescheniya: "Помещения",
   deals_zemlya: "Земля",
   owners_kvartiry: "Собственники · Квартиры",
+  owners: "Собственники",
   owners_pomescheniya: "Собственники · Коммерция",
   owners_doma: "Собственники · Дома",
   owners_zemlya: "Собственники · Участки",
   properties: "Объекты",
+  objects: "Krisha.kz",
   tasks: "Задачи",
 };
 
@@ -88,6 +90,8 @@ const FIELD_LABELS: Record<string, string> = {
   payment: "Способ оплаты",
   owner_name: "Собственник",
   // Поля собственников (owners_*)
+  party_type: "Тип собственника",
+  source: "Источник",
   price: "Цена",
   status: "Статус",
   condition: "Состояние",
@@ -169,7 +173,7 @@ export function buildUpdateMessage(changes: FieldChange[]): string {
   return "Изменил: " + changes.map(c => c.label).join(", ");
 }
 
-export async function logActivity(entry: {
+type ActivityInput = {
   client_table: string;
   client_id: number | string;
   client_name: string;
@@ -178,7 +182,11 @@ export async function logActivity(entry: {
   action: string;
   message: string;
   changes?: FieldChange[];
-}) {
+};
+
+export async function logActivity(input: ActivityInput | ActivityInput[]) {
+  const entries = Array.isArray(input) ? input : [input];
+  if (!entries.length) return;
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -195,16 +203,12 @@ export async function logActivity(entry: {
     // Только журнал. Уведомления шлёт notifyAll (lib/notify.ts) — раньше здесь
     // была вторая рассылка по тем же событиям, и включившие настройку
     // получали по два уведомления на каждое изменение.
-    await serviceClient.from("client_activity").insert({
-      client_table: entry.client_table,
-      client_id: entry.client_id,
-      client_name: entry.client_name,
-      action: entry.action,
-      message: entry.message,
+    await serviceClient.from("client_activity").insert(entries.map(entry => ({
+      ...entry,
       changes: entry.changes || [],
       actor_id: user?.id || null,
       actor_name: actorName || "Сотрудник",
-    });
+    })));
   } catch {
     // Журнал не должен ломать основную операцию
   }
@@ -214,13 +218,14 @@ export async function logActivity(entry: {
 // и карточке. Связь через tasks.client_id (миграция card-v2); старые задачи
 // без связи не учитываются. До применения миграции колонка просто пустая.
 export async function fetchNextActions(
+  supabase: Awaited<ReturnType<typeof createClient>>,
   table: string,
   clientIds: Array<number | string>
 ): Promise<Map<number, { title: string; due_date: string }>> {
   const map = new Map<number, { title: string; due_date: string }>();
   if (clientIds.length === 0) return map;
   try {
-    const { data } = await serviceClient
+    const { data } = await supabase
       .from("tasks")
       .select("id,title,due_date,status,client_id")
       .eq("client_table", table)

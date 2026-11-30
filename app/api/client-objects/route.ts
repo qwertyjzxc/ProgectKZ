@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase/service";
-import { requireUser } from "@/lib/route-auth";
+import { requireUser, forbidden } from "@/lib/route-auth";
+import { canAccessRecord } from "@/lib/crm-access";
 import { logActivity } from "@/lib/activity";
-import { upsertWithColumnFallback } from "@/lib/supabase-column-fallback";
-import { countStatuses, type ClientObjectItem } from "@/lib/client-objects";
+import { countStatuses, type ClientObjectItem, type ClientObjectSource } from "@/lib/client-objects";
+import { OWN_KRISHA_PROFILE_ID } from "@/lib/krisha-filters";
+import { resolveKrishaReference } from "@/lib/krisha-reference";
 
 // Связь «клиент ↔ объект» (ТЗ п.15.12 и п.16): подборка объектов клиента.
 // Это не отдельный модуль, а связь между существующими «Клиентами» и «Объектами».
@@ -13,33 +15,37 @@ const CLIENT_TABLES = ["clients_arenda", "clients_prodaja"];
 
 type Row = Record<string, unknown>;
 
-async function actorName(userId: string): Promise<string> {
-  const { data } = await serviceClient.from("profiles").select("first_name,last_name").eq("user_id", userId).limit(1);
+async function actorProfile(userId: string) {
+  const { data } = await serviceClient.from("profiles").select("id,first_name,last_name,full_name")
+    .eq("user_id", userId).order("is_active", { ascending: false }).order("id").limit(1);
   const p = data?.[0];
-  return p ? [p.first_name, p.last_name].filter(Boolean).join(" ").trim() : "";
+  return { id: p?.id ?? null, name: p ? [p.first_name, p.last_name].filter(Boolean).join(" ").trim() || p.full_name : "" };
 }
 
 const str = (v: unknown, max = 500) => String(v ?? "").slice(0, max);
 
 export async function GET(request: NextRequest) {
-  const { denied } = await requireUser();
-  if (denied) return denied;
+  const gate = await requireUser();
+  if (gate.denied) return gate.denied;
   const sp = request.nextUrl.searchParams;
   const clientTable = sp.get("client_table") || "";
   const clientId = Number(sp.get("client_id") || 0);
-  if (!CLIENT_TABLES.includes(clientTable) || !(clientId > 0)) {
+  if (!CLIENT_TABLES.includes(clientTable) || !Number.isSafeInteger(clientId) || clientId <= 0) {
     return NextResponse.json({ error: "Не указан клиент" }, { status: 400 });
   }
+  if (!await canAccessRecord(gate.supabase, clientTable, clientId)) return forbidden();
 
   const { data: links, error } = await serviceClient
     .from("client_objects")
     .select("*")
     .eq("client_table", clientTable)
     .eq("client_id", clientId)
+    .is("removed_at", null)
+    .order("favorite", { ascending: false })
     .order("created_at", { ascending: false });
   // Миграция ещё не применена — блок просто показывает нули, а не ломает карточку клиента
   if (error) {
-    if (/client_objects/.test(error.message)) {
+    if (["42P01", "42703", "PGRST204", "PGRST205"].includes(error.code)) {
       return NextResponse.json({ items: [], counts: { picked: 0, sent: 0, viewed: 0 }, migrationMissing: true });
     }
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -49,9 +55,13 @@ export async function GET(request: NextRequest) {
   const krishaIds = rows.filter(r => r.source === "krisha").map(r => Number(r.krisha_id));
   const propIds = rows.filter(r => r.source === "ours").map(r => String(r.property_id));
   const [objRes, propRes] = await Promise.all([
-    krishaIds.length ? serviceClient.from("objects").select("*").in("krisha_id", krishaIds) : Promise.resolve({ data: [] as Row[] }),
-    propIds.length ? serviceClient.from("properties").select("id,title,price,address,image_url,image_urls,rooms,area,complex_name").in("id", propIds) : Promise.resolve({ data: [] as Row[] }),
+    krishaIds.length ? serviceClient.from("objects").select("*").in("krisha_id", krishaIds) : Promise.resolve({ data: [] as Row[], error: null }),
+    propIds.length ? gate.supabase.from("properties").select("id,title,price,address,image_url,image_urls,rooms,area,complex_name,district,status").in("id", propIds) : Promise.resolve({ data: [] as Row[], error: null }),
   ]);
+  if (objRes.error || propRes.error) {
+    console.error("[client-objects] load object details", objRes.error || propRes.error);
+    return NextResponse.json({ error: "Не удалось загрузить карточки объектов" }, { status: 500 });
+  }
   const objById = new Map(((objRes.data || []) as Row[]).map(o => [Number(o.krisha_id), o]));
   const propById = new Map(((propRes.data || []) as Row[]).map(o => [String(o.id), o]));
 
@@ -63,6 +73,14 @@ export async function GET(request: NextRequest) {
       created_at: str(r.created_at),
       sent_at: (r.sent_at as string | null) ?? null,
       viewed_at: (r.viewed_at as string | null) ?? null,
+      viewing_at: (r.viewing_at as string | null) ?? null,
+      viewing_result: str(r.viewing_result, 2000),
+      client_comment: str(r.client_comment, 2000),
+      broker_comment: str(r.broker_comment, 2000),
+      rejection_reason: str(r.rejection_reason, 2000),
+      favorite: !!r.favorite,
+      viewing_task_id: r.viewing_task_id == null ? null : Number(r.viewing_task_id),
+      broker_id: r.broker_id == null ? null : Number(r.broker_id),
       added_by: str(r.added_by),
       krisha_id: r.krisha_id != null ? Number(r.krisha_id) : null,
       property_id: r.property_id != null ? String(r.property_id) : null,
@@ -71,6 +89,7 @@ export async function GET(request: NextRequest) {
       const o = objById.get(Number(r.krisha_id));
       return {
         ...base,
+        object_source: (r.object_source || (Number(o?.owner_id) === OWN_KRISHA_PROFILE_ID ? "KRISHA_OWN" : "KRISHA_MARKET")) as ClientObjectSource,
         title: str(o?.title) || "Объявление Krisha №" + r.krisha_id,
         price: Number(o?.price) || 0,
         price_text: str(o?.price_text),
@@ -85,14 +104,15 @@ export async function GET(request: NextRequest) {
     const imgs = Array.isArray(p?.image_urls) ? (p?.image_urls as string[]) : [];
     return {
       ...base,
+      object_source: "INTERNAL",
       title: str(p?.title) || "Объект из базы",
       price: Number(p?.price) || 0,
       price_text: "",
       rooms: p?.rooms ? p.rooms + "-комн." : "", area: p?.area ? p.area + " м²" : "", floor: "",
-      address: str(p?.address), district: "", complex_name: str(p?.complex_name),
+      address: str(p?.address), district: str(p?.district), complex_name: str(p?.complex_name),
       image_url: str(p?.image_url || imgs[0], 1000),
-      url: "/dashboard/ours?view=" + r.property_id,
-      is_active: true,
+      url: p ? "/dashboard/ours?view=" + r.property_id : "",
+      is_active: !!p && p.status === "Активно",
     };
   });
 
@@ -101,77 +121,67 @@ export async function GET(request: NextRequest) {
 
 // Добавить объект в подборку клиента («Отправить клиенту» в карточке Krisha).
 export async function POST(request: NextRequest) {
-  const { denied, user } = await requireUser();
-  if (denied || !user) return denied;
+  const gate = await requireUser();
+  if (gate.denied) return gate.denied;
   try {
     const body = await request.json();
     const clientTable = String(body.client_table || "");
     const clientId = Number(body.client_id);
     const source = body.source === "ours" ? "ours" : "krisha";
-    if (!CLIENT_TABLES.includes(clientTable) || !(clientId > 0)) {
+    if (!CLIENT_TABLES.includes(clientTable) || !Number.isSafeInteger(clientId) || clientId <= 0) {
       return NextResponse.json({ error: "Выберите клиента" }, { status: 400 });
     }
+    if (!await canAccessRecord(gate.supabase, clientTable, clientId)) return forbidden();
 
     // Клиент должен существовать — иначе в подборке повиснет ссылка в никуда
     const { data: client } = await serviceClient.from(clientTable).select("id,name").eq("id", clientId).limit(1);
     if (!client?.[0]) return NextResponse.json({ error: "Клиент не найден" }, { status: 404 });
     const clientName = str(client[0].name);
 
-    const who = await actorName(user.id);
-    const link: Row = { client_table: clientTable, client_id: clientId, source, status: "picked", added_by: who };
+    const who = await actorProfile(gate.user.id);
+    const link: Row = { client_table: clientTable, client_id: clientId, source, status: "picked", added_by: who.name, broker_id: who.id };
     let label: string;
 
     if (source === "krisha") {
       const krishaId = Number(body.krisha_id);
-      if (!Number.isInteger(krishaId) || krishaId <= 0) return NextResponse.json({ error: "Не указан объект" }, { status: 400 });
+      if (!Number.isSafeInteger(krishaId) || krishaId <= 0) return NextResponse.json({ error: "Не указан объект" }, { status: 400 });
       link.krisha_id = krishaId;
       label = "Krisha №" + krishaId;
-
-      // Живая выдача Krisha не хранится в базе: при добавлении в подборку сохраняем
-      // снимок карточки, чтобы объект остался виден и после того, как его снимут.
-      const l = (body.listing || {}) as Row;
-      if (Number(l.krisha_id) === krishaId) {
-        const krishaUrl = String(l.krisha_url || "");
-        const snapshot: Row = {
-          krisha_id: krishaId,
-          owner_id: l.owner_id != null ? Number(l.owner_id) || null : null,
-          deal_type: str(l.deal_type, 40), prop_type: str(l.prop_type, 40),
-          title: str(l.title, 300), price: Number(l.price) || 0, price_text: str(l.price_text, 100),
-          rooms: str(l.rooms, 40), area: str(l.area, 40), floor: str(l.floor, 40),
-          address: str(l.address, 300), description: str(l.description, 4000),
-          image_url: str(l.image_url, 1000),
-          krisha_url: krishaUrl.startsWith("https://krisha.kz/") ? krishaUrl : "https://krisha.kz/a/show/" + krishaId,
-          district: str(l.district, 100), complex_name: str(l.complex_name, 150), listing_updated: str(l.listing_updated, 60),
-        };
-        // Уже известное объявление не трогаем: оно могло быть снято, а снимок — «живой»
-        const { data: existing } = await serviceClient.from("objects").select("id").eq("krisha_id", krishaId).limit(1);
-        if (!existing?.[0]) {
-          const { error: upErr } = await upsertWithColumnFallback(serviceClient, "objects", [{ ...snapshot, is_active: true, last_seen_at: new Date().toISOString() }], "krisha_id");
-          if (upErr) return NextResponse.json({ error: (upErr as { message?: string }).message || "Не удалось сохранить объект" }, { status: 500 });
-        }
-      } else {
-        const { data: existing } = await serviceClient.from("objects").select("id").eq("krisha_id", krishaId).limit(1);
-        if (!existing?.[0]) return NextResponse.json({ error: "Объект не найден — обновите страницу" }, { status: 404 });
-      }
+      const { object, error } = await resolveKrishaReference(krishaId, body.listing);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (!object) return NextResponse.json({ error: "Объект не найден — обновите страницу" }, { status: 404 });
+      link.object_source = Number(object.owner_id) === OWN_KRISHA_PROFILE_ID ? "KRISHA_OWN" : "KRISHA_MARKET";
     } else {
+      link.object_source = "INTERNAL";
       const propertyId = String(body.property_id || "");
-      if (!/^[0-9a-f-]{36}$/i.test(propertyId)) return NextResponse.json({ error: "Не указан объект" }, { status: 400 });
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(propertyId)) {
+        return NextResponse.json({ error: "Не указан объект" }, { status: 400 });
+      }
       link.property_id = propertyId;
+      if (!await canAccessRecord(gate.supabase, "properties", propertyId)) return forbidden();
       const { data: prop } = await serviceClient.from("properties").select("id,title").eq("id", propertyId).limit(1);
       if (!prop?.[0]) return NextResponse.json({ error: "Объект не найден" }, { status: 404 });
       label = "«" + (str(prop[0].title) || "объект") + "»";
     }
 
     const { data, error } = await serviceClient.from("client_objects").insert(link).select("id");
+    let id = data?.[0]?.id;
+    let action = "добавлен в подборку";
     if (error) {
-      // 23505 — объект уже в подборке этого клиента: не ошибка, а понятный ответ
-      if ((error as { code?: string }).code === "23505") {
-        return NextResponse.json({ error: "Этот объект уже в подборке клиента «" + clientName + "»", duplicate: true }, { status: 409 });
+      if (error.code !== "23505") {
+        const missingSchema = ["42P01", "42703", "PGRST204", "PGRST205"].includes(error.code);
+        return NextResponse.json({ error: missingSchema ? "Выполните миграцию supabase-client-object-viewings.sql" : error.message }, { status: 500 });
       }
-      if (/client_objects/.test(error.message)) {
-        return NextResponse.json({ error: "Не применена миграция supabase-krisha-clients.sql" }, { status: 500 });
-      }
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      const reference = source === "krisha" ? "krisha_id" : "property_id";
+      const { data: restored, error: restoreError } = await serviceClient.from("client_objects")
+        .update({ removed_at: null })
+        .eq("client_table", clientTable).eq("client_id", clientId).eq("source", source)
+        .eq(reference, link[reference]).not("removed_at", "is", null)
+        .select("id").maybeSingle();
+      if (restoreError) return NextResponse.json({ error: restoreError.message }, { status: 500 });
+      if (!restored) return NextResponse.json({ error: "Этот объект уже в подборке клиента «" + clientName + "»", duplicate: true }, { status: 409 });
+      id = restored.id;
+      action = "возвращён в подборку";
     }
 
     await logActivity({
@@ -179,9 +189,9 @@ export async function POST(request: NextRequest) {
       client_id: clientId,
       client_name: clientName,
       action: "event",
-      message: "Объект " + label + " добавлен в подборку клиенту " + clientName,
+      message: "Объект " + label + " " + action,
     });
-    return NextResponse.json({ success: true, id: data?.[0]?.id, client_name: clientName }, { status: 201 });
+    return NextResponse.json({ success: true, id, client_name: clientName }, { status: 201 });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Unknown error" }, { status: 400 });
   }

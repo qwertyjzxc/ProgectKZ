@@ -12,8 +12,9 @@ import { parseTags } from "@/lib/client-status";
 import { fileViewHref } from "@/lib/file-links";
 import { type Client, completedColors, getInitials } from "@/lib/client-types";
 import ClientObjectsBlock from "@/components/ClientObjectsBlock";
+import ContextTasks from "@/components/ContextTasks";
 import type { ActivityEntry } from "@/lib/activity";
-import { type LucideIcon, CalendarDays, CheckCircle2, ListTodo, Edit3, X, History, Loader2, Trash2, Home, MapPin, Building, Ruler, FileText, Banknote, Briefcase, Phone, User, Users, Paperclip, Send, Eye, ListChecks, PawPrint, ArrowRightCircle } from "lucide-react";
+import { type LucideIcon, CalendarDays, CheckCircle2, ListTodo, Edit3, X, History, Loader2, Trash2, Home, MapPin, Building, Ruler, FileText, Banknote, Briefcase, Phone, User, Users, Paperclip, Eye, ListChecks, PawPrint, ArrowRightCircle } from "lucide-react";
 
 function CardSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -78,14 +79,14 @@ function WhatsAppIcon() {
 }
 
 export default function ViewClientModal({ client, category, isAdmin, onClose, onEdit, onAssign, onComplete }: { client: Client; category: string; isAdmin: boolean; onClose: () => void; onEdit: () => void; onAssign: () => void; onComplete: () => void }) {
-  useEscapeKey(onClose);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [activityLoading, setActivityLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<ActivityEntry | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  const [eventDraft, setEventDraft] = useState<{ template: string; text: string } | null>(null);
-  const [eventSaving, setEventSaving] = useState(false);
-  const [eventError, setEventError] = useState("");
+  const [objectsOpen, setObjectsOpen] = useState(false);
+  useEscapeKey(onClose, !objectsOpen);
+  const [latestNextAction, setLatestNextAction] = useState<{ id: number; action: Client["next_action"] }>();
+  const nextAction = latestNextAction?.id === client.id ? latestNextAction.action : client.next_action;
   const clientTable = "clients_" + category;
   const isArenda = category !== "prodaja";
   const phoneVisible = !client.phone_masked && !!client.phone;
@@ -121,41 +122,17 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
     });
   };
 
-  // Быстрые события ТЗ §10: «Отправлены объекты …» / «Назначен просмотр …»
-  const openEventDraft = (template: string) => {
-    setEventError("");
-    setEventDraft({ template, text: template });
+  const refreshObjectActivity = () => {
+    loadActivity();
+    fetch("/api/clients/" + category + "/" + client.id)
+      .then(async response => {
+        if (!response.ok) return;
+        const data: Client = await response.json();
+        setLatestNextAction({ id: client.id, action: data.next_action });
+      })
+      .catch(() => {});
   };
 
-  const saveEvent = async () => {
-    if (!eventDraft || !eventDraft.text.trim()) return;
-    setEventSaving(true);
-    setEventError("");
-    try {
-      const res = await fetch("/api/activity", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          client_table: clientTable,
-          client_id: client.id,
-          client_name: client.name || "",
-          message: eventDraft.text.trim(),
-        }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { error?: string }).error || "Не удалось сохранить событие");
-      }
-      setEventDraft(null);
-      loadActivity();
-    } catch (e) {
-      setEventError(e instanceof Error ? e.message : "Ошибка");
-    } finally {
-      setEventSaving(false);
-    }
-  };
-
-  // Строка журнала по ТЗ §10: «кто — что — когда», детали — за «Подробнее»
   const journalLine = (a: ActivityEntry): { head: string; details: boolean } => {
     const actor = a.actor_name || "Сотрудник";
     if (a.action === "create") return { head: `${actor} добавил клиента`, details: false };
@@ -225,33 +202,10 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
           <div className="w-[320px] shrink-0 border-r bg-gray-50/80 flex flex-col">
             <div className="px-4 py-3 border-b shrink-0">
               <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5"><History className="w-3.5 h-3.5" />Журнал действий</h3>
-              <div className="flex gap-1.5 mt-2">
-                <button type="button" onClick={() => openEventDraft("Отправлены объекты: ")} className="flex items-center gap-1 px-2 py-1 rounded-lg border border-gray-200 bg-white text-[11px] text-gray-600 hover:border-blue-300 hover:text-blue-700">
-                  <Send className="w-3 h-3" />Объекты отправлены
-                </button>
-                <button type="button" onClick={() => openEventDraft("Назначен просмотр: ")} className="flex items-center gap-1 px-2 py-1 rounded-lg border border-gray-200 bg-white text-[11px] text-gray-600 hover:border-blue-300 hover:text-blue-700">
-                  <Eye className="w-3 h-3" />Назначить просмотр
-                </button>
-              </div>
-              {eventDraft && (
-                <div className="mt-2 rounded-lg border border-blue-200 bg-white p-2 space-y-1.5">
-                  <textarea
-                    value={eventDraft.text}
-                    onChange={e => setEventDraft({ ...eventDraft, text: e.target.value })}
-                    rows={2}
-                    placeholder={eventDraft.template}
-                    className="w-full rounded border px-2 py-1.5 text-xs resize-y"
-                    autoFocus
-                  />
-                  {eventError && <p className="text-[11px] text-red-600">{eventError}</p>}
-                  <div className="flex gap-1.5">
-                    <button type="button" disabled={eventSaving} onClick={saveEvent} className="px-2 py-1 rounded bg-blue-600 text-white text-[11px] disabled:opacity-50">
-                      {eventSaving ? "Сохранение…" : "Сохранить"}
-                    </button>
-                    <button type="button" onClick={() => setEventDraft(null)} className="px-2 py-1 rounded border text-[11px] text-gray-500">Отмена</button>
-                  </div>
-                </div>
-              )}
+              <button type="button" onClick={() => setObjectsOpen(true)}
+                className="mt-2 flex items-center gap-1 rounded-lg border bg-white px-2 py-1 text-[11px] text-gray-600 hover:border-blue-300 hover:text-blue-700">
+                <Eye className="w-3 h-3" />Подборка и просмотры
+              </button>
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
               {activityLoading ? (
@@ -361,16 +315,18 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
               <DetailItem icon={Users} label="Количество человек" value={client.people_count} />
               <DetailItem icon={PawPrint} label="Животные" value={client.pets} />
               <DetailItem icon={User} label="Ответственный брокер" value={client.broker} />
+              <DetailItem icon={ArrowRightCircle} label="Источник обращения" value={client.source} />
             </CardSection>
+            <DetailItem icon={FileText} label="Комментарий к договору" value={client.contract_comment} />
 
             {/* Следующее действие: ближайшая открытая задача, без ручного ввода (ТЗ §9) */}
             <div className="border border-blue-100 bg-blue-50/60 rounded-xl p-4">
               <p className="text-xs font-semibold text-blue-700 uppercase tracking-wider mb-2 flex items-center gap-1.5"><ArrowRightCircle className="w-3.5 h-3.5" />Следующее действие</p>
-              {client.next_action ? (
+              {nextAction ? (
                 <div>
-                  <p className="text-sm font-medium text-gray-900">{client.next_action.title}</p>
-                  {client.next_action.due_date && (
-                    <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1"><CalendarDays className="w-3.5 h-3.5" />{formatDue(client.next_action.due_date)}</p>
+                  <p className="text-sm font-medium text-gray-900">{nextAction.title}</p>
+                  {nextAction.due_date && (
+                    <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1"><CalendarDays className="w-3.5 h-3.5" />{formatDue(nextAction.due_date)}</p>
                   )}
                 </div>
               ) : (
@@ -452,7 +408,10 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
             })())}
 
             {/* Предложенные объекты: связь с разделом Krisha (ТЗ п.16) — внизу справа */}
-            <ClientObjectsBlock clientTable={clientTable} clientId={client.id} onChanged={loadActivity} />
+            <ClientObjectsBlock clientTable={clientTable} clientId={client.id} open={objectsOpen}
+              onOpenChange={setObjectsOpen} onChanged={refreshObjectActivity} />
+            <ContextTasks context={{ table: isArenda ? "clients_arenda" : "clients_prodaja", id: String(client.id) }}
+              name={client.name} canAssign={false} />
           </div>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  clientStatusReasonError,
   needsReason,
   needsResumeDate,
   reasonsFor,
@@ -11,6 +12,14 @@ import {
 } from "../client-status";
 
 describe("client-status", () => {
+  it("требует причину и непустой комментарий для «Другое»", () => {
+    expect(clientStatusReasonError(PAUSED_STATUS, "  ", "")).toBeTruthy();
+    expect(clientStatusReasonError(CLOSED_LOST_STATUS, " Другое ", "  ")).toBeTruthy();
+    expect(clientStatusReasonError(CLOSED_LOST_STATUS, "Другое", "Клиент переехал")).toBeNull();
+    expect(clientStatusReasonError(PAUSED_STATUS, "Изменились планы", "")).toBeNull();
+    expect(clientStatusReasonError(DEAL_DONE_STATUS, "", "")).toBeNull();
+  });
+
   it("причина нужна только для паузы и закрытия", () => {
     expect(needsReason(PAUSED_STATUS)).toBe(true);
     expect(needsReason(CLOSED_LOST_STATUS)).toBe(true);

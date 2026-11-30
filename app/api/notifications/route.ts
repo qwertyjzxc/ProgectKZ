@@ -23,8 +23,6 @@ export async function GET(request: NextRequest) {
   const profileId = searchParams.get("profile_id");
   const owned = await ownedProfileIds(user.id);
 
-  // Чистка уведомлений старше 30 дней — в GET /api/cleanup по крону, не здесь.
-
   const fetchAll = searchParams.get("all") === "1";
 
   // Лёгкий счётчик непрочитанных для бейджей (без выгрузки сотен строк)

@@ -1,13 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { isAdminUser } from "@/lib/admin";
+import { serviceClient } from "@/lib/supabase/service";
 import { requireUser } from "@/lib/route-auth";
 
 // Резолвер ссылок на приватные вложения: /api/files/view?url=<storage-url>.
-// Проверяет сессию (и админа для документов сделок), затем редиректит на
-// подписанный URL Storage со сроком жизни 1 час.
+// Проверяет доступ к карточке перед выдачей подписанной ссылки Storage.
 const PRIVATE_BUCKETS = ["deal-documents", "attachments"];
-const SIGNED_URL_TTL_S = 3600;
+const SIGNED_URL_TTL_S = 300;
 
 export async function GET(request: NextRequest) {
   const gate = await requireUser();
@@ -19,26 +17,31 @@ export async function GET(request: NextRequest) {
   // .../storage/v1/object/[public/]<bucket>/<name> — иначе это не Storage-URL
   let bucket = "";
   let name = "";
+  let encodedName = "";
   try {
-    const m = new URL(raw).pathname.match(/\/storage\/v1\/object\/(?:public\/)?([^/]+)\/(.+)$/);
+    const url = new URL(raw);
+    if (url.origin !== new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || "").origin) {
+      return NextResponse.json({ error: "Ссылка ведёт во внешнее хранилище" }, { status: 400 });
+    }
+    const m = url.pathname.match(/\/storage\/v1\/object\/(?:public\/)?([^/]+)\/(.+)$/);
     if (!m) return NextResponse.json({ error: "Ссылка не похожа на файл Storage" }, { status: 400 });
     bucket = decodeURIComponent(m[1]);
-    name = decodeURIComponent(m[2]);
+    encodedName = m[2];
+    name = decodeURIComponent(encodedName);
   } catch {
     return NextResponse.json({ error: "Некорректная ссылка" }, { status: 400 });
   }
   if (!PRIVATE_BUCKETS.includes(bucket)) {
     return NextResponse.json({ error: "Бакет не обслуживается" }, { status: 400 });
   }
-  // Документы сделок — ветка админов (сделки в CRM видят только админы)
-  if (bucket === "deal-documents" && !(await isAdminUser(gate.user.id))) {
+  const permission = await gate.supabase.rpc("crm_can_read_file", { p_bucket: bucket, p_name: encodedName });
+  if (permission.error || permission.data !== true) {
     return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
   }
 
-  const supabase = await createClient();
-  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(name, SIGNED_URL_TTL_S);
+  const { data, error } = await serviceClient.storage.from(bucket).createSignedUrl(name, SIGNED_URL_TTL_S);
   if (error || !data?.signedUrl) {
     return NextResponse.json({ error: error?.message || "Файл не найден" }, { status: 404 });
   }
-  return NextResponse.redirect(data.signedUrl);
+  return NextResponse.redirect(data.signedUrl, { headers: { "Cache-Control": "private, no-store" } });
 }

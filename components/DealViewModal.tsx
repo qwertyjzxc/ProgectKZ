@@ -9,6 +9,9 @@ import { formatPhone } from "@/components/PhoneInput";
 import { type Deal, DEAL_TABLE_MAP } from "@/lib/deal-types";
 import type { ActivityEntry } from "@/lib/activity";
 import { fileViewHref } from "@/lib/file-links";
+import { clientListLink, ownerListLink, propertyListLink } from "@/lib/notify-links";
+import ContextTasks from "@/components/ContextTasks";
+import { parseTaskContext } from "@/lib/task-context";
 import { parseSplit } from "@/lib/deal-split";
 import { CalendarDays, ListTodo, Edit3, X, History, Loader2, Trash2, Home, MapPin, Building2, Ruler, Briefcase, FileText, Banknote, Phone, User, Users } from "lucide-react";
 
@@ -68,7 +71,7 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, onCl
   dealType?: string;
   category?: string;
   onClose: () => void;
-  onEdit: (d: Deal) => void;
+  onEdit?: (d: Deal) => void;
   onAssign: () => void;
   onComplete?: (d: Deal) => void;
 }) {
@@ -78,6 +81,7 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, onCl
   const [activityDeleteTarget, setActivityDeleteTarget] = useState<ActivityEntry | null>(null);
   const isPomescheniya = dealType === "pomescheniya";
   const isZemlya = dealType === "zemlya";
+  const taskContext = parseTaskContext(DEAL_TABLE_MAP[dealType || "kvartiry"] || "deals_kvartiry", viewDeal.id);
 
   const loadActivity = useCallback(() => {
     const table = DEAL_TABLE_MAP[dealType || "kvartiry"] || "deals_kvartiry";
@@ -117,7 +121,7 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, onCl
               <Button className="bg-blue-600 hover:bg-blue-700" size="sm" onClick={onAssign}>
                 <ListTodo className="w-4 h-4 mr-1" />Назначить задачу
               </Button>
-              <Button variant="outline" size="sm" onClick={() => onEdit({ ...viewDeal })}><Edit3 className="w-4 h-4 mr-1" />Редактировать</Button>
+              {onEdit && <Button variant="outline" size="sm" onClick={() => onEdit({ ...viewDeal })}><Edit3 className="w-4 h-4 mr-1" />Редактировать</Button>}
               <Button variant="ghost" size="icon" onClick={() => onClose()}><X className="w-4 h-4" /></Button>
             </div>
           </div>
@@ -167,7 +171,13 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, onCl
             </div>
           </div>
           <div className="flex-1 min-w-0 overflow-y-auto p-6 space-y-6">
+            {taskContext && <ContextTasks context={taskContext} name={viewDeal.name} canAssign={false} />}
             <CardSection title="Объект">
+              {viewDeal.object_source && viewDeal.object_ref && (
+                <a className="text-sm text-blue-600 hover:underline" href={viewDeal.object_source === "INTERNAL"
+                  ? propertyListLink(viewDeal.object_ref)
+                  : "/dashboard/krisha?object=" + encodeURIComponent(viewDeal.object_ref)}>Открыть объект</a>
+              )}
               <DetailItem icon={Home} label="Тип недвижимости" value={getDealTypeCardLabel(viewDeal.type, dealType, category)} />
               <DetailItem icon={MapPin} label="Район" value={viewDeal.district} />
               <DetailItem icon={MapPin} label="Адрес" value={viewDeal.address} />
@@ -193,12 +203,25 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, onCl
               {viewDeal.contract_kind && <DetailItem icon={FileText} label="Вид договора" value={viewDeal.contract_kind} />}
               <DetailItem icon={Banknote} label="Сумма сделки" value={viewDeal.amount ? formatMoney(viewDeal.amount) : null} />
               <DetailItem icon={Banknote} label="Комиссия агентства" value={viewDeal.commission ? formatMoney(viewDeal.commission) : null} />
+              <DetailItem icon={Banknote} label="Расходы по сделке" value={viewDeal.expenses == null ? null : formatMoney(viewDeal.expenses)} />
               <DetailItem icon={Home} label="Стадия" value={viewDeal.stage} />
               <DetailItem icon={CalendarDays} label="Дата обращения" value={viewDeal.date ? formatDateOnly(viewDeal.date) : null} />
               <DetailItem icon={CalendarDays} label="Дата завершения" value={viewDeal.completion_date ? formatDateOnly(viewDeal.completion_date) : null} />
               {isPomescheniya && <DetailItem icon={Briefcase} label="Меблировка" value={viewDeal.furniture} />}
             </CardSection>
             <CardSection title="Контакт">
+              {viewDeal.client_id && viewDeal.client_table && (
+                <a className="text-sm text-blue-600 hover:underline" href={clientListLink(
+                  viewDeal.client_table === "clients_prodaja" ? "prodaja" : "arenda",
+                  viewDeal.snapshot?.client_type, viewDeal.client_id,
+                )}>Открыть клиента</a>
+              )}
+              {viewDeal.owner_id && viewDeal.owner_table ? (
+                <a className="text-sm text-blue-600 hover:underline"
+                  href={ownerListLink(viewDeal.owner_table.replace(/^owners_/, ""), viewDeal.owner_id)}>
+                  Собственник · {viewDeal.owner_name || "Открыть карточку"}
+                </a>
+              ) : viewDeal.owner_name && <DetailItem icon={User} label="Собственник" value={viewDeal.owner_name} />}
               <DetailItem icon={Phone} label="Телефон" value={viewDeal.phone ? formatPhone(viewDeal.phone) : null} />
               <DetailItem icon={User} label="Кто будет проживать" value={viewDeal.who_lives} />
               <DetailItem icon={Users} label="Кол-во человек" value={viewDeal.people_count} />

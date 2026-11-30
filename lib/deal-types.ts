@@ -33,8 +33,16 @@ export interface Deal {
   renter_type?: string;
   payment?: string;
   commission?: number;
+  expenses?: number | null;
   commission_split?: CommissionSplit | null;
   owner_name?: string;
+  owner_table?: string;
+  owner_id?: number;
+  client_table?: string;
+  client_id?: number;
+  object_source?: "INTERNAL" | "KRISHA_MARKET" | "KRISHA_OWN";
+  object_ref?: string;
+  snapshot?: { client_type?: string };
   plot_type?: string;
   purpose?: string;
   communications?: string;
@@ -86,6 +94,12 @@ export const DEAL_STATUSES = [
   "VIP Клиент", "Перспективный", "Думает", "Проблемный",
   "Новый собственник", "Оценка объекта", "Заключение договора", "Упаковка + Маркетинг", "Сделка",
 ];
+
+export const CLOSED_DEAL_STATUSES = ["Сделка", "Завершено"] as const;
+
+export function isClosedDeal(status?: string | null) {
+  return CLOSED_DEAL_STATUSES.some(value => value === status);
+}
 
 export const completedColors: Record<string, string> = {
   "В процессе": "bg-yellow-100 text-yellow-800",

@@ -14,6 +14,7 @@ const TABLE_LABELS: Record<string, string> = {
   clients_arenda: "Аренда",
   clients_prodaja: "Покупка",
   deals: "Сделки",
+  owners: "Собственники",
   tasks: "Задачи",
 };
 
@@ -147,11 +148,12 @@ function ActivityContent() {
   };
 
   const isAdmin = currentProfile?.role === "admin";
+  const canView = isAdmin || currentProfile?.role === "manager";
 
   // Журнал — только для админа (сотрудники видят историю в карточках)
   useEffect(() => {
-    if (currentProfile && !isAdmin) router.replace("/overview");
-  }, [currentProfile, isAdmin, router]);
+    if (currentProfile && !canView) router.replace("/overview");
+  }, [currentProfile, canView, router]);
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
@@ -255,7 +257,7 @@ function ActivityContent() {
     }
   };
 
-  if (currentProfile && !isAdmin) return null;
+  if (currentProfile && !canView) return null;
 
   return (
     <div className="max-w-4xl">

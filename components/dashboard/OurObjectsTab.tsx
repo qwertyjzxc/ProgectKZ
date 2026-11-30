@@ -7,10 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Copy, Check, Loader2, Trash2, Plus, X, Filter, Square, CheckSquare, ChevronLeft, ChevronRight } from "lucide-react";
 // Форма тяжёлая (загрузчик файлов, справочники) — отдельным чанком, только при открытии
 const AddPropertyForm = dynamic(() => import("@/components/AddPropertyForm"), { ssr: false });
+const SendToClientModal = dynamic(() => import("@/components/dashboard/SendToClientModal"), { ssr: false });
 import { useEscapeKey } from "@/lib/use-escape";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { formatMoney } from "@/lib/format";
 import { formatPhone } from "@/components/PhoneInput";
+import ContextTasks from "@/components/ContextTasks";
+import { useProfile } from "@/lib/profile-context";
+import { fileViewHref } from "@/lib/file-links";
 
 interface Property {
   id: string; title: string; price: number; rooms: number | null;
@@ -18,6 +22,7 @@ interface Property {
   year_built?: number; area?: number; bathroom?: string; ceiling_height?: number;
   description: string; image_url: string; image_urls?: string[]; status?: string;
   property_type?: string; contract_number?: string; payment_method?: string; contacts?: string; created_at?: string;
+  deal_type?: string; video_url?: string; documents?: string;
 }
 
 const statusColors: Record<string, string> = {
@@ -29,11 +34,19 @@ const statusColors: Record<string, string> = {
 
 // Предпросмотр объекта «как увидит клиент»: все фото целиком, без служебных данных
 // (договор, способ оплаты и контакты собственника здесь не показываются).
-function PropertyPreview({ p, onClose, onEdit }: { p: Property; onClose: () => void; onEdit: () => void }) {
+function PropertyPreview({ p, onClose, onEdit, onAdd, notice }: {
+  p: Property; onClose: () => void; onEdit: () => void; onAdd: () => void; notice: string;
+}) {
   const photos = Array.from(new Set([p.image_url, ...(p.image_urls || [])].filter(Boolean)));
   const [idx, setIdx] = useState(0);
   const cur = photos[Math.min(idx, Math.max(0, photos.length - 1))];
+  let documents: Array<{ name: string; url: string }> = [];
+  try {
+    const value = JSON.parse(p.documents || "[]");
+    if (Array.isArray(value)) documents = value.filter(d => typeof d?.name === "string" && typeof d?.url === "string");
+  } catch { /* Older records may have empty attachment metadata. */ }
   const specs: Array<[string, string]> = [
+    ["Направление", p.deal_type === "arenda" ? "Аренда" : p.deal_type === "pokupka" ? "Продажа" : ""],
     ["Тип", p.property_type || ""],
     ["Комнат", p.rooms != null ? String(p.rooms) : ""],
     ["Площадь", p.area != null ? p.area + " м²" : ""],
@@ -48,13 +61,15 @@ function PropertyPreview({ p, onClose, onEdit }: { p: Property; onClose: () => v
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" onClick={onClose}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col border" onClick={e => e.stopPropagation()}>
-        <div className="px-5 py-3 border-b flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-3 border-b flex flex-wrap items-center justify-between gap-3 shrink-0">
           <h2 className="font-bold text-gray-900 truncate">Предпросмотр объекта</h2>
           <div className="flex items-center gap-2 shrink-0">
+            {p.status === "Активно" && <Button size="sm" onClick={onAdd}>Добавить клиенту</Button>}
             <Button variant="outline" size="sm" onClick={onEdit}>Редактировать</Button>
             <Button variant="ghost" size="icon" onClick={onClose} aria-label="Закрыть"><X className="w-4 h-4" /></Button>
           </div>
         </div>
+        {notice && <p role="status" className="px-5 py-2 text-sm text-green-800 bg-green-50">{notice}</p>}
         <div className="overflow-y-auto">
           <div className="relative h-[46vh] min-h-[220px] bg-gray-900 flex items-center justify-center">
             {cur ? <Image src={cur} alt={p.title} fill sizes="(max-width: 768px) 100vw, 768px" className="object-contain" /> : <span className="text-gray-400 text-sm">Нет фото</span>}
@@ -88,6 +103,12 @@ function PropertyPreview({ p, onClose, onEdit }: { p: Property; onClose: () => v
               </dl>
             )}
             {p.description && <p className="text-sm text-gray-700 whitespace-pre-line">{p.description}</p>}
+            {p.video_url?.startsWith("https://") && <a className="text-sm text-blue-700 hover:underline" href={p.video_url} target="_blank" rel="noreferrer">Открыть видео</a>}
+            {documents.length > 0 && <div className="space-y-1">
+              <h4 className="text-sm font-medium">Документы объекта</h4>
+              {documents.map(doc => <a key={doc.url} className="block text-sm text-blue-700 hover:underline" href={fileViewHref(doc.url)} target="_blank" rel="noreferrer">{doc.name}</a>)}
+            </div>}
+            <ContextTasks context={{ table: "properties", id: p.id }} name={p.title} />
           </div>
         </div>
       </div>
@@ -96,6 +117,8 @@ function PropertyPreview({ p, onClose, onEdit }: { p: Property; onClose: () => v
 }
 
 export default function OurObjectsTab() {
+  const canArchive = useProfile().currentProfile?.role === "admin";
+  const [archiveError, setArchiveError] = useState("");
   const [props, setProps] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -120,7 +143,9 @@ export default function OurObjectsTab() {
   const [deleteMode, setDeleteMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [previewProp, setPreviewProp] = useState<Property | null>(null);
-  useEscapeKey(() => setPreviewProp(null), previewProp !== null);
+  const [pickingProperty, setPickingProperty] = useState<Property | null>(null);
+  const [addedToClient, setAddedToClient] = useState<{ propertyId: string; name: string } | null>(null);
+  useEscapeKey(() => setPreviewProp(null), previewProp !== null && pickingProperty === null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const dragRef = useRef(false);
@@ -169,9 +194,16 @@ export default function OurObjectsTab() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const doDel = async () => {
     if (!deleteId) return;
-    await window.fetch("/api/properties/" + deleteId, { method: "DELETE" });
-    setProps(p => p.filter(x => x.id !== deleteId));
-    setDeleteId(null);
+    setArchiveError("");
+    try {
+      const response = await window.fetch("/api/properties/" + deleteId, { method: "DELETE" });
+      if (!response.ok) throw new Error("Не удалось архивировать объект");
+      setProps(rows => rows.map(row => row.id === deleteId ? { ...row, status: "Неактивно" } : row));
+    } catch {
+      setArchiveError("Не удалось архивировать объект");
+    } finally {
+      setDeleteId(null);
+    }
   };
   const copyLink=async(id:string)=>{await navigator.clipboard.writeText(`${location.origin}/p/${id}`);setCopiedId(id);setTimeout(()=>setCopiedId(null),2000);};
   const hasFilters = filterStatus||filterCity||filterBType||filterRooms||filterBath||filterPriceMin||filterPriceMax||filterAreaMin||filterAreaMax||filterYearMin||filterYearMax;
@@ -224,6 +256,8 @@ export default function OurObjectsTab() {
       r = r.filter(p => p.created_at ? new Date(p.created_at).getTime() >= cutoff : false);
     }
     if (filterStatus) r = r.filter(p => p.status === filterStatus);
+    else r = r.filter(p => p.status !== "Неактивно");
+    if (deleteMode) r = r.filter(p => p.status !== "Неактивно");
     if (filterCity) r = r.filter(p => p.city === filterCity);
     if (filterBType) r = r.filter(p => p.building_type === filterBType);
     if (filterRooms) r = r.filter(p => String(p.rooms) === filterRooms);
@@ -250,12 +284,17 @@ export default function OurObjectsTab() {
   const handleBulkDelete = async () => {
     if (selectedIds.size === 0) return;
     setDeleting(true);
+    setArchiveError("");
     try {
       const res = await window.fetch("/api/properties", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [...selectedIds] }) });
       if (res.ok) {
-        setProps(prev => prev.filter(p => !selectedIds.has(p.id)));
+        setProps(prev => prev.map(p => selectedIds.has(p.id) ? { ...p, status: "Неактивно" } : p));
         exitDeleteMode();
+      } else {
+        setArchiveError("Не удалось архивировать выбранные объекты");
       }
+    } catch {
+      setArchiveError("Не удалось архивировать выбранные объекты");
     } finally {
       setDeleting(false);
       setConfirmDelete(false);
@@ -264,24 +303,25 @@ export default function OurObjectsTab() {
 
   return (
     <div>
+      {archiveError && <p role="alert" className="mb-3 text-sm text-red-700">{archiveError}</p>}
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Button variant={hasFilters?"default":"outline"} size="sm" className="gap-1" onClick={()=>setShowFilters(!showFilters)}><Filter className="w-4 h-4"/> Фильтры</Button>
-          {!deleteMode ? (
+          {canArchive && (!deleteMode ? (
             <Button variant="outline" size="sm" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} className="gap-1 text-red-600 hover:text-red-700">
-              <Trash2 className="w-4 h-4"/>Удалить
+              <Trash2 className="w-4 h-4"/>В архив
             </Button>
           ) : (
             <>
               <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={selectedIds.size === 0 || deleting} className="gap-1">
                 {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                Удалить ({selectedIds.size})
+                В архив ({selectedIds.size})
               </Button>
               <Button variant="ghost" size="sm" onClick={exitDeleteMode} className="gap-1 text-gray-500">
                 <X className="w-4 h-4"/>Отмена
               </Button>
             </>
-          )}
+          ))}
         </div>
         <Button className="gap-2 bg-blue-600" onClick={()=>setShowAdd(true)}><Plus className="w-4 h-4"/>Добавить</Button>
       </div>
@@ -292,7 +332,7 @@ export default function OurObjectsTab() {
             {allVisibleSelected ? "Снять выделение" : "Выделить все"}
           </button>
           <span className="text-gray-400">•</span>
-          <span>Режим удаления: клик по карточке — выделить, зажмите кнопку и скролльте — выделить несколько</span>
+          <span>Выберите объекты для архива</span>
         </div>
       )}
       {loading&&<div className="bg-white rounded-xl shadow-sm border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400"/></div>}
@@ -391,8 +431,8 @@ export default function OurObjectsTab() {
                 )}
                 {!deleteMode && (
                   <div className="flex gap-1 pt-2">
-                    <Button variant="outline" size="icon-sm" className="h-7 w-7" onClick={(e)=>{e.stopPropagation();copyLink(p.id);}}>{copiedId===p.id?<Check className="w-3 h-3 text-green-500"/>:<Copy className="w-3 h-3"/>}</Button>
-                    <Button variant="ghost" size="icon-sm" className="h-7 w-7 text-red-500" onClick={(e)=>{e.stopPropagation();setDeleteId(p.id);}}><Trash2 className="w-3 h-3"/></Button>
+                    {p.status === "Активно" && <Button aria-label="Скопировать публичную ссылку" variant="outline" size="icon-sm" className="h-7 w-7" onClick={(e)=>{e.stopPropagation();copyLink(p.id);}}>{copiedId===p.id?<Check className="w-3 h-3 text-green-500"/>:<Copy className="w-3 h-3"/>}</Button>}
+                    {canArchive && p.status !== "Неактивно" && <Button aria-label="В архив" variant="ghost" size="icon-sm" className="h-7 w-7 text-red-500" onClick={(e)=>{e.stopPropagation();setDeleteId(p.id);}}><Trash2 className="w-3 h-3"/></Button>}
                   </div>
                 )}
               </div>
@@ -402,25 +442,35 @@ export default function OurObjectsTab() {
         </div>
       )}
       {showAdd&&(<div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={()=>setShowAdd(false)}><div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto" onClick={e=>e.stopPropagation()}><div className="flex justify-end mb-2"><Button variant="ghost" size="icon" onClick={()=>setShowAdd(false)} className="text-white"><X className="w-5 h-5"/></Button></div><AddPropertyForm onSuccess={()=>{load();setShowAdd(false);}}/></div></div>)}
-      {previewProp&&(<PropertyPreview p={previewProp} onClose={()=>setPreviewProp(null)} onEdit={()=>{const x=previewProp;setPreviewProp(null);setEditProp(x);}}/>)}
+      {previewProp && (
+        <PropertyPreview p={previewProp} onClose={() => setPreviewProp(null)}
+          onEdit={() => { setEditProp(previewProp); setPreviewProp(null); }}
+          onAdd={() => { setAddedToClient(null); setPickingProperty(previewProp); }}
+          notice={addedToClient?.propertyId === previewProp.id ? "Добавлено в подборку клиента «" + addedToClient.name + "»" : ""} />
+      )}
+      {pickingProperty && (
+        <SendToClientModal object={{ source: "ours", property_id: pickingProperty.id, title: pickingProperty.title }}
+          onClose={() => setPickingProperty(null)}
+          onDone={name => { setAddedToClient({ propertyId: pickingProperty.id, name }); setPickingProperty(null); }} />
+      )}
       {editProp&&(<div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={closeEdit}><div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto" onClick={e=>e.stopPropagation()}><div className="flex justify-end mb-2"><Button variant="ghost" size="icon" onClick={closeEdit} className="text-white"><X className="w-5 h-5"/></Button></div><AddPropertyForm property={editProp} onSuccess={()=>{load();closeEdit();}}/></div></div>)}
 
       <ConfirmDialog
         open={deleteId !== null}
-        title="Удаление объекта"
-        message="Удалить этот объект?"
-        hint="Действие необратимо."
-        confirmLabel="Удалить"
+        title="Архивация объекта"
+        message="Перенести объект в архив?"
+        hint="Карточка и вложения сохранятся."
+        confirmLabel="В архив"
         cancelLabel="Отмена"
         onConfirm={doDel}
         onCancel={() => setDeleteId(null)}
       />
       <ConfirmDialog
         open={confirmDelete}
-        title="Удаление объектов"
-        message={`Удалить ${selectedIds.size} ${selectedIds.size === 1 ? "объект" : selectedIds.size < 5 ? "объекта" : "объектов"}?`}
-        hint="Действие необратимо."
-        confirmLabel="Удалить"
+        title="Архивация объектов"
+        message={`Перенести в архив выбранные объекты (${selectedIds.size})?`}
+        hint="Карточки и вложения сохранятся."
+        confirmLabel="В архив"
         cancelLabel="Отмена"
         onConfirm={handleBulkDelete}
         onCancel={() => setConfirmDelete(false)}

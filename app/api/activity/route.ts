@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { serviceClient } from "@/lib/supabase/service";
 import { logActivity } from "@/lib/activity";
 import { getPhoneVisibility, canSeePhone } from "@/lib/phone-visibility";
-import { requireUser, requireAdmin } from "@/lib/route-auth";
+import { requireUser, requireAdmin, requireManager, forbidden } from "@/lib/route-auth";
+import { canAccessRecord } from "@/lib/crm-access";
 
 const CLIENT_TABLES = ["clients_arenda", "clients_prodaja"];
 
 // Быстрые события в журнал клиента из карточки: «Отправлены объекты …»,
 // «Назначен просмотр …» (ТЗ §10). Текст пишет брокер, шаблон подставляет UI.
 export async function POST(request: NextRequest) {
-  const { denied } = await requireUser();
-  if (denied) return denied;
+  const gate = await requireUser();
+  if (gate.denied) return gate.denied;
   try {
     const body = await request.json();
     const clientTable = String(body.client_table || "");
@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Не указан клиент" }, { status: 400 });
     }
     if (!message) return NextResponse.json({ error: "Пустой текст события" }, { status: 400 });
+    if (!await canAccessRecord(gate.supabase, clientTable, clientId)) return forbidden();
     await logActivity({
       client_table: clientTable,
       client_id: clientId,
@@ -36,19 +37,13 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   try {
-    const supabase = await createClient();
     const { searchParams } = request.nextUrl;
     const clientTable = searchParams.get("client_table");
     const clientId = searchParams.get("client_id");
 
-    // Общая лента — только для админа. Лента конкретной карточки
-    // (client_table + client_id) доступна сотрудникам как раньше.
-    if (!(clientTable && clientId)) {
-      const { denied } = await requireAdmin();
-      if (denied) return denied;
-    }
-
-    let query = supabase.from("client_activity").select("*");
+    const gate = clientTable && clientId ? await requireUser() : await requireManager();
+    if (gate.denied) return gate.denied;
+    let query = gate.supabase.from("client_activity").select("*");
 
     if (clientTable && clientId) {
       // Значение передаём строкой: PostgREST приведёт его к типу колонки —
@@ -95,13 +90,8 @@ export async function GET(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 });
-
-    const { data: profs } = await serviceClient.from("profiles").select("role").eq("user_id", user.id);
-    const isAdmin = (profs || []).some(p => p.role === "admin");
-    if (!isAdmin) return NextResponse.json({ error: "Доступ только для администратора" }, { status: 403 });
+    const gate = await requireAdmin();
+    if (gate.denied) return gate.denied;
 
     const body = await request.json().catch(() => ({}));
     const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).map(Number).filter((n: number) => Number.isFinite(n) && n > 0) : [];

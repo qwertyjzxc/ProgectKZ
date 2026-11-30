@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { requireUser, requireAdmin, forbidden } from "@/lib/route-auth";
+import { serviceClient } from "@/lib/supabase/service";
+import { crmRole } from "@/lib/crm-access";
+import { propertyDetails } from "@/lib/property-details";
+import { assertAttachmentLinks } from "@/lib/attachment-access";
 import { notifyAll, getActorUserId } from "@/lib/notify";
 import { propertyListLink } from "@/lib/notify-links";
 import { toWebp } from "@/lib/image-convert";
@@ -8,7 +12,9 @@ import { insertWithColumnFallback } from "@/lib/supabase-column-fallback";
 import { logActivity, buildChanges } from "@/lib/activity";
 
 export async function GET(request: NextRequest) {
-  const supabase = await createClient();
+  const gate = await requireUser();
+  if (gate.denied) return gate.denied;
+  const { supabase } = gate;
   // Защита от выгрузки всей таблицы целиком при росте данных
   const limit = Math.min(1000, Math.max(1, parseInt(request.nextUrl.searchParams.get("limit") || "1000", 10) || 1000));
   const { data, error } = await supabase.from("properties").select("*").order("created_at", { ascending: false }).limit(limit);
@@ -17,45 +23,47 @@ export async function GET(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 });
-
+  const gate = await requireAdmin();
+  if (gate.denied) return gate.denied;
   const { ids } = await request.json();
-  if (!Array.isArray(ids) || ids.length === 0) return NextResponse.json({ error: "Нет id для удаления" }, { status: 400 });
+  if (!Array.isArray(ids) || ids.length === 0) return NextResponse.json({ error: "Выберите объекты для архива" }, { status: 400 });
 
-  const { data: properties } = await supabase.from("properties").select("image_url").in("id", ids);
-  if (properties) {
-    for (const p of properties) {
-      if (p.image_url) {
-        try {
-          const url = new URL(p.image_url);
-          const fn = url.pathname.split("/").pop();
-          if (fn) await supabase.storage.from("property-images").remove([fn]);
-        } catch {}
-      }
-    }
-  }
-  const { error } = await supabase.from("properties").delete().in("id", ids);
+  const { data, error } = await serviceClient.from("properties").update({ status: "Неактивно" })
+    .in("id", ids).or("status.is.null,status.neq.Неактивно").select("id,title");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  after(async () => {
-    const actorUserId = await getActorUserId(supabase);
-    await notifyAll({
+  if (!data.length) return NextResponse.json({ success: true, archived: 0 });
+  after(() => Promise.all([
+    logActivity(data.map(row => ({
+      client_table: "properties",
+      client_id: row.id,
+      client_name: row.title || "",
+      action: "event",
+      message: "Перенёс объект в архив",
+    }))),
+    notifyAll({
       key: "objects_delete",
-      message: ids.length === 1 ? "Удалён объект" : `Удалено объектов: ${ids.length}`,
+      message: data.length === 1 ? "Объект перенесён в архив" : `Объектов перенесено в архив: ${data.length}`,
       related_to: "/dashboard/ours",
-      actorUserId,
-    });
-  });
-  return NextResponse.json({ success: true });
+      actorUserId: gate.user.id,
+    }),
+  ]).then(() => {}));
+  return NextResponse.json({ success: true, archived: data.length });
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 });
+  const gate = await requireUser();
+  if (gate.denied) return gate.denied;
+  const { supabase, user } = gate;
+  const role = await crmRole(user.id);
+  if (!role) return forbidden();
 
   const formData = await request.formData();
+  let details;
+  try {
+    details = await propertyDetails(formData, role === "admin");
+    assertAttachmentLinks(user.id, details.documents);
+  }
+  catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Проверьте данные объекта" }, { status: 400 }); }
   const title = formData.get("title")?.toString() || "";
   const price = parseFloat(formData.get("price")?.toString() || "0");
   const propertyType = formData.get("property_type")?.toString() || "";
@@ -90,7 +98,8 @@ export async function POST(request: NextRequest) {
   }
   const mainImage = imageUrls[0] || "";
   // insertWithColumnFallback: пока миграция properties-district не применена, поле сбросится, а не сломает создание
-  const { data, error } = await insertWithColumnFallback(supabase as unknown as { from: (table: string) => unknown }, "properties", { title, price, property_type: propertyType, rooms, address, district, city, building_type: buildingType, complex_name: complexName, year_built: yearBuilt, area, bathroom, ceiling_height: ceilingHeight, description, status, contract_number: contractNumber, payment_method: paymentMethod, contacts, image_url: mainImage, image_urls: imageUrls });
+  const { data, error } = await serviceClient.from("properties").insert({ creator_id: user.id, ...details,
+    title, price, property_type: propertyType, rooms, address, district, city, building_type: buildingType, complex_name: complexName, year_built: yearBuilt, area, bathroom, ceiling_height: ceilingHeight, description, status, contract_number: contractNumber, payment_method: paymentMethod, contacts, image_url: mainImage, image_urls: imageUrls }).select().single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     const created = data;
     const link = propertyListLink(data.id);

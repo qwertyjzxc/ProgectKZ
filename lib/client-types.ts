@@ -19,6 +19,7 @@ export interface Client {
   notes: string;
   completed: string;
   broker: string;
+  broker_id?: number | null;
   type: string;
   area: string;
   area_min?: number | null;
@@ -26,6 +27,9 @@ export interface Client {
   address: string;
   jk: string;
   contract: string;
+  source?: string;
+  contract_comment?: string;
+  archived_at?: string | null;
   move_in_date?: string;
   pets?: string;
   contract_status?: string;

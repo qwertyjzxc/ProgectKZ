@@ -13,7 +13,7 @@ export async function isAdminUser(userId: string | null | undefined): Promise<bo
   const hit = adminCache.get(userId);
   if (hit && Date.now() - hit.at < ADMIN_TTL_MS) return hit.isAdmin;
   try {
-    const { data } = await serviceClient.from("profiles").select("role").eq("user_id", userId);
+    const { data } = await serviceClient.from("profiles").select("role").eq("user_id", userId).eq("is_active", true);
     const isAdmin = (data || []).some(p => (p.role as string) === "admin");
     adminCache.set(userId, { isAdmin, at: Date.now() });
     if (adminCache.size > 500) {

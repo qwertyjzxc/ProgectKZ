@@ -51,6 +51,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType, categor
   const [renterType, setRenterType] = useState(deal?.renter_type || "");
   const [payment, setPayment] = useState(deal?.payment || "");
   const [commission, setCommission] = useState(deal?.commission ? String(deal.commission) : "");
+  const [expenses, setExpenses] = useState(deal?.expenses == null ? "" : String(deal.expenses));
   const [ownerName, setOwnerName] = useState(deal?.owner_name || "");
   const [finishing, setFinishing] = useState(deal?.finishing || "");
   const [premiseType, setPremiseType] = useState(deal?.premise_type || "Отдельно стоящее здание");
@@ -121,6 +122,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType, categor
       amount: parseInt(amount) || 0, furniture, rental_period: rentalPeriod,
       who_lives: whoLives, people_count: parseInt(peopleCount) || 1, notes, completed, broker,
       layout, renter_type: renterType, payment, commission: parseInt(commission) || 0, owner_name: ownerName, finishing, premise_type: premiseType,
+      expenses: expenses.trim() === "" ? null : Number(expenses),
       plot_type: plotType, purpose, communications: communications.join(", "), access, plot_shape: plotShape, relief, documents: JSON.stringify(documents), restrictions,
       // Единицы выбираются только для земли; квартиры/помещения — всегда м²
       area_unit: isZemlya ? areaUnit : "м²", completion_date: completionDate,
@@ -194,6 +196,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType, categor
               </select>
             </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Комиссия агентства, ₸</label><MoneyInput value={commission} onChange={setCommission} placeholder="500 000" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Расходы по сделке, ₸</label><MoneyInput value={expenses} onChange={setExpenses} placeholder="Не внесены" /></div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label>
               <select value={payment} onChange={e => setPayment(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option>{PAYMENT_OPTIONS.map(o => <option key={o}>{o}</option>)}</select>

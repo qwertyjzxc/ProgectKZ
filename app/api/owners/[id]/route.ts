@@ -1,114 +1,113 @@
-import { NextRequest, NextResponse } from "next/server";
-import { after } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { updateWithColumnFallback } from "@/lib/supabase-column-fallback";
-import { notifyAll, getActorUserId } from "@/lib/notify";
-import { ownerListLink } from "@/lib/notify-links";
-import { logActivity, buildChanges, buildUpdateMessage } from "@/lib/activity";
-import { requireUser } from "@/lib/route-auth";
+import { after, NextRequest, NextResponse } from "next/server";
+import { requireUser, forbidden } from "@/lib/route-auth";
+import { serviceClient } from "@/lib/supabase/service";
+import { canAccessRecord, crmRole } from "@/lib/crm-access";
+import { ownerFields, resolveOwner } from "@/lib/crm-owner-server";
+import { buildChanges, buildUpdateMessage, logActivity } from "@/lib/activity";
+import { DEAL_TABLE_MAP } from "@/lib/deal-types";
+import { assertAttachmentLinks } from "@/lib/attachment-access";
 
-const TABLE_MAP: Record<string, string> = {
-  kvartiry: "owners_kvartiry",
-  pomescheniya: "owners_pomescheniya",
-  zemlya: "owners_zemlya",
-  doma: "owners_doma",
-};
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const gate = await requireUser();
+  if (gate.denied) return gate.denied;
+  const { data: owner, error } = await resolveOwner(Number((await params).id), request.nextUrl.searchParams.get("category") || "");
+  if (error) return NextResponse.json({ error: "Не удалось загрузить собственника" }, { status: 500 });
+  if (!owner) return NextResponse.json({ error: "Собственник не найден" }, { status: 404 });
+  if (!await canAccessRecord(gate.supabase, "owners", owner.id)) return forbidden();
+  const canViewDeals = true;
 
-const COLUMNS: Record<string, string[]> = {
-  kvartiry: ["name","phone","district","address","jk","rooms","area","price","contract_type","contract_kind","status","condition","notes","broker","documents","date"],
-  pomescheniya: ["name","phone","district","address","area","premise_type","finishing","location_line","price","contract_type","contract_kind","status","condition","notes","broker","documents","date"],
-  zemlya: ["name","phone","district","address","area","area_unit","price","contract_type","contract_kind","status","condition","notes","broker","documents","date"],
-  doma: ["name","phone","district","address","rooms","house_area","land_area","price","contract_type","contract_kind","status","condition","notes","broker","documents","date"],
-};
+  const [properties, krisha, dealGroups] = await Promise.all([
+    gate.supabase.from("properties").select("id,title,address,property_type,status")
+      .eq("crm_owner_table", "owners").eq("crm_owner_id", owner.id).order("id"),
+    gate.supabase.from("objects").select("krisha_id,title,address,prop_type,is_active")
+      .eq("crm_owner_table", "owners").eq("crm_owner_id", owner.id).order("id"),
+    (async () => {
+      if (!canViewDeals) return [];
+      return Promise.all(Object.entries(DEAL_TABLE_MAP).map(async ([type, table]) => ({
+        type, ...await gate.supabase.from(table).select("id,name,category,amount,completion_date,date")
+          .eq("owner_table", "owners").eq("owner_id", owner.id).order("created_at", { ascending: false }),
+      })));
+    })(),
+  ]);
+  if (properties.error || krisha.error || dealGroups.some(group => group.error)) {
+    return NextResponse.json({ error: "Не удалось загрузить связи собственника" }, { status: 500 });
+  }
+  return NextResponse.json({
+    owner,
+    canViewDeals,
+    objects: [
+      ...(properties.data || []).map(p => ({
+        source: "ours", id: p.id, title: p.title, address: p.address, type: p.property_type, active: p.status === "Активно",
+      })),
+      ...(krisha.data || []).map(p => ({
+        source: "krisha", id: String(p.krisha_id), title: p.title, address: p.address, type: p.prop_type, active: p.is_active,
+      })),
+    ],
+    deals: dealGroups.flatMap(({ type, data }) => (data || []).map(deal => ({
+      id: deal.id, type, title: deal.name, category: deal.category, amount: deal.amount, date: deal.completion_date || deal.date,
+    }))),
+  });
+}
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireUser();
   if (gate.denied) return gate.denied;
-  const category = request.nextUrl.searchParams.get("category") || "";
-  const table = TABLE_MAP[category];
-  if (!table) return NextResponse.json({ error: "Неизвестная категория" }, { status: 400 });
-
-  const { id } = await params;
-  const supabase = await createClient();
-  const body = await request.json();
-  const allowed = COLUMNS[category];
-  const row: Record<string, unknown> = {};
-  for (const col of allowed) {
-    if (body[col] !== undefined) row[col] = body[col];
+  const { data: owner, error: readError } = await resolveOwner(Number((await params).id), request.nextUrl.searchParams.get("category") || "");
+  if (readError) return NextResponse.json({ error: "Не удалось загрузить собственника" }, { status: 500 });
+  if (!owner) return NextResponse.json({ error: "Собственник не найден" }, { status: 404 });
+  if (!await canAccessRecord(gate.supabase, "owners", owner.id)) return forbidden();
+  let row: Record<string, unknown>;
+  try {
+    row = await ownerFields(await request.json(), false);
+    assertAttachmentLinks(gate.user.id, row.documents, owner.documents);
   }
-
-  const { data: existing } = await supabase
-    .from(table)
-    .select("*")
-    .eq("id", parseInt(id, 10))
-    .maybeSingle();
-
-  const { data, error } = await updateWithColumnFallback(supabase as unknown as { from: (table: string) => unknown }, table, row, parseInt(id, 10));
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  const updated = data;
-  const link = ownerListLink(category, data.id);
-  const changes = buildChanges(
-    (existing || {}) as Record<string, unknown>,
-    updated as Record<string, unknown>
-  );
-  after(async () => {
-    const actorUserId = await getActorUserId(supabase);
-    await Promise.all([
-      changes.length > 0
-        ? logActivity({
-            client_table: table,
-            client_id: updated.id,
-            client_name: updated.name || "",
-            action: "update",
-            message: buildUpdateMessage(changes),
-            changes,
-          })
-        : Promise.resolve(),
-      notifyAll({
-        key: "objects_update",
-        message: "Изменён собственник: «" + (updated.name || "") + "»",
-        related_to: link,
-        related_id: updated.id,
-        actorUserId,
-      }),
-    ]);
-  });
+  catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Проверьте данные собственника" }, { status: 400 }); }
+  if ("broker_id" in row && await crmRole(gate.user.id) !== "admin") { delete row.broker_id; delete row.broker; }
+  if (!Object.keys(row).length) return NextResponse.json(owner);
+  const { data, error } = await serviceClient.from("owners").update(row).eq("id", owner.id).select("*").single();
+  if (error) return NextResponse.json({ error: "Не удалось сохранить собственника" }, { status: 500 });
+  const changes = buildChanges({ ...owner }, data);
+  if (changes.length) {
+    after(() => logActivity({ client_table: "owners", client_id: data.id, client_name: data.name,
+      action: "update", message: buildUpdateMessage(changes), changes }));
+  }
   return NextResponse.json(data);
 }
 
-export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireUser();
   if (gate.denied) return gate.denied;
-  const category = _request.nextUrl.searchParams.get("category") || "";
-  const table = TABLE_MAP[category];
-  if (!table) return NextResponse.json({ error: "Неизвестная категория" }, { status: 400 });
-
-  const { id } = await params;
-  const supabase = await createClient();
-  const [nameRes, delRes, actorUserId] = await Promise.all([
-    supabase.from(table).select("name").eq("id", parseInt(id, 10)).maybeSingle(),
-    supabase.from(table).delete().eq("id", parseInt(id, 10)),
-    getActorUserId(supabase),
-  ]);
-  if (delRes.error) return NextResponse.json({ error: delRes.error.message }, { status: 500 });
-  const existingName = (nameRes.data as { name?: string } | null)?.name || "";
-  const listLink = ownerListLink(category);
-  after(async () => {
-    await Promise.all([
-      logActivity({
-        client_table: table,
-        client_id: parseInt(id, 10),
-        client_name: existingName,
-        action: "delete",
-        message: "Удалил собственника: «" + existingName + "»",
-      }),
-      notifyAll({
-        key: "objects_delete",
-        message: "Удалён собственник: «" + existingName + "»",
-        related_to: listLink,
-        actorUserId,
-      }),
-    ]);
-  });
+  const { data: owner, error: readError } = await resolveOwner(Number((await params).id), "");
+  if (readError) return NextResponse.json({ error: "Не удалось загрузить собственника" }, { status: 500 });
+  if (!owner) return NextResponse.json({ error: "Собственник не найден" }, { status: 404 });
+  if (!await canAccessRecord(gate.supabase, "owners", owner.id)) return forbidden();
+  const body = await request.json().catch(() => null);
+  const objectId = body?.objectId;
+  if (typeof objectId !== "string" || !["link", "unlink"].includes(body?.action) ||
+      !((body?.source === "ours" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(objectId)) ||
+        (body?.source === "krisha" && /^\d{1,15}$/.test(objectId)))) {
+    return NextResponse.json({ error: "Выберите объект" }, { status: 400 });
+  }
+  const internal = body.source === "ours";
+  if (internal ? !await canAccessRecord(gate.supabase, "properties", objectId) : await crmRole(gate.user.id) === "user") return forbidden();
+  const linking = body.action === "link";
+  const relation = linking ? { crm_owner_table: "owners", crm_owner_id: owner.id } : { crm_owner_table: null, crm_owner_id: null };
+  let rowId: string | number = objectId;
+  if (!internal) {
+    const { data: rows, error: objectError } = await serviceClient.from("objects").select("id")
+      .eq("krisha_id", objectId).order("id").limit(1);
+    if (objectError) return NextResponse.json({ error: "Не удалось найти объявление" }, { status: 500 });
+    if (!rows?.[0]) return NextResponse.json({ error: "Объявление не найдено" }, { status: 404 });
+    rowId = rows[0].id;
+  }
+  let query = serviceClient.from(internal ? "properties" : "objects").update(relation)
+    .eq("id", rowId);
+  query = linking ? query.is("crm_owner_id", null) : query.eq("crm_owner_table", "owners").eq("crm_owner_id", owner.id);
+  const { data, error } = await query.select("title").maybeSingle();
+  if (error) return NextResponse.json({ error: "Не удалось сохранить связь" }, { status: 500 });
+  if (!data) return NextResponse.json({ error: linking
+    ? "Объект не найден или уже связан с собственником" : "Связь с объектом не найдена" }, { status: 409 });
+  after(() => logActivity({ client_table: "owners", client_id: owner.id, client_name: owner.name, action: "event",
+    message: (linking ? "Связал объект" : "Отвязал объект") + " «" + (data.title || objectId) + "»" }));
   return NextResponse.json({ success: true });
 }

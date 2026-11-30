@@ -77,9 +77,10 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
   }, [fetchUnread, pathname]);
 
   const isAdmin = currentProfile?.role === "admin";
+  const isManager = isAdmin || currentProfile?.role === "manager";
   const allItems = isAdmin
     ? [...adminItems, ...navItems, { href: "/profiles", label: "Профили", icon: Shield }]
-    : navItems;
+    : isManager ? [...adminItems, ...navItems] : navItems;
 
   const expandAndOpen = (group: "clients" | "objects" | "deals") => {
     if (collapsed) onToggle();
@@ -246,7 +247,7 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
           )}
         </div>
 
-        {isAdmin && (
+        {currentProfile && (
         <>
           {/* Deals group */}
           <div>

@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isAdminUser } from "@/lib/admin";
+import { crmRole } from "@/lib/crm-access";
 
 // Единые проверки доступа для API-роутов.
 // Паттерн: const denied = await requireX(...); if (denied) return denied;
@@ -28,6 +29,14 @@ export async function requireAdmin() {
   if (checked.denied || !checked.user) return { denied: checked.denied || unauthorized(), user: null as null, supabase: checked.supabase };
   if (!(await isAdminUser(checked.user.id))) return { denied: forbidden(), user: null as null, supabase: checked.supabase };
   return { denied: null as null, user: checked.user, supabase: checked.supabase };
+}
+
+export async function requireManager() {
+  const checked = await requireUser();
+  if (checked.denied) return checked;
+  const role = await crmRole(checked.user.id);
+  return role === "admin" || role === "manager" ? checked
+    : { denied: forbidden(), user: null as null, supabase: checked.supabase };
 }
 
 // Запрос от Vercel Cron: Authorization: Bearer <CRON_SECRET>.

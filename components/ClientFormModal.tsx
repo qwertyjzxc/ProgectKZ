@@ -117,6 +117,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   const [type, setType] = useState(client?.type || defaultType || "");
   const [date, setDate] = useState(client?.date ? toDateInputValue(client.date) : todayLocalISO());
   const [name, setName] = useState(client?.name || "");
+  const [source, setSource] = useState(client?.source || "");
   const [phone, setPhone] = useState(client?.phone ? formatPhone(client.phone) : "");
   const [broker, setBroker] = useState(client ? client.broker : profileName(currentProfile));
   const [completed, setCompleted] = useState(client?.completed || "");
@@ -159,6 +160,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
 
   // --- Договор с клиентом ---
   const [contract, setContract] = useState(client?.contract || "");
+  const [contractComment, setContractComment] = useState(client?.contract_comment || "");
   const [contractStatus, setContractStatus] = useState(client?.contract_status || "");
   const [contractType, setContractType] = useState(client?.contract_type || "");
   const [contractDate, setContractDate] = useState(client?.contract_date ? toDateInputValue(client.contract_date) : "");
@@ -257,6 +259,8 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
       pets,
       // Договор
       contract,
+      source,
+      contract_comment: contractComment,
       contract_status: contractStatus,
       contract_type: contractType,
       contract_date: fromDateInputValue(contractDate),
@@ -300,6 +304,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
             <div><label className="text-xs text-gray-500 mb-1 block">Дата обращения</label><Input type="date" value={date} onChange={e => setDate(e.target.value)} className="text-sm" /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Имя</label><Input value={name} onChange={e => setName(e.target.value)} placeholder="Фамилия Имя" className="text-sm" /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Телефон</label><PhoneInput value={phone} onChange={setPhone} /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Источник обращения</label><Input value={source} onChange={e => setSource(e.target.value)} placeholder="Например, рекомендация" /></div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Брокер</label>
               <Combobox value={broker} onChange={setBroker} options={brokerNames} placeholder={brokerNames.length ? "Выберите сотрудника" : "Нет сотрудников — введите имя"} />
@@ -474,6 +479,9 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
             <div><label className="text-xs text-gray-500 mb-1 block">Срок действия (до)</label><Input type="date" value={contractValidUntil} onChange={e => setContractValidUntil(e.target.value)} className="text-sm" /></div>
             <div className="md:col-span-2">
               <FileUploader title="Файл договора" files={contractFile} onChange={setContractFile} multiple={false} />
+              <label className="block pt-2 text-xs text-gray-500">Комментарий к договору
+                <Input value={contractComment} onChange={e => setContractComment(e.target.value)} />
+              </label>
             </div>
           </FormBlock>
 

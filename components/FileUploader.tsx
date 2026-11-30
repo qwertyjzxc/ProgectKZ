@@ -34,12 +34,18 @@ interface FileUploaderProps {
   title?: string;
   accept?: string;
   multiple?: boolean;
+  dealDocuments?: boolean;
+  onUploadStateChange?: (uploading: boolean) => void;
+  unlinkOnly?: boolean;
 }
 
-export default function FileUploader({ files, onChange, title, accept, multiple = true }: FileUploaderProps) {
+export default function FileUploader({
+  files, onChange, title, accept, multiple = true, dealDocuments = false, onUploadStateChange, unlinkOnly = false,
+}: FileUploaderProps) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const endpoint = dealDocuments ? "/api/deals/upload" : "/api/upload";
 
   const handleFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const sel = Array.from(e.target.files || []);
@@ -51,10 +57,11 @@ export default function FileUploader({ files, onChange, title, accept, multiple 
     }
     setError("");
     setUploading(true);
+    onUploadStateChange?.(true);
     try {
       const fd = new FormData();
       for (const f of sel) fd.append("files", f);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const res = await fetch(endpoint, { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) setError((data.error as string) || "Не удалось загрузить файл");
       else {
@@ -66,18 +73,21 @@ export default function FileUploader({ files, onChange, title, accept, multiple 
       setError("Не удалось загрузить файл");
     }
     setUploading(false);
+    onUploadStateChange?.(false);
     e.target.value = "";
   };
 
   const remove = async (i: number) => {
     const target = files[i];
     onChange(files.filter((_, j) => j !== i));
-    if (target) {
+    if (target && !unlinkOnly) {
       try {
-        await fetch("/api/upload", {
+        await fetch(endpoint, {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: target.url }),
+          body: JSON.stringify(dealDocuments
+            ? { path: decodeURIComponent(new URL(target.url).pathname.split("/").at(-1) || "") }
+            : { url: target.url }),
         });
       } catch { /* ignore */ }
     }

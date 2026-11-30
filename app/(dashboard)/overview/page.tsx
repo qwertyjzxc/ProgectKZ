@@ -44,7 +44,7 @@ interface ActivityLine {
 }
 
 interface OverviewData {
-  stats: { newClientsToday: number; dueToday: number; overdue: number };
+  stats: { newClientsToday: number; dueToday: number; overdue: number; activeDeals: number | null };
   attention: AttentionGroup[];
   myTasks: MyTask[];
   dealsDone: DealItem[];
@@ -172,7 +172,7 @@ function MyTasksBlock({ tasks }: { tasks: MyTask[] }) {
 function DealsDoneBlock({ deals }: { deals: DealItem[] }) {
   return (
     <Card>
-      <CardTitle icon={CheckCircle2} iconClass="text-green-600" title="Последние сделки" hint="Видно только руководителю и админу" />
+      <CardTitle icon={CheckCircle2} iconClass="text-green-600" title="Последние сделки" />
       {deals.length === 0 ? (
         <p className="text-sm text-gray-400">Завершённых сделок пока нет</p>
       ) : (
@@ -249,9 +249,10 @@ function OverviewContent() {
   const hour = new Date().getHours();
   const greeting = hour < 5 ? "Доброй ночи" : hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
   const firstName = (profileName(currentProfile) || "").split(" ")[0];
-  const isAdmin = currentProfile?.role === "admin";
+  const showDeals = ["admin", "manager"].includes(currentProfile?.role || "") || !!data?.dealsDone.length;
 
   const stats = [
+    { label: "Активные сделки", value: data?.stats.activeDeals ?? "—", icon: CheckCircle2, alert: false, href: "/deals" },
     { label: "Новые клиенты сегодня", value: data?.stats.newClientsToday ?? "—", icon: UserPlus, alert: false, href: "/clients" },
     { label: "Задачи на сегодня", value: data?.stats.dueToday ?? "—", icon: CalendarDays, alert: false, href: "/tasks" },
     { label: "Просроченные задачи", value: data?.stats.overdue ?? "—", icon: AlertCircle, alert: (data?.stats.overdue || 0) > 0, href: "/tasks" },
@@ -302,10 +303,10 @@ function OverviewContent() {
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-            {isAdmin ? (
+            {showDeals ? (
               <DealsDoneBlock deals={data.dealsDone} />
             ) : null}
-            <div className={isAdmin ? "" : "xl:col-span-2"}>
+            <div className={showDeals ? "" : "xl:col-span-2"}>
               <ActivityBlock lines={data.recentActivity} />
             </div>
           </div>

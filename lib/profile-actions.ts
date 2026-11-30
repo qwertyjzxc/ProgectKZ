@@ -28,7 +28,7 @@ export async function getProfileData() {
 
   // allProfiles — для выбора исполнителей/брокеров: администратору видны все сотрудники
   let allProfiles = profiles;
-  if (profiles.some(p => p.role === "admin")) {
+  if (profiles.some(p => p.is_active && ["admin", "manager"].includes(p.role))) {
     const { data } = await serviceClient
       .from("profiles")
       .select(PROFILE_COLUMNS)
@@ -42,8 +42,10 @@ export async function getProfileData() {
 
   let currentProfile = null;
   if (profiles.length > 0) {
-    const admin = profiles.find(p => p.role === "admin");
-    currentProfile = admin || profiles.find(p => p.first_name || p.last_name || p.full_name) || profiles[0];
+    const lead = profiles.find(p => p.is_active && p.role === "admin")
+      || profiles.find(p => p.is_active && p.role === "manager");
+    currentProfile = lead || profiles.find(p => p.is_active && (p.first_name || p.last_name || p.full_name))
+      || profiles.find(p => p.is_active) || null;
   }
 
   return { profiles, allProfiles, currentProfile };

@@ -22,9 +22,10 @@ const CompleteDealModalForDealDyn = dynamic(() => import("@/components/CompleteD
 import MoneyInput from "@/components/MoneyInput";
 import { formatPhone, phoneToWa } from "@/components/PhoneInput";
 import { formatMoney, formatDateOnly } from "@/lib/format";
-import { type Deal, type DealFormValues, DEAL_TABLE_MAP, normalizeDealCategory, defaultAreaUnit } from "@/lib/deal-types";
+import { type Deal, type DealFormValues, DEAL_TABLE_MAP, normalizeDealCategory, defaultAreaUnit, isClosedDeal } from "@/lib/deal-types";
 import { useProfile } from "@/lib/profile-context";
 import { getReference } from "@/lib/ref-cache";
+import { parseTaskContext } from "@/lib/task-context";
 
 const TYPE_LABELS: Record<string, string> = {
   kvartiry: "Квартиры",
@@ -75,6 +76,7 @@ function smartMatch(field: string | undefined | null, query: string): boolean {
 // ====== FORM MODAL (вынесена в DealFormModal) ======
 
 function DealsContent({ dealType, category, onBack }: { dealType?: string; category?: string; onBack?: () => void }) {
+  const canManage = useProfile().currentProfile?.role === "admin";
   const isPomescheniya = dealType === "pomescheniya";
   const isZemlya = dealType === "zemlya";
   const [deals, setDeals] = useState<Deal[]>([]);
@@ -302,12 +304,13 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     }
   };
 
-  const allVisibleSelected = filtered.length > 0 && filtered.every(d => selectedIds.has(d.id));
+  const deletable = filtered.filter(d => !isClosedDeal(d.completed));
+  const allVisibleSelected = deletable.length > 0 && deletable.every(d => selectedIds.has(d.id));
   const handleSelectAll = () => {
     setSelectedIds(prev => {
       const next = new Set(prev);
-      if (allVisibleSelected) filtered.forEach(d => next.delete(d.id));
-      else filtered.forEach(d => next.add(d.id));
+      if (allVisibleSelected) deletable.forEach(d => next.delete(d.id));
+      else deletable.forEach(d => next.add(d.id));
       return next;
     });
   };
@@ -318,8 +321,11 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     try {
       const res = await fetch("/api/deals", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [...selectedIds], type: dealType, category: category }) });
       if (res.ok) {
-        setDeals(prev => prev.filter(d => !selectedIds.has(d.id)));
+        fetchDeals();
         exitDeleteMode();
+      } else {
+        const response = await res.json().catch(() => ({}));
+        setSaveError(response.error || "Ошибка удаления");
       }
     } finally {
       setDeleting(false);
@@ -355,7 +361,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
           <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
         </div>
         <Button variant={showFilters || hasActiveFilters ? "default" : "outline"} size="sm" onClick={() => setShowFilters(!showFilters)} className="gap-1"><Filter className="w-4 h-4" />Фильтры{hasActiveFilters && <span className="ml-1 w-2 h-2 rounded-full bg-blue-500" />}</Button>
-        {!deleteMode ? (
+        {canManage && (!deleteMode ? (
           <Button variant="outline" size="sm" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} className="gap-1 text-red-600 hover:text-red-700">
             <Trash2 className="w-4 h-4" />Удалить
           </Button>
@@ -369,7 +375,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
               <X className="w-4 h-4" />Отмена
             </Button>
           </>
-        )}
+        ))}
       </div>
 
       {deleteMode && (
@@ -517,9 +523,9 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                   return (
                   <tr
                     key={d.id}
-                    onContextMenu={e => handleRowContextMenu(e, d.id)}
-                    onPointerDown={e => handleRowPointerDown(e, d.id)}
-                    onPointerEnter={() => handleRowPointerEnter(d.id)}
+                    onContextMenu={e => { if (!isClosedDeal(d.completed)) handleRowContextMenu(e, d.id); }}
+                    onPointerDown={e => { if (!isClosedDeal(d.completed)) handleRowPointerDown(e, d.id); }}
+                    onPointerEnter={() => { if (!isClosedDeal(d.completed)) handleRowPointerEnter(d.id); }}
                     onClick={() => { if (!deleteMode) { setViewDeal(d); } }}
                     className={
                       (deleteMode ? "cursor-pointer " : "cursor-pointer ") +
@@ -532,7 +538,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                         <button
                           onPointerDown={e => e.stopPropagation()}
                           onContextMenu={e => e.stopPropagation()}
-                          onClick={e => { e.stopPropagation(); toggleSelect(d.id); }}
+                          onClick={e => { e.stopPropagation(); if (!isClosedDeal(d.completed)) toggleSelect(d.id); }}
                           className="text-gray-500 hover:text-blue-600 transition-colors"
                         >
                           {isSelected ? <CheckSquare className="w-4 h-4 text-red-500" /> : <Square className="w-4 h-4" />}
@@ -599,12 +605,12 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                             <DropdownMenuItem onClick={() => { setViewDeal(d); setShowTask(true); }}>
                               <ListTodo className="w-4 h-4 mr-2" />Назначить задачу
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => setEditDeal({ ...d })}>
+                            {canManage && <DropdownMenuItem onClick={() => setEditDeal({ ...d })}>
                               <Edit3 className="w-4 h-4 mr-2" />Редактировать
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => setSingleDelete(d)} className="text-red-600 focus:text-red-700 focus:bg-red-50">
+                            </DropdownMenuItem>}
+                            {canManage && !isClosedDeal(d.completed) && <DropdownMenuItem onClick={() => setSingleDelete(d)} className="text-red-600 focus:text-red-700 focus:bg-red-50">
                               <Trash2 className="w-4 h-4 mr-2" />Удалить
-                            </DropdownMenuItem>
+                            </DropdownMenuItem>}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       )}
@@ -633,7 +639,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
           dealType={dealType}
           category={category}
           onClose={closeViewDeal}
-          onEdit={d => { closeViewDeal(); setEditDeal({ ...d }); }}
+          onEdit={canManage ? d => { closeViewDeal(); setEditDeal({ ...d }); } : undefined}
           onAssign={() => setShowTask(true)}
           onComplete={d => setCompleteDealTarget(d)}
         />
@@ -663,7 +669,9 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
       />
 
       {showTask && viewDeal && (
-        <AssignTaskModalDyn clientName={viewDeal.name || ""} onClose={() => setShowTask(false)} />
+        <AssignTaskModalDyn clientName={viewDeal.name || ""}
+          context={parseTaskContext(DEAL_TABLE_MAP[dealType || "kvartiry"], viewDeal.id) || undefined}
+          onClose={() => setShowTask(false)} />
       )}
 
       {completeDealTarget && (
@@ -691,47 +699,20 @@ const VALID_CATEGORIES = ["arenda", "pokupka"];
 const VALID_TYPES = ["kvartiry", "pomescheniya", "zemlya"];
 
 function DealsPageInner() {
-  const router = useRouter();
-  const { currentProfile } = useProfile();
   const searchParams = useSearchParams();
-
-  useEffect(() => {
-    if (currentProfile && currentProfile.role !== "admin") router.replace("/overview");
-  }, [currentProfile, router]);
-
-  if (currentProfile && currentProfile.role !== "admin") return null;
-
   const categoryParam = searchParams.get("category");
   const typeParam = searchParams.get("type");
+  const normalized = categoryParam ? normalizeDealCategory(categoryParam) : null;
+  const selectedCategory = normalized && VALID_CATEGORIES.includes(normalized) ? normalized : null;
+  const selectedType = typeParam && VALID_TYPES.includes(typeParam) ? typeParam : null;
 
-  // Legacy-ссылки с ?category=prodaja нормализуются в pokupka
-  const normalizedCategoryParam = categoryParam ? normalizeDealCategory(categoryParam) : null;
-  const selectedCategory: string | null = normalizedCategoryParam && VALID_CATEGORIES.includes(normalizedCategoryParam) ? normalizedCategoryParam : null;
-  const selectedType: string | null = VALID_TYPES.includes(typeParam ?? "") ? typeParam! : null;
-
-  // Выбор категории/типа — полным переходом: клиентская навигация с тем же
-  // pathname (/deals -> /deals?category=...) не всегда обновляет страницу,
-  // и дальше открывается таблица не той категории. Как кнопки «Назад» ниже.
-  const handleSelectCategory = (cat: string) => {
-    window.location.replace("/deals?category=" + cat);
-  };
-
-  const handleSelectType = (type: string) => {
-    window.location.replace("/deals?category=" + selectedCategory + "&type=" + type);
-  };
-
-  if (!selectedCategory) {
-    return <DealCategorySelector onSelect={handleSelectCategory} />;
-  }
-
-  if (!selectedType) {
-    return (
+  if (!selectedCategory) return <DealCategorySelector onSelect={cat => window.location.replace("/deals?category=" + cat)} />;
+  if (!selectedType) return (
       <DealTypeSelector
         category={selectedCategory}
-        onSelect={handleSelectType}
+        onSelect={type => window.location.replace("/deals?category=" + selectedCategory + "&type=" + type)}
       />
-    );
-  }
+  );
 
   return (
     <DealsContent

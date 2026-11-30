@@ -1,4 +1,5 @@
 "use client";
+import ContextTasks from "@/components/ContextTasks";
 
 import { useEffect, useState } from "react";
 import { Building2, ExternalLink, ListTodo, Loader2, Send, X } from "lucide-react";
@@ -112,6 +113,8 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
         </div>
 
         <div className="overflow-y-auto p-5 space-y-5">
+          <ContextTasks context={{ table: "objects", id: String(item.krisha_id) }}
+            name={item.title || "Объект Krisha №" + item.krisha_id} canAssign={false} />
           {removed && (
             <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm">
               {removedDate ? "Объект снят " + removedDate : "Объект снят с публикации"}
@@ -190,7 +193,7 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
 
         <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-4 border-t bg-gray-50/60 rounded-b-2xl">
           <Button variant="outline" onClick={onCreateTask}><ListTodo className="w-4 h-4 mr-1.5" />Создать задачу</Button>
-          <Button onClick={onSendToClient}><Send className="w-4 h-4 mr-1.5" />Отправить клиенту</Button>
+          <Button onClick={onSendToClient}><Send className="w-4 h-4 mr-1.5" />Добавить клиенту</Button>
         </div>
       </div>
     </div>

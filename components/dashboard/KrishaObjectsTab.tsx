@@ -255,6 +255,10 @@ export default function KrishaObjectsTab() {
           ? "Объявления агентства, опубликованные на Krisha.kz. Внутренняя база агентства — в разделе «Наши объекты»."
           : "Общая база рынка Krisha.kz."}
       </p>
+      {scope === "own" && (
+        <a href="https://krisha.kz/my/" target="_blank" rel="noreferrer"
+          className="mt-2 inline-block text-sm font-medium text-blue-700 hover:underline">Открыть личный кабинет Krisha.kz</a>
+      )}
 
       {notice && (
         <div className="mt-4 bg-green-50 text-green-800 rounded-xl border border-green-200 px-4 py-3 text-sm flex items-center justify-between gap-2">
@@ -344,8 +348,7 @@ export default function KrishaObjectsTab() {
       )}
       {picking && (
         <SendToClientModal
-          krishaId={picking.krisha_id}
-          listing={picking as unknown as Record<string, unknown>}
+          object={{ source: "krisha", krisha_id: picking.krisha_id, listing: picking as unknown as Record<string, unknown> }}
           onClose={() => setPicking(null)}
           onDone={done}
         />
@@ -353,6 +356,8 @@ export default function KrishaObjectsTab() {
       {taskFor && (
         <AssignTaskModal
           clientName={"Объект Krisha №" + taskFor.krisha_id}
+          context={{ table: "objects", id: String(taskFor.krisha_id) }}
+          krishaListing={taskFor}
           defaultTitle={"Объект Krisha №" + taskFor.krisha_id}
           defaultDescription={[taskFor.title, taskFor.address, taskFor.krisha_url].filter(Boolean).join("\n")}
           onClose={() => setTaskFor(null)}

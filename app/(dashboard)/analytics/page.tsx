@@ -10,10 +10,12 @@ import { RevenueChart, Donut, type MonthPoint } from "@/components/AnalyticsChar
 import { formatMoney } from "@/lib/format";
 import { useProfile } from "@/lib/profile-context";
 import DatePicker from "@/components/DatePicker";
+import CrmInsights, { type CrmInsightsData } from "@/components/CrmInsights";
 
 type MonthsKey = "1" | "3" | "6" | "12" | "all";
 
 interface AnalyticsData {
+  insights: CrmInsightsData | null;
   kpi: {
     revenue: number;
     median: number;
@@ -87,7 +89,7 @@ function AnalyticsContent() {
   const { currentProfile } = useProfile();
 
   useEffect(() => {
-    if (currentProfile && currentProfile.role !== "admin") router.replace("/overview");
+    if (currentProfile && !["admin", "manager"].includes(currentProfile.role)) router.replace("/overview");
   }, [currentProfile, router]);
 
   const [months, setMonths] = useState<MonthsKey>("12");
@@ -160,7 +162,7 @@ function AnalyticsContent() {
     setReloadKey(k => k + 1);
   };
 
-  if (currentProfile && currentProfile.role !== "admin") return null;
+  if (currentProfile && !["admin", "manager"].includes(currentProfile.role)) return null;
 
   return (
     <div className="space-y-5">
@@ -248,6 +250,8 @@ function AnalyticsContent() {
           <Card icon={Wallet} title="Динамика комиссий" subtitle="Закрытые сделки по месяцам · комиссия в тенге">
             <RevenueChart points={data.monthly} />
           </Card>
+          {data.insights ? <CrmInsights data={data.insights} /> :
+            <p className="rounded-lg border bg-white p-3 text-sm text-gray-500">Дополнительные отчёты недоступны. Проверьте миграцию аналитики.</p>}
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
             <Card icon={Briefcase} title="Структура по типам" subtitle="Закрытые комиссии: квартиры, помещения, земля">

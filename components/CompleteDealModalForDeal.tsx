@@ -33,7 +33,7 @@ export default function CompleteDealModalForDeal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!contract.trim()) return setError("Укажите номер договора");
+    if (!completionDate) return setError("Укажите дату завершения сделки");
     if (!amount) return setError("Укажите сумму сделки");
 
     setLoading(true);
@@ -44,7 +44,7 @@ export default function CompleteDealModalForDeal({
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contract,
+          contract: contract.trim(),
           amount: parseFloat(amount) || 0,
           completed: "Сделка",
           stage: "Сделка закрыта",
@@ -83,7 +83,7 @@ export default function CompleteDealModalForDeal({
 
 {needContract && (
             <div>
-              <label className="text-xs text-gray-500 mb-1 block">Номер договора *</label>
+              <label className="text-xs text-gray-500 mb-1 block">Номер договора, если присвоен</label>
               <Input value={contract} onChange={e => setContract(e.target.value)} placeholder="Например: ПК-2026-001" className="text-sm" />
             </div>
           )}

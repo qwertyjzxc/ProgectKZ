@@ -132,11 +132,21 @@ async function handle(request: NextRequest) {
 export async function GET(request: NextRequest) {
   const { denied } = await requireCronOrAdmin(request);
   if (denied) return denied;
-  return handle(request);
+  const { data, error } = await serviceClient.from("objects").select("last_seen_at")
+    .order("last_seen_at", { ascending: false, nullsFirst: false }).limit(1);
+  if (error) return NextResponse.json({ error: "Не удалось получить состояние импорта" }, { status: 500 });
+  return NextResponse.json({
+    enabled: process.env.KRISHA_IMPORT_ENABLED === "true",
+    lastSeenAt: data?.[0]?.last_seen_at || null,
+    method: "POST",
+  });
 }
 
 export async function POST(request: NextRequest) {
   const { denied } = await requireCronOrAdmin(request);
   if (denied) return denied;
+  if (process.env.KRISHA_IMPORT_ENABLED !== "true") {
+    return NextResponse.json({ error: "Импорт Krisha выключен в настройках сервера" }, { status: 503 });
+  }
   return handle(request);
 }
