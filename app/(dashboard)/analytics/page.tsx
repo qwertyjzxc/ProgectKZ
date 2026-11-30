@@ -26,9 +26,9 @@ interface AnalyticsData {
   };
   monthly: MonthPoint[];
   byCategory: Array<{ category: string; revenue: number; count: number }>;
-  byBrokerCategory: Array<{ broker: string; rows: Array<{ category: string; revenue: number; count: number }> }>;
+  byBrokerCategory: Array<{ brokerKey: string; broker: string; rows: Array<{ category: string; revenue: number; count: number }> }>;
   byType: Array<{ type: string; revenue: number; count: number }>;
-  topBrokers: Array<{ broker: string; revenue: number; count: number }>;
+  topBrokers: Array<{ brokerKey: string; broker: string; revenue: number; count: number }>;
 }
 
 const PERIODS: Array<{ key: MonthsKey; label: string }> = [
@@ -254,7 +254,7 @@ function AnalyticsContent() {
             <p className="rounded-lg border bg-white p-3 text-sm text-gray-500">Дополнительные отчёты недоступны. Проверьте миграцию аналитики.</p>}
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <Card icon={Briefcase} title="Структура по типам" subtitle="Закрытые комиссии: квартиры, помещения, земля">
+            <Card icon={Briefcase} title="Структура по типам" subtitle="Комиссия по типу недвижимости в закрытых сделках">
               <Donut items={data.byType} valueKey="revenue" />
             </Card>
             <Card icon={Calculator} title="Аренда vs покупка" subtitle="Закрытые сделки по категориям">
@@ -267,14 +267,14 @@ function AnalyticsContent() {
 >
                     <SelectOption value="">Все брокеры</SelectOption>
                     {data.byBrokerCategory.map(b => (
-                      <SelectOption key={b.broker} value={b.broker}>{b.broker}</SelectOption>
+                      <SelectOption key={b.brokerKey} value={b.brokerKey}>{b.broker}</SelectOption>
                     ))}
                   </Select>
                 </div>
               )}
               {(() => {
                 const rows = catBroker
-                  ? (data.byBrokerCategory.find(b => b.broker === catBroker)?.rows || [])
+                  ? (data.byBrokerCategory.find(b => b.brokerKey === catBroker)?.rows || [])
                   : data.byCategory;
                 if (rows.length === 0) return <p className="text-sm text-gray-400">Нет закрытых сделок за период</p>;
                 return (
@@ -303,7 +303,7 @@ function AnalyticsContent() {
               ) : (
                 <div className="space-y-2">
                   {data.topBrokers.map((b, i) => (
-                    <div key={b.broker} className="flex items-center gap-3 text-sm">
+                    <div key={b.brokerKey} className="flex items-center gap-3 text-sm">
                       <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-700 text-xs font-bold flex items-center justify-center shrink-0">{i + 1}</span>
                       <span className="text-gray-800 font-medium flex-1 truncate">{b.broker}</span>
                       <span className="text-gray-500">{b.count}</span>

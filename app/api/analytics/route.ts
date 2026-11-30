@@ -8,7 +8,7 @@ import { analyticsDayBound, dealReportingTime } from "@/lib/analytics-date";
 const TABLES = [
   { key: "kvartiry", table: "deals_kvartiry", label: "Квартиры" },
   { key: "pomescheniya", table: "deals_pomescheniya", label: "Помещения" },
-  { key: "zemlya", table: "deals_zemlya", label: "Земля" },
+  { key: "zemlya", table: "deals_zemlya", label: "Тип не указан" },
 ] as const;
 
 interface RawDeal {
@@ -18,6 +18,7 @@ interface RawDeal {
   completed: string | null;
   category: string | null;
   completion_date?: string | null;
+  type?: string | null;
   created_at: string | null;
   broker: string | null;
   commission_split?: unknown;
@@ -79,7 +80,7 @@ async function fetchAllRows(
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
       .from(table)
-      .select(columns)
+      .select(columns + ",type")
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) return { data: null, error };
@@ -160,7 +161,12 @@ export async function GET(request: NextRequest) {
   }
   for (const { t, rows } of perTable as Array<{ t: (typeof TABLES)[number]; rows: RawDeal[] }>) {
     for (const d of rows) {
-      all.push({ ...d, typeLabel: t.label, reportAt: dealReportingTime(d.completion_date, d.created_at) });
+      const type = d.type?.trim();
+      const typeLabel = t.key === "zemlya"
+        ? type === "Дом" || type === "Дома" ? "Дома"
+          : type === "Участок" || type === "Земля" || type === "Земельный участок" ? "Участки" : t.label
+        : t.label;
+      all.push({ ...d, typeLabel, reportAt: dealReportingTime(d.completion_date, d.created_at) });
     }
   }
 
@@ -269,14 +275,12 @@ export async function GET(request: NextRequest) {
     .map(([broker, categories]) => {
       const rows = [...categories].map(([category, values]) => ({ category, ...values }));
       return {
-        broker, rows,
+        brokerKey: broker, broker, rows,
         revenue: rows.reduce((total, row) => total + row.revenue, 0),
         count: rows.reduce((total, row) => total + row.count, 0),
       };
     })
     .sort((a, b) => b.revenue - a.revenue);
-  const topBrokers = byBrokerCategory.slice(0, 8).map(({ broker, revenue, count }) => ({ broker, revenue, count }));
-
   const rangeStart = fromTs ?? startTs;
   const { data: insights, error: insightsError } = await supabase.rpc("crm_insights", {
     p_from: rangeStart == null ? null : new Date(rangeStart).toISOString(),
@@ -284,6 +288,11 @@ export async function GET(request: NextRequest) {
     p_category: categoryParam ? normalizeDealCategory(categoryParam) : null,
   });
   if (insightsError) console.error("[analytics] insights", insightsError.message);
+  const brokerBreakdown: typeof byBrokerCategory = Array.isArray(insights?.brokerBreakdown)
+    ? insights.brokerBreakdown
+    : byBrokerCategory;
+  const topBrokers = brokerBreakdown.filter(broker => broker.brokerKey !== "unassigned").slice(0, 8)
+    .map(({ brokerKey, broker, revenue, count }) => ({ brokerKey, broker, revenue, count }));
 
   return NextResponse.json({
     kpi: {
@@ -295,7 +304,7 @@ export async function GET(request: NextRequest) {
     },
     monthly: buckets,
     byCategory,
-    byBrokerCategory,
+    byBrokerCategory: brokerBreakdown,
     byType,
     topBrokers,
     insights,

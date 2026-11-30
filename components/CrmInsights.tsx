@@ -13,8 +13,9 @@ export interface CrmInsightsData {
   priceChanges: { raised: number; lowered: number };
   tasks: { done: number; overdue: number; hours: number | null };
   workload: Count[];
-  staff: Array<{ id: number; label: string; clients: number; viewings: number; deals: number; commission: number; overdue: number }>;
+  staff: Array<{ id: string | number; label: string; clients: number; viewings: number; deals: number; commission: number; overdue: number }>;
   viewings: { sent: number; viewed: number; rejected: number };
+  undatedRejections?: number;
   reasons: Count[];
   finance: { turnover: number; commission: number; deals: number; withExpenses: number; expenses: number | null; profit: number | null };
 }
@@ -51,8 +52,12 @@ export default function CrmInsights({ data }: { data: CrmInsightsData }) {
       </section>
       <section className="space-y-3 rounded-xl border bg-white p-4">
         <h3 className="font-semibold">Подборки и просмотры</h3>
-        <p className="text-sm">Отправлено {data.viewings.sent} · Просмотрено {data.viewings.viewed} · Отказов сейчас {data.viewings.rejected}</p>
-        <List title="Причины отказов" data={data.reasons} />
+        <p className="text-sm">За период · отправлено {data.viewings.sent} · просмотров {data.viewings.viewed}
+          {data.undatedRejections !== undefined && " · отказов " + data.viewings.rejected}</p>
+        {data.undatedRejections === undefined
+          ? <p className="text-sm text-gray-500">Отказы за период станут доступны после обновления аналитики в Supabase.</p>
+          : <List title="Причины отказов за период" data={data.reasons} />}
+        {!!data.undatedRejections && <p className="text-xs text-gray-500">Текущих отказов без подтверждённой даты: {data.undatedRejections}</p>}
       </section>
       <section className="space-y-3 rounded-xl border bg-white p-4 xl:col-span-2">
         <h3 className="font-semibold">Работа сотрудников</h3>
@@ -60,7 +65,7 @@ export default function CrmInsights({ data }: { data: CrmInsightsData }) {
           <TableFrame scrollClassName="max-h-none">
             <DataTable className="min-w-[640px]">
               <thead>
-                <tr>{["Сотрудник", "Новые клиенты", "Просмотры", "Сделки", "Комиссия", "Сейчас просрочено"].map(label =>
+                <tr>{["Сотрудник или участник", "Новые клиенты", "Просмотры", "Сделки", "Комиссия", "Сейчас просрочено"].map(label =>
                   <th key={label} scope="col">{label}</th>)}</tr>
               </thead>
               <tbody>{data.staff.map(row => <tr key={row.id}>
