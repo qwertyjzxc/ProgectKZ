@@ -1,4 +1,5 @@
 "use client";
+import { Select, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import dynamic from "next/dynamic";
@@ -73,7 +74,7 @@ function PropertyPreview({ p, onClose, onEdit, onAdd, notice }: {
         <div className="overflow-y-auto">
           <div className="relative h-[46vh] min-h-[220px] bg-gray-900 flex items-center justify-center">
             {cur ? <Image src={cur} alt={p.title} fill sizes="(max-width: 768px) 100vw, 768px" className="object-contain" /> : <span className="text-gray-400 text-sm">Нет фото</span>}
-            {photos.length > 1 && (
+            {photos.length> 1 && (
               <>
                 <button type="button" onClick={() => setIdx(i => (i - 1 + photos.length) % photos.length)} className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white flex items-center justify-center shadow" aria-label="Предыдущее фото"><ChevronLeft className="w-5 h-5" /></button>
                 <button type="button" onClick={() => setIdx(i => (i + 1) % photos.length)} className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white flex items-center justify-center shadow" aria-label="Следующее фото"><ChevronRight className="w-5 h-5" /></button>
@@ -81,7 +82,7 @@ function PropertyPreview({ p, onClose, onEdit, onAdd, notice }: {
               </>
             )}
           </div>
-          {photos.length > 1 && (
+          {photos.length> 1 && (
             <div className="flex gap-2 overflow-x-auto p-3 border-b bg-gray-50">
               {photos.map((u, i) => (
                 <button key={u + i} type="button" onClick={() => setIdx(i)} className={"relative w-20 h-14 shrink-0 rounded-md overflow-hidden border-2 bg-gray-200 " + (i === idx ? "border-blue-500" : "border-transparent hover:border-gray-300")}>
@@ -97,14 +98,14 @@ function PropertyPreview({ p, onClose, onEdit, onAdd, notice }: {
             </div>
             <p className="text-2xl font-bold text-blue-600">{formatMoney(p.price)}</p>
             {p.address && <p className="text-sm text-gray-600">{p.address}</p>}
-            {specs.length > 0 && (
+            {specs.length> 0 && (
               <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-sm">
                 {specs.map(([k, v]) => (<div key={k}><dt className="text-xs text-gray-400">{k}</dt><dd className="text-gray-800">{v}</dd></div>))}
               </dl>
             )}
             {p.description && <p className="text-sm text-gray-700 whitespace-pre-line">{p.description}</p>}
             {p.video_url?.startsWith("https://") && <a className="text-sm text-blue-700 hover:underline" href={p.video_url} target="_blank" rel="noreferrer">Открыть видео</a>}
-            {documents.length > 0 && <div className="space-y-1">
+            {documents.length> 0 && <div className="space-y-1">
               <h4 className="text-sm font-medium">Документы объекта</h4>
               {documents.map(doc => <a key={doc.url} className="block text-sm text-blue-700 hover:underline" href={fileViewHref(doc.url)} target="_blank" rel="noreferrer">{doc.name}</a>)}
             </div>}
@@ -157,7 +158,7 @@ export default function OurObjectsTab() {
   // Глубокая ссылка из уведомления: ?view=<uuid> открывает карточку объекта
   const viewParam = searchParams.get("view");
   const [lastViewParam, setLastViewParam] = useState<string | null>(null);
-  if (viewParam && viewParam !== lastViewParam && props.length > 0) {
+  if (viewParam && viewParam !== lastViewParam && props.length> 0) {
     const target = props.find(p => String(p.id) === viewParam);
     if (target) {
       setLastViewParam(viewParam);
@@ -253,7 +254,7 @@ export default function OurObjectsTab() {
     if (filterType !== "all") r = r.filter(p => matchType(p, filterType));
     if (filterNew) {
       const cutoff = Date.now() - Number(filterNew) * 86400000;
-      r = r.filter(p => p.created_at ? new Date(p.created_at).getTime() >= cutoff : false);
+      r = r.filter(p => p.created_at ? new Date(p.created_at).getTime()>= cutoff : false);
     }
     if (filterStatus) r = r.filter(p => p.status === filterStatus);
     else r = r.filter(p => p.status !== "Неактивно");
@@ -262,16 +263,16 @@ export default function OurObjectsTab() {
     if (filterBType) r = r.filter(p => p.building_type === filterBType);
     if (filterRooms) r = r.filter(p => String(p.rooms) === filterRooms);
     if (filterBath) r = r.filter(p => p.bathroom === filterBath);
-    if (filterPriceMin) r = r.filter(p => p.price >= Number(filterPriceMin));
+    if (filterPriceMin) r = r.filter(p => p.price>= Number(filterPriceMin));
     if (filterPriceMax) r = r.filter(p => p.price <= Number(filterPriceMax));
-    if (filterAreaMin) r = r.filter(p => (p.area||0) >= Number(filterAreaMin));
+    if (filterAreaMin) r = r.filter(p => (p.area||0)>= Number(filterAreaMin));
     if (filterAreaMax) r = r.filter(p => (p.area||0) <= Number(filterAreaMax));
-    if (filterYearMin) r = r.filter(p => (p.year_built||0) >= Number(filterYearMin));
+    if (filterYearMin) r = r.filter(p => (p.year_built||0)>= Number(filterYearMin));
     if (filterYearMax) r = r.filter(p => (p.year_built||0) <= Number(filterYearMax));
     return r;
   })();
 
-  const allVisibleSelected = filtered.length > 0 && filtered.every(p => selectedIds.has(p.id));
+  const allVisibleSelected = filtered.length> 0 && filtered.every(p => selectedIds.has(p.id));
   const handleSelectAll = () => {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -364,10 +365,10 @@ export default function OurObjectsTab() {
         <div className="mb-4 p-4 bg-white rounded-xl border space-y-3">
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Новые:</span>{[["","Все"],["7","7 дней"],["30","30 дней"],["90","90 дней"]].map(([v,label])=>(<button key={v||"all"} onClick={()=>setFilterNew(v)} className={`px-3 py-1 rounded-full text-xs border transition-colors ${filterNew===v?"bg-blue-600 text-white border-blue-600":"bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{label}</button>))}</div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Статус:</span>{["","Активно","Продано","Сдано","Неактивно"].map(s=>(<button key={s} onClick={()=>setFilterStatus(s)} className={`px-3 py-1 rounded-full text-xs border transition-colors ${filterStatus===s?"bg-blue-600 text-white border-blue-600":"bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{s||"Все"}</button>))}</div>
-          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Город:</span><select value={filterCity} onChange={e=>setFilterCity(e.target.value)} className="h-8 rounded-lg border px-2 text-xs"><option value="">Все</option>{[...new Set(props.map(p=>p.city).filter(Boolean))].sort().map(c=><option key={c}>{c}</option>)}</select></div>
-          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Тип дома:</span><select value={filterBType} onChange={e=>setFilterBType(e.target.value)} className="h-8 rounded-lg border px-2 text-xs"><option value="">Все</option>{[...new Set(props.map(p=>p.building_type).filter(Boolean))].sort().map(t=><option key={t}>{t}</option>)}</select></div>
+          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Город:</span><Select aria-label="Город" value={filterCity} onChange={next =>setFilterCity(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption>{[...new Set(props.map(p=>p.city).filter(Boolean))].sort().map(c=><SelectOption key={c}>{c}</SelectOption>)}</Select></div>
+          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Тип дома:</span><Select aria-label="Тип дома" value={filterBType} onChange={next =>setFilterBType(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption>{[...new Set(props.map(p=>p.building_type).filter(Boolean))].sort().map(t=><SelectOption key={t}>{t}</SelectOption>)}</Select></div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Кол-во комнат:</span>{["1","2","3","4","5+"].map(n=>(<button key={n} onClick={()=>setFilterRooms(filterRooms===n?"":n)} className={`w-8 h-8 rounded-lg text-xs border transition-colors ${filterRooms===n?"bg-blue-600 text-white border-blue-600":"bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{n}</button>))}</div>
-          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Санузел:</span><select value={filterBath} onChange={e=>setFilterBath(e.target.value)} className="h-8 rounded-lg border px-2 text-xs"><option value="">Все</option><option>Совмещённый</option><option>Раздельный</option></select></div>
+          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Санузел:</span><Select aria-label="Санузел" value={filterBath} onChange={next =>setFilterBath(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption><SelectOption>Совмещённый</SelectOption><SelectOption>Раздельный</SelectOption></Select></div>
           <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Цена:</span><input value={filterPriceMin} onChange={e=>setFilterPriceMin(e.target.value)} placeholder="От" type="number" className="h-8 w-28 rounded-lg border px-2 text-xs"/><span className="text-xs text-gray-400">—</span><input value={filterPriceMax} onChange={e=>setFilterPriceMax(e.target.value)} placeholder="До" type="number" className="h-8 w-28 rounded-lg border px-2 text-xs"/></div>
           <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Площадь:</span><input value={filterAreaMin} onChange={e=>setFilterAreaMin(e.target.value)} placeholder="От, м²" type="number" className="h-8 w-28 rounded-lg border px-2 text-xs"/><span className="text-xs text-gray-400">—</span><input value={filterAreaMax} onChange={e=>setFilterAreaMax(e.target.value)} placeholder="До, м²" type="number" className="h-8 w-28 rounded-lg border px-2 text-xs"/></div>
           <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Год:</span><input value={filterYearMin} onChange={e=>setFilterYearMin(e.target.value)} placeholder="От" type="number" className="h-8 w-28 rounded-lg border px-2 text-xs"/><span className="text-xs text-gray-400">—</span><input value={filterYearMax} onChange={e=>setFilterYearMax(e.target.value)} placeholder="До" type="number" className="h-8 w-28 rounded-lg border px-2 text-xs"/></div>
@@ -389,7 +390,7 @@ export default function OurObjectsTab() {
                 "bg-white rounded-xl shadow-sm border overflow-hidden hover:shadow-md cursor-pointer transition-colors relative " +
                 (isSelected ? "bg-red-100 ring-2 ring-red-400 border-red-400 " : deleteMode ? "hover:bg-red-50/50 hover:ring-1 hover:ring-red-300 " : "hover:ring-1 hover:ring-blue-200")
               }
-            >
+>
               {deleteMode && (
                 <div className="absolute top-2 right-2 z-10">
                   <button
@@ -397,7 +398,7 @@ export default function OurObjectsTab() {
                     onContextMenu={e => e.stopPropagation()}
                     onClick={e => { e.stopPropagation(); toggleSelect(p.id); }}
                     className="w-6 h-6 rounded bg-white shadow-sm border flex items-center justify-center text-gray-500 hover:text-red-600 transition-colors"
-                  >
+>
                     {isSelected ? <CheckSquare className="w-4 h-4 text-red-500" /> : <Square className="w-4 h-4" />}
                   </button>
                 </div>
@@ -464,7 +465,7 @@ export default function OurObjectsTab() {
         cancelLabel="Отмена"
         onConfirm={doDel}
         onCancel={() => setDeleteId(null)}
-      />
+ />
       <ConfirmDialog
         open={confirmDelete}
         title="Архивация объектов"
@@ -474,7 +475,7 @@ export default function OurObjectsTab() {
         cancelLabel="Отмена"
         onConfirm={handleBulkDelete}
         onCancel={() => setConfirmDelete(false)}
-      />
+ />
     </div>
   );
 }

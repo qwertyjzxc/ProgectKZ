@@ -1,5 +1,6 @@
 "use client";
 
+import { Select, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -184,7 +185,7 @@ function AnalyticsContent() {
                   "px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors " +
                   (!customRange && months === p.key ? "bg-blue-600 text-white shadow-sm" : "text-gray-500 hover:text-gray-800")
                 }
-              >
+>
                 {p.label}
               </button>
             ))}
@@ -199,7 +200,7 @@ function AnalyticsContent() {
                 onClick={clearRange}
                 title="Сбросить период"
                 className="px-2 py-1.5 text-sm text-gray-400 hover:text-red-500"
-              >
+>
                 ✕
               </button>
             )}
@@ -214,7 +215,7 @@ function AnalyticsContent() {
                   "px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors " +
                   (category === c.id ? "bg-blue-600 text-white shadow-sm" : "text-gray-500 hover:text-gray-800")
                 }
-              >
+>
                 {c.label}
               </button>
             ))}
@@ -233,7 +234,7 @@ function AnalyticsContent() {
             type="button"
             onClick={retry}
             className="mt-3 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700"
-          >
+>
             Повторить
           </button>
         </div>
@@ -244,7 +245,7 @@ function AnalyticsContent() {
             <KpiCard icon={Scale} label="Медиана комиссии" value={data.kpi.closedCount ? formatMoney(data.kpi.median) : "—"} hint="типичная комиссия без выбросов" />
             <KpiCard icon={Calculator} label="Средняя комиссия" value={data.kpi.closedCount ? formatMoney(data.kpi.average) : "—"} hint="комиссия / закрытые" />
             <KpiCard icon={CheckCircle2} label="Закрыто сделок" value={String(data.kpi.closedCount)} hint={`всего в периоде: ${data.kpi.totalCount}`} />
-            <KpiCard icon={Percent} label="Конверсия в продажу" value={data.kpi.closedCount + data.kpi.lostDeals + data.kpi.lostClients > 0 ? data.kpi.winRate + " %" : "—"} hint={`закрытые / (закрытые + отказы ${data.kpi.lostDeals} + без сделки ${data.kpi.lostClients})`} />
+            <KpiCard icon={Percent} label="Конверсия в продажу" value={data.kpi.closedCount + data.kpi.lostDeals + data.kpi.lostClients> 0 ? data.kpi.winRate + " %" : "—"} hint={`закрытые / (закрытые + отказы ${data.kpi.lostDeals} + без сделки ${data.kpi.lostClients})`} />
           </div>
 
           <Card icon={Wallet} title="Динамика комиссий" subtitle="Закрытые сделки по месяцам · комиссия в тенге">
@@ -258,18 +259,18 @@ function AnalyticsContent() {
               <Donut items={data.byType} valueKey="revenue" />
             </Card>
             <Card icon={Calculator} title="Аренда vs покупка" subtitle="Закрытые сделки по категориям">
-              {data.byBrokerCategory.length > 0 && (
+              {data.byBrokerCategory.length> 0 && (
                 <div className="mb-3">
-                  <select
+                  <Select
                     value={catBroker}
-                    onChange={e => setCatBroker(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-gray-200 bg-white px-3 text-sm outline-none focus:border-blue-400"
-                  >
-                    <option value="">Все брокеры</option>
+                    onChange={setCatBroker}
+
+>
+                    <SelectOption value="">Все брокеры</SelectOption>
                     {data.byBrokerCategory.map(b => (
-                      <option key={b.broker} value={b.broker}>{b.broker}</option>
+                      <SelectOption key={b.broker} value={b.broker}>{b.broker}</SelectOption>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               )}
               {(() => {

@@ -1,7 +1,9 @@
 "use client";
-import { useState, useRef, useEffect } from "react";
+import { useRef } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 import { useProfile, profileName, profileInitials } from "@/lib/profile-context";
+import { popupOption, popupSurface, usePopover } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 
 const avatarColors: Record<string, string> = {
   blue: "bg-blue-100 text-blue-600",
@@ -23,26 +25,20 @@ export default function AssigneePicker({
   placeholder?: string;
 }) {
   const { allProfiles } = useProfile();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
+  const { id: panelId, open, setAnchor, setPanel, show: showPopover, hide: hidePopover, onToggle } = usePopover({ matchWidth: true });
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const togglePanel = () => open ? hidePopover() : showPopover();
 
   const toggle = (id: number) => {
     onChange(value.includes(id) ? value.filter(x => x !== id) : [...value, id]);
   };
 
   return (
-    <div ref={ref} className="relative">
+    <div>
       <div
-        className="flex flex-wrap items-center gap-1.5 min-h-9 cursor-pointer rounded-lg border border-gray-200 bg-white px-2 py-1.5 transition-colors hover:border-gray-300"
-        onClick={() => setOpen(!open)}
+        ref={setAnchor}
+        className="flex min-h-9 cursor-pointer flex-wrap items-center gap-1.5 rounded-lg border border-input bg-card px-2 py-1.5 transition-colors hover:border-blue-400 focus-within:border-blue-500"
+        onClick={togglePanel}
       >
         {value.length === 0 && <span className="px-1 text-sm text-gray-400">{placeholder}</span>}
         {value.map(id => {
@@ -57,6 +53,7 @@ export default function AssigneePicker({
               <button
                 type="button"
                 onClick={e => { e.stopPropagation(); toggle(id); }}
+                aria-label={"Убрать из исполнителей: " + name}
                 className="text-gray-400 transition-colors hover:text-red-500"
               >
                 <X className="h-3 w-3" />
@@ -64,10 +61,21 @@ export default function AssigneePicker({
             </span>
           );
         })}
-        <ChevronDown className={"ml-auto h-4 w-4 shrink-0 text-gray-400 transition-transform " + (open ? "rotate-180" : "")} />
+        <button ref={buttonRef} type="button" aria-label="Выбрать исполнителей" aria-haspopup="dialog"
+          aria-expanded={open} aria-controls={panelId} className="ml-auto rounded text-muted-foreground"
+          onClick={e => { e.stopPropagation(); togglePanel(); }}>
+          <ChevronDown aria-hidden="true" className={cn("size-4 transition-transform", open && "rotate-180")} />
+        </button>
       </div>
-      {open && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-lg border bg-white p-1 shadow-lg">
+        <div ref={setPanel} id={panelId} popover="auto" role="dialog" aria-label="Исполнители"
+          className={cn(popupSurface, "w-0 p-1")} onToggle={onToggle}
+          onKeyDown={e => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            e.stopPropagation();
+            hidePopover();
+            buttonRef.current?.focus();
+          }}>
           {allProfiles.length === 0 && <p className="px-3 py-2 text-xs text-gray-400">Нет профилей</p>}
           {allProfiles.map(p => {
             const name = profileName(p) || p.username;
@@ -78,7 +86,8 @@ export default function AssigneePicker({
                 key={p.id}
                 type="button"
                 onClick={() => toggle(p.id)}
-                className={"flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors " + (selected ? "bg-blue-50" : "hover:bg-gray-50")}
+                aria-pressed={selected}
+                className={cn(popupOption, "flex w-full items-center gap-2 px-2 py-2", selected && "bg-blue-50 dark:bg-accent")}
               >
                 <span className={"flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold " + color}>{profileInitials(name)}</span>
                 <span className={"flex-1 truncate text-left text-xs " + (selected ? "font-medium text-gray-900" : "text-gray-600")}>{name}</span>
@@ -87,7 +96,6 @@ export default function AssigneePicker({
             );
           })}
         </div>
-      )}
     </div>
   );
 }

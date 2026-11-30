@@ -1,4 +1,5 @@
 "use client";
+import { menuSurface } from "@/components/ui/popover";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, X, Shield, Settings, LogOut, UserCog } from "lucide-react";
@@ -194,7 +195,7 @@ export default function DashboardHeader() {
           {showNotifications && (
             <>
               <div className="fixed inset-0 z-30" onClick={() => setShowNotifications(false)} />
-              <div className="absolute right-0 top-12 w-96 bg-white rounded-xl shadow-xl border z-40 p-2 max-h-96 overflow-y-auto overflow-x-hidden">
+              <div className={menuSurface + " absolute right-0 top-12 z-40 max-h-96 w-[min(24rem,calc(100vw-1rem))] overflow-x-hidden p-2"}>
                 <div className="flex items-center justify-between px-3 py-2 border-b mb-1 bg-white rounded-t-xl gap-2">
                   <span className="font-semibold text-sm shrink-0">Уведомления</span>
                   <div className="flex items-center gap-1.5">
@@ -299,7 +300,7 @@ export default function DashboardHeader() {
           {showProfileMenu && (
             <>
               <div className="fixed inset-0 z-30" onClick={() => setShowProfileMenu(false)} />
-              <div className="absolute right-0 top-11 w-64 bg-white rounded-xl shadow-xl border z-40 p-2">
+              <div className={menuSurface + " absolute right-0 top-11 z-40 w-64 p-2"}>
                 <div className="px-3 py-2 border-b mb-1">
                   <p className="text-sm font-semibold text-gray-800">{profileName(currentProfile) || "Гость"}</p>
                   <p className="text-xs text-gray-500">{currentProfile?.role === "admin" ? "Администратор" : "Сотрудник"}</p>

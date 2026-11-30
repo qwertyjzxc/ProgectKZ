@@ -1,3 +1,4 @@
+import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { formatMoney } from "@/lib/format";
 
 interface Count { label: string; count: number; overdue?: number }
@@ -57,19 +58,19 @@ export default function CrmInsights({ data }: { data: CrmInsightsData }) {
       <section className="space-y-3 rounded-xl border bg-white p-4 xl:col-span-2">
         <h3 className="font-semibold">Работа сотрудников</h3>
         {data.staff.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-gray-500">
+          <TableFrame scrollClassName="max-h-none">
+            <DataTable className="min-w-[640px]">
+              <thead>
                 <tr>{["Сотрудник", "Новые клиенты", "Просмотры", "Сделки", "Комиссия", "Сейчас просрочено"].map(label =>
-                  <th key={label} scope="col" className="px-2 py-2 font-medium">{label}</th>)}</tr>
+                  <th key={label} scope="col">{label}</th>)}</tr>
               </thead>
-              <tbody>{data.staff.map(row => <tr key={row.id} className="border-t">
-                <th scope="row" className="px-2 py-2 text-left font-medium">{row.label}</th>
+              <tbody>{data.staff.map(row => <tr key={row.id}>
+                <th scope="row" className="px-2 text-left font-medium">{row.label}</th>
                 {[row.clients, row.viewings, row.deals, formatMoney(row.commission), row.overdue].map((value, i) =>
-                  <td key={i} className="px-2 py-2 tabular-nums">{value}</td>)}
+                  <td key={i} className="px-2 tabular-nums">{value}</td>)}
               </tr>)}</tbody>
-            </table>
-          </div>
+            </DataTable>
+          </TableFrame>
         ) : <p className="text-sm text-gray-500">Нет данных</p>}
       </section>
       <section className="space-y-3 rounded-xl border bg-white p-4 xl:col-span-2">

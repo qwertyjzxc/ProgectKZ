@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
@@ -432,9 +433,9 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Дата обращения</label>
               <div className="flex items-center gap-2">
-                <DatePicker value={filterDateFrom} onChange={setFilterDateFrom} placeholder="От" />
+                <DatePicker aria-label="Дата обращения от" value={filterDateFrom} onChange={setFilterDateFrom} placeholder="От" />
                 <span className="text-xs text-gray-400">—</span>
-                <DatePicker value={filterDateTo} onChange={setFilterDateTo} placeholder="До" />
+                <DatePicker aria-label="Дата обращения до" value={filterDateTo} onChange={setFilterDateTo} placeholder="До" />
               </div>
             </div>
           </div>
@@ -465,50 +466,56 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
       {error && <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700">Ошибка: {error}<button onClick={() => { setLoading(true); setError(null); fetchDeals(); }} className="ml-3 underline text-red-600 hover:text-red-800">Повторить</button></div>}
 
       {!loading && !error && (
-        <div className="bg-white rounded-xl shadow-sm border">
-            <div className="table-scroll overflow-y-auto max-h-[calc(100vh-280px)]">
-            <table className="w-full">
-              <thead className="bg-gray-100">
+        <TableFrame footer={
+            <div className="border-t bg-gray-50/50 px-4 py-2.5 text-xs text-gray-400 flex items-center justify-between rounded-b-xl">
+            <span>Показано: {filtered.length} из {deals.length} сделок</span>
+            {hasActiveFilters && (
+              <button onClick={resetAllFilters} className="text-blue-500 hover:text-blue-600">Сбросить всё</button>
+            )}
+          </div>
+          }>
+            <DataTable className={isPomescheniya ? "min-w-[1080px] text-left" : "min-w-[800px] text-left"}>
+              <thead>
                 <tr>
                   {deleteMode && (
-                    <th className="px-4 py-3 w-10 sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">
+                    <th className="w-10">
                       <button onClick={handleSelectAll} className="text-gray-500 hover:text-blue-600 transition-colors" title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
                         {allVisibleSelected ? <CheckSquare className="w-4 h-4 text-blue-600" /> : <Square className="w-4 h-4" />}
                       </button>
                     </th>
                   )}
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase rounded-tl-xl sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300"></th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Клиент</th>
+                  <th className="text-left"></th>
+                  <th className="text-left">Клиент</th>
                   {isZemlya ? (
                     <>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Телефон</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Участок под</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Площадь</th>
+                      <th className="text-left">Телефон</th>
+                      <th className="text-left">Участок под</th>
+                      <th className="text-left">Площадь</th>
                     </>
                   ) : isPomescheniya ? (
                     <>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Площадь</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase hidden md:table-cell sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Адрес</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Планировка</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Меблировка</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Кто арендует</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Оплата</th>
+                      <th className="text-left">Площадь</th>
+                      <th className="text-left hidden md:table-cell">Адрес</th>
+                      <th className="text-left">Планировка</th>
+                      <th className="text-left">Меблировка</th>
+                      <th className="text-left">Кто арендует</th>
+                      <th className="text-left">Оплата</th>
                     </>
                   ) : (
                     <>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Площадь</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase hidden md:table-cell sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Адрес</th>
+                      <th className="text-left">Площадь</th>
+                      <th className="text-left hidden md:table-cell">Адрес</th>
                     </>
                   )}
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Брокер</th>
-                  <th className="text-right px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Сумма комиссии</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase hidden md:table-cell sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Дата обращения</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase hidden md:table-cell sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Дата завершения</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Договор</th>
-                  <th className="px-4 py-3 w-12 sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300 rounded-tr-xl"></th>
+                  <th className="text-left">Брокер</th>
+                  <th className="text-right">Сумма комиссии</th>
+                  <th className="text-left hidden md:table-cell">Дата обращения</th>
+                  <th className="text-left hidden md:table-cell">Дата завершения</th>
+                  <th className="text-left">Договор</th>
+                  <th className="w-12"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 [&>tr:last-child>td:first-child]:rounded-bl-xl [&>tr:last-child>td:last-child]:rounded-br-xl">
+              <tbody>
                 {filtered.length === 0 && (
                   <tr>
                     <td colSpan={totalCols} className="px-6 py-16 text-center text-gray-400">
@@ -529,12 +536,12 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                     onClick={() => { if (!deleteMode) { setViewDeal(d); } }}
                     className={
                       (deleteMode ? "cursor-pointer " : "cursor-pointer ") +
-                      (isSelected ? "bg-red-100 hover:bg-red-200 " : deleteMode ? "hover:bg-red-100/50 " : "hover:bg-blue-50/40 ") +
-                      "transition-colors group"
+                      (isSelected ? "bg-red-100 hover:bg-red-200 " : deleteMode ? "hover:bg-red-100/50 " : "hover:bg-blue-50 ") +
+                      "group"
                     }
                   >
                     {deleteMode && (
-                      <td className="px-4 py-3">
+                      <td>
                         <button
                           onPointerDown={e => e.stopPropagation()}
                           onContextMenu={e => e.stopPropagation()}
@@ -545,7 +552,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                         </button>
                       </td>
                     )}
-                    <td className="px-2 py-3" onClick={e => e.stopPropagation()}>
+                    <td className="px-2" onClick={e => e.stopPropagation()}>
                       {d.phone ? (
                         <a
                           href={`https://wa.me/${phoneToWa(d.phone)}`}
@@ -562,37 +569,37 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-sm font-medium text-gray-900">{d.name || "—"}</td>
+                    <td className="text-sm font-medium text-gray-900">{d.name || "—"}</td>
                     {isZemlya ? (
                       <>
-                        <td className="px-4 py-3 text-sm text-gray-600">{d.phone ? formatPhone(d.phone) : "—"}</td>
-                        <td className="px-4 py-3 text-sm text-gray-600">{d.plot_type || "—"}</td>
-                        <td className="px-4 py-3 text-sm text-gray-600">{d.area ? d.area + " " + (d.area_unit || defaultAreaUnit("zemlya", category)) : "—"}</td>
+                        <td className="text-sm text-gray-600">{d.phone ? formatPhone(d.phone) : "—"}</td>
+                        <td className="text-sm text-gray-600">{d.plot_type || "—"}</td>
+                        <td className="text-sm text-gray-600">{d.area ? d.area + " " + (d.area_unit || defaultAreaUnit("zemlya", category)) : "—"}</td>
                       </>
                     ) : null}
                     {isZemlya ? null : isPomescheniya ? (
                       <>
-                        <td className="px-4 py-3 text-sm text-gray-600">{d.area ? d.area + " м²" : "—"}</td>
-                        <td className="px-4 py-3 text-sm text-gray-500 hidden md:table-cell">{d.address || "—"}</td>
-                        <td className="px-4 py-3 text-sm text-gray-600">{d.layout || "—"}</td>
-                        <td className="px-4 py-3 text-sm text-gray-600">{d.furniture || "—"}</td>
-                        <td className="px-4 py-3 text-sm text-gray-600">{d.renter_type || "—"}</td>
-                        <td className="px-4 py-3 text-sm text-gray-600">{d.payment || "—"}</td>
+                        <td className="text-sm text-gray-600">{d.area ? d.area + " м²" : "—"}</td>
+                        <td className="text-sm text-gray-500 hidden md:table-cell">{d.address || "—"}</td>
+                        <td className="text-sm text-gray-600">{d.layout || "—"}</td>
+                        <td className="text-sm text-gray-600">{d.furniture || "—"}</td>
+                        <td className="text-sm text-gray-600">{d.renter_type || "—"}</td>
+                        <td className="text-sm text-gray-600">{d.payment || "—"}</td>
                       </>
                     ) : (
                       <>
-                        <td className="px-4 py-3 text-sm text-gray-600">{d.area ? d.area + " м²" : "—"}</td>
-                        <td className="px-4 py-3 text-sm text-gray-500 hidden md:table-cell">{d.address || "—"}</td>
+                        <td className="text-sm text-gray-600">{d.area ? d.area + " м²" : "—"}</td>
+                        <td className="text-sm text-gray-500 hidden md:table-cell">{d.address || "—"}</td>
                       </>
                     )}
-                    <td className="px-4 py-3 text-sm text-gray-600">{d.broker || "—"}</td>
-                    <td className="px-4 py-3 text-sm text-right font-medium">
+                    <td className="text-sm text-gray-600">{d.broker || "—"}</td>
+                    <td className="text-sm text-right font-medium">
                       {d.commission ? formatMoney(d.commission) : "—"}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-500 hidden md:table-cell">{d.date ? formatDateOnly(d.date) : "—"}</td>
-                    <td className="px-4 py-3 text-sm text-gray-500 hidden md:table-cell">{d.completion_date ? formatDateOnly(d.completion_date) : "—"}</td>
-                    <td className="px-4 py-3 text-sm text-gray-600">{d.contract || "—"}</td>
-                    <td className="px-4 py-3 text-center" onClick={e => e.stopPropagation()}>
+                    <td className="text-sm text-gray-500 hidden md:table-cell">{d.date ? formatDateOnly(d.date) : "—"}</td>
+                    <td className="text-sm text-gray-500 hidden md:table-cell">{d.completion_date ? formatDateOnly(d.completion_date) : "—"}</td>
+                    <td className="text-sm text-gray-600">{d.contract || "—"}</td>
+                    <td className="text-center" onClick={e => e.stopPropagation()}>
                       {!deleteMode && (
                         <DropdownMenu>
                           <DropdownMenuTrigger onPointerDown={e => e.stopPropagation()} className="inline-flex shrink-0 items-center justify-center rounded-[min(var(--radius-md),12px)] border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none hover:bg-gray-100 hover:text-gray-700 size-7">
@@ -619,15 +626,8 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                   );
                 })}
               </tbody>
-            </table>
-            </div>
-          <div className="border-t bg-gray-50/50 px-4 py-2.5 text-xs text-gray-400 flex items-center justify-between rounded-b-xl">
-            <span>Показано: {filtered.length} из {deals.length} сделок</span>
-            {hasActiveFilters && (
-              <button onClick={resetAllFilters} className="text-blue-500 hover:text-blue-600">Сбросить всё</button>
-            )}
-          </div>
-        </div>
+            </DataTable>
+        </TableFrame>
       )}
 
       {showAdd && <DealFormModal onClose={() => setShowAdd(false)} onSave={handleAdd} dealType={dealType} category={category} />}

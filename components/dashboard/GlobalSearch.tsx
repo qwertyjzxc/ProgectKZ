@@ -1,5 +1,6 @@
 "use client";
 
+import { menuSurface } from "@/components/ui/popover";
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Search, Loader2, User, UserRound, Handshake, Building2, ListTodo, Globe } from "lucide-react";
@@ -96,7 +97,7 @@ export default function GlobalSearch() {
         />
       </div>
       {open && (
-        <div className="absolute left-0 right-0 top-11 bg-white rounded-xl shadow-xl border z-40 max-h-96 overflow-y-auto p-2">
+        <div className={menuSurface + " absolute left-0 right-0 top-11 z-40 max-h-96 p-1"}>
           {q.trim().length < 2 ? (
             <div className="px-3 py-3">
               <p className="text-xs font-medium text-gray-500 mb-2">Поиск ищет по:</p>

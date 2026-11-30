@@ -53,7 +53,7 @@ export default function OwnerCompleteDealModal({ owner, category, onClose, onDon
           </div>
           <div>
             <label className="text-xs text-gray-500 mb-1 block">Дата завершения</label>
-            <DatePicker value={completionDate} onChange={setCompletionDate} placeholder="Выберите дату" />
+            <DatePicker aria-label="Дата завершения сделки" value={completionDate} onChange={setCompletionDate} placeholder="Выберите дату" />
           </div>
           {error && <p className="text-sm text-red-600">{error}</p>}
           <div className="flex justify-end gap-2 pt-2 border-t">

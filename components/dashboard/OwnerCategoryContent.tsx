@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -449,9 +450,9 @@ export default function OwnerCategoryContent({ category, onBack }: { category: O
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Дата обращения</label>
               <div className="flex items-center gap-2">
-                <DatePicker value={filterDateFrom} onChange={setFilterDateFrom} placeholder="От" />
+                <DatePicker aria-label="Дата обращения от" value={filterDateFrom} onChange={setFilterDateFrom} placeholder="От" />
                 <span className="text-xs text-gray-400">—</span>
-                <DatePicker value={filterDateTo} onChange={setFilterDateTo} placeholder="До" />
+                <DatePicker aria-label="Дата обращения до" value={filterDateTo} onChange={setFilterDateTo} placeholder="До" />
               </div>
             </div>
           </div>
@@ -518,32 +519,38 @@ export default function OwnerCategoryContent({ category, onBack }: { category: O
 
       {/* Owners table */}
       {!loading && !error && (
-        <div className="bg-white rounded-xl shadow-sm border">
-          <div className="table-scroll overflow-x-auto overflow-y-auto max-h-[calc(100vh-280px)]">
-          <table className="w-full text-left">
+        <TableFrame footer={
+            <div className="border-t bg-gray-50/50 px-4 py-2.5 text-xs text-gray-400 flex items-center justify-between rounded-b-xl">
+            <span>Показано: {filtered.length} из {owners.length} собственников</span>
+            {hasActiveFilters && (
+              <button onClick={resetAllFilters} className="text-blue-500 hover:text-blue-600">Сбросить всё</button>
+            )}
+          </div>
+          }>
+          <DataTable className="min-w-[980px] text-left">
             <thead>
-              <tr className="bg-gray-100">
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Дата обращения</th>
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Собственник</th>
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Телефон</th>
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Район</th>
-                {(category === "kvartiry" || category === "doma") && <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Кол-во комнат</th>}
-                {category === "pomescheniya" && <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Тип</th>}
-                {category === "pomescheniya" && <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Расположение</th>}
-                {category === "pomescheniya" && <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Отделка</th>}
-                {category === "doma" && <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Пл. дома</th>}
-                {category === "doma" && <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Пл. участка</th>}
-                {category !== "doma" && <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Площадь</th>}
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Адрес</th>
-                {category === "kvartiry" && <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">ЖК</th>}
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Брокер</th>
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Цена</th>
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Статус</th>
-                {(category === "kvartiry" || category === "doma") && <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Состояние</th>}
-                <th className="px-2 py-3 rounded-tr-xl sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300"></th>
+              <tr>
+                <th>Дата обращения</th>
+                <th>Собственник</th>
+                <th>Телефон</th>
+                <th>Район</th>
+                {(category === "kvartiry" || category === "doma") && <th>Кол-во комнат</th>}
+                {category === "pomescheniya" && <th>Тип</th>}
+                {category === "pomescheniya" && <th>Расположение</th>}
+                {category === "pomescheniya" && <th>Отделка</th>}
+                {category === "doma" && <th>Пл. дома</th>}
+                {category === "doma" && <th>Пл. участка</th>}
+                {category !== "doma" && <th>Площадь</th>}
+                <th>Адрес</th>
+                {category === "kvartiry" && <th>ЖК</th>}
+                <th>Брокер</th>
+                <th>Цена</th>
+                <th>Статус</th>
+                {(category === "kvartiry" || category === "doma") && <th>Состояние</th>}
+                <th></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 [&>tr:last-child>td:first-child]:rounded-bl-xl [&>tr:last-child>td:last-child]:rounded-br-xl">
+            <tbody>
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={colCount} className="px-6 py-16 text-center text-gray-400">
@@ -559,10 +566,10 @@ export default function OwnerCategoryContent({ category, onBack }: { category: O
                 <tr
                   key={o.id}
                   onClick={() => setViewOwner(o)}
-                  className="cursor-pointer hover:bg-blue-50/40 transition-colors group"
+                  className="cursor-pointer group"
                 >
-                  <td className="px-3 py-3 text-sm text-gray-500 whitespace-nowrap">{o.date ? formatDateOnly(o.date) : formatDateOnly(o.created_at)}</td>
-                  <td className="px-3 py-3">
+                  <td className="text-sm text-gray-500 whitespace-nowrap">{o.date ? formatDateOnly(o.date) : formatDateOnly(o.created_at)}</td>
+                  <td>
                     <div className="flex items-center gap-2.5">
                       <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-blue-700 text-white flex items-center justify-center text-xs font-semibold shrink-0">
                         {getInitials(o.name)}
@@ -572,33 +579,33 @@ export default function OwnerCategoryContent({ category, onBack }: { category: O
                       </div>
                     </div>
                   </td>
-                  <td className="px-3 py-3 text-sm text-gray-600 whitespace-nowrap">{o.phone ? formatPhone(o.phone) : "—"}</td>
-                  <td className="px-3 py-3 text-sm text-gray-600">{o.district || "—"}</td>
-                  {(category === "kvartiry" || category === "doma") && <td className="px-3 py-3 text-sm text-gray-600">{o.rooms || "—"}</td>}
-                  {category === "pomescheniya" && <td className="px-3 py-3 text-sm text-gray-600">{o.premise_type || "—"}</td>}
-                  {category === "pomescheniya" && <td className="px-3 py-3 text-sm text-gray-500 break-words">{o.location_line || "—"}</td>}
-                  {category === "pomescheniya" && <td className="px-3 py-3 text-sm text-gray-600">{o.finishing || "—"}</td>}
-                  {category === "doma" && <td className="px-3 py-3 text-sm text-gray-600">{o.house_area ? o.house_area + " м²" : "—"}</td>}
-                  {category === "doma" && <td className="px-3 py-3 text-sm text-gray-600">{o.land_area ? o.land_area + " сот" : "—"}</td>}
+                  <td className="text-sm text-gray-600 whitespace-nowrap">{o.phone ? formatPhone(o.phone) : "—"}</td>
+                  <td className="text-sm text-gray-600">{o.district || "—"}</td>
+                  {(category === "kvartiry" || category === "doma") && <td className="text-sm text-gray-600">{o.rooms || "—"}</td>}
+                  {category === "pomescheniya" && <td className="text-sm text-gray-600">{o.premise_type || "—"}</td>}
+                  {category === "pomescheniya" && <td className="text-sm text-gray-500 break-words">{o.location_line || "—"}</td>}
+                  {category === "pomescheniya" && <td className="text-sm text-gray-600">{o.finishing || "—"}</td>}
+                  {category === "doma" && <td className="text-sm text-gray-600">{o.house_area ? o.house_area + " м²" : "—"}</td>}
+                  {category === "doma" && <td className="text-sm text-gray-600">{o.land_area ? o.land_area + " сот" : "—"}</td>}
                   {category !== "doma" && (
-                    <td className="px-3 py-3 text-sm text-gray-600">
+                    <td className="text-sm text-gray-600">
                       {o.area ? o.area + (category === "zemlya" ? " " + (o.area_unit || "сот") : " м²") : "—"}
                     </td>
                   )}
-                  <td className="px-3 py-3 text-sm text-gray-500 break-words">{o.address || "—"}</td>
-                  {category === "kvartiry" && <td className="px-3 py-3 text-sm text-gray-500 break-words">{o.jk || "—"}</td>}
-                  <td className="px-3 py-3 text-sm text-gray-500 break-words">{o.broker || "—"}</td>
-                  <td className="px-3 py-3 text-sm font-semibold text-gray-900 whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                  <td className="text-sm text-gray-500 break-words">{o.address || "—"}</td>
+                  {category === "kvartiry" && <td className="text-sm text-gray-500 break-words">{o.jk || "—"}</td>}
+                  <td className="text-sm text-gray-500 break-words">{o.broker || "—"}</td>
+                  <td className="text-sm font-semibold text-gray-900 whitespace-nowrap" onClick={e => e.stopPropagation()}>
                     {o.price ? formatMoney(o.price) : "—"}
                   </td>
-                  <td className="px-3 py-3" onClick={e => e.stopPropagation()}>
+                  <td  onClick={e => e.stopPropagation()}>
                     <Badge className={"text-xs " + (completedColors[o.status || ""] || "bg-gray-100 text-gray-700")}>
                       {o.status || "—"}
                     </Badge>
                     {(category === "pomescheniya" || category === "zemlya") && o.condition && <span className="block text-xs text-gray-500 mt-1">{o.condition}</span>}
                   </td>
-                  {(category === "kvartiry" || category === "doma") && <td className="px-3 py-3 text-sm text-gray-600">{o.condition || "—"}</td>}
-                  <td className="px-2 py-3" onClick={e => e.stopPropagation()}>
+                  {(category === "kvartiry" || category === "doma") && <td className="text-sm text-gray-600">{o.condition || "—"}</td>}
+                  <td className="px-2" onClick={e => e.stopPropagation()}>
                     <DropdownMenu>
                       <DropdownMenuTrigger className="inline-flex shrink-0 items-center justify-center rounded-[min(var(--radius-md),12px)] border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none hover:bg-gray-100 hover:text-gray-700 size-7">
                         <MoreHorizontal className="w-4 h-4" />
@@ -619,15 +626,8 @@ export default function OwnerCategoryContent({ category, onBack }: { category: O
                 </tr>
               ))}
             </tbody>
-          </table>
-          </div>
-          <div className="border-t bg-gray-50/50 px-4 py-2.5 text-xs text-gray-400 flex items-center justify-between rounded-b-xl">
-            <span>Показано: {filtered.length} из {owners.length} собственников</span>
-            {hasActiveFilters && (
-              <button onClick={resetAllFilters} className="text-blue-500 hover:text-blue-600">Сбросить всё</button>
-            )}
-          </div>
-        </div>
+          </DataTable>
+        </TableFrame>
       )}
 
       {/* Modals */}

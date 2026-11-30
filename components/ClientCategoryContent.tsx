@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -94,9 +95,8 @@ const STATUS_PILL_DEFAULT = { pill: "bg-gray-100 text-gray-600", dot: "bg-gray-4
 // Шапка: всё по центру (ТЗ), лёгкая, тонкая линия снизу. У WhatsApp-колонки и
 // колонки «Клиент» — sticky left (там же sticky-ячейки тела), поэтому свои
 // полные классы с одной z-плоскостью, без конфликтов с TH_BASE.
-const TH_BASE = "sticky top-0 z-10 bg-white px-3 py-2.5 text-center text-[11px] leading-4 font-medium text-gray-400 uppercase tracking-wider border-b border-gray-200";
-const TH_STICKY_WA = "sticky left-0 top-0 z-20 bg-white px-2 py-2.5 text-center text-[11px] leading-4 font-medium text-gray-400 uppercase tracking-wider border-b border-gray-200";
-const TH_STICKY_CLIENT = "sticky left-14 top-0 z-20 bg-white px-3 py-2.5 text-center text-[11px] leading-4 font-medium text-gray-400 uppercase tracking-wider border-b border-gray-200";
+const TH_STICKY_WA = "left-0 z-20 px-2";
+const TH_STICKY_CLIENT = "left-14 z-20";
 
 // Пустые значения — приглушённое «—» одного цвета во всех колонках
 const EMPTY = <span className="text-gray-400">—</span>;
@@ -761,9 +761,9 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Дата обращения</label>
               <div className="flex items-center gap-2">
-                <DatePicker value={filterDateFrom} onChange={setFilterDateFrom} placeholder="От" />
+                <DatePicker aria-label="Дата обращения от" value={filterDateFrom} onChange={setFilterDateFrom} placeholder="От" />
                 <span className="text-xs text-gray-400">—</span>
-                <DatePicker value={filterDateTo} onChange={setFilterDateTo} placeholder="До" />
+                <DatePicker aria-label="Дата обращения до" value={filterDateTo} onChange={setFilterDateTo} placeholder="До" />
               </div>
             </div>
           </div>
@@ -835,9 +835,29 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
 
       {/* Clients table */}
       {(clients.length > 0 || (!loading && !error)) && (
-        <div className="bg-white rounded-xl shadow-sm border">
-          <div className="table-scroll overflow-auto max-h-[calc(100vh-280px)]">
-          <table className="w-full table-fixed min-w-[1080px]">
+        <TableFrame footer={
+            <div className="border-t bg-gray-50/50 px-4 py-2.5 text-xs text-gray-400 flex items-center justify-between rounded-b-xl">
+            <span>
+              Показано: {clients.length} из {totalCount}
+              {loading && clients.length > 0 && <span className="ml-2 text-blue-500">Обновление…</span>}
+            </span>
+            <div className="flex items-center gap-3">
+              {hasMore && clients.length < totalCount && (
+                <button
+                  onClick={loadMore}
+                  disabled={loadingMore}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-blue-600 border border-blue-200 bg-blue-50 hover:bg-blue-100 transition-colors disabled:opacity-50"
+                >
+                  {loadingMore ? "Загрузка…" : `Показать ещё (${totalCount - clients.length})`}
+                </button>
+              )}
+              {hasActiveFilters && (
+                <button onClick={resetAllFilters} className="text-blue-500 hover:text-blue-600">Сбросить всё</button>
+              )}
+            </div>
+          </div>
+          }>
+          <DataTable className="table-fixed min-w-[1080px]">
             <colgroup>
               <col className="w-14" />
               <col className="w-[16%]" />
@@ -855,15 +875,15 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
               <tr>
                 <th className={TH_STICKY_WA}></th>
                 <th className={TH_STICKY_CLIENT}>Клиент</th>
-                {showRoomsCol && <th className={TH_BASE}>Комнат</th>}
-                <th className={TH_BASE}>Площадь</th>
-                <th className={TH_BASE}>Район / ЖК</th>
-                <th className={TH_BASE}>Бюджет, ₸</th>
-                <th className={TH_BASE}>Брокер</th>
-                <th className={TH_BASE}>Следующее действие</th>
-                <th className={TH_BASE}>Дата обращения</th>
-                <th className={TH_BASE}>Статус</th>
-                <th className={TH_BASE}>
+                {showRoomsCol && <th>Комнат</th>}
+                <th>Площадь</th>
+                <th>Район / ЖК</th>
+                <th>Бюджет, ₸</th>
+                <th>Брокер</th>
+                <th>Следующее действие</th>
+                <th>Дата обращения</th>
+                <th>Статус</th>
+                <th>
                   {deleteMode && (
                     <button onClick={handleSelectAll} className="text-gray-400 hover:text-blue-600 transition-colors" title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
                       {allVisibleSelected ? <CheckSquare className="w-4 h-4 text-blue-600" /> : <Square className="w-4 h-4" />}
@@ -927,7 +947,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                     </div>
                   </td>
                   {showRoomsCol && (
-                    <td className="px-3 py-2.5 text-center">
+                    <td className="text-center">
                       {c.rooms ? (
                         <span className="inline-flex items-center max-w-full px-[9px] py-[2px] rounded-[7px] border border-gray-200 bg-gray-50 text-[12.5px] font-medium text-gray-700">
                           <span className="truncate" title={c.rooms}>{c.rooms}</span>
@@ -935,15 +955,15 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                       ) : EMPTY}
                     </td>
                   )}
-                  <td className="px-3 py-2.5 text-center text-sm text-gray-500 whitespace-nowrap" title={areaLabel(c)}>
+                  <td className="text-center text-sm text-gray-500 whitespace-nowrap" title={areaLabel(c)}>
                     {areaLabel(c) || EMPTY}
                   </td>
-                  <td className="px-3 py-2.5 text-center text-[13px] text-gray-500">
+                  <td className="text-center text-[13px] text-gray-500">
                     <span className="block truncate" title={[c.district, c.jk].filter(Boolean).join(" · ")}>
                       {[c.district, c.jk].filter(Boolean).join(" · ") || "—"}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5 text-center text-sm text-gray-800 whitespace-nowrap" onClick={e => e.stopPropagation()} title={formatBudgetRange(c.amount_min ?? null, c.amount ?? null)}>
+                  <td className="text-center text-sm text-gray-800 whitespace-nowrap" onClick={e => e.stopPropagation()} title={formatBudgetRange(c.amount_min ?? null, c.amount ?? null)}>
                     {budgetCompact(c.amount_min, c.amount) ? (
                       <>
                         <span className="font-medium tabular-nums">{budgetCompact(c.amount_min, c.amount)}</span>
@@ -952,7 +972,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                     ) : EMPTY}
                     {c.archived_at && <span className="ml-1 rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-600">Архив</span>}
                   </td>
-                  <td className="px-3 py-2.5 text-center">
+                  <td className="text-center">
                     {c.broker ? (
                       <span className="inline-flex items-center justify-center gap-1.5 min-w-0" title={c.broker}>
                         <span className="w-6 h-6 rounded-full bg-gray-100 border border-gray-200 text-[9px] font-semibold text-gray-500 shrink-0 flex items-center justify-center">{getInitials(c.broker)}</span>
@@ -960,7 +980,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                       </span>
                     ) : EMPTY}
                   </td>
-                  <td className="px-3 py-2.5 text-center" onClick={e => e.stopPropagation()}>
+                  <td className="text-center" onClick={e => e.stopPropagation()}>
                     {c.next_action ? (
                       <div className="min-w-0" title={c.next_action.title + (c.next_action.due_date ? " · " + dueLabel(c.next_action.due_date) : "")}>
                         <p className="text-[13px] text-gray-800 truncate">{c.next_action.title}</p>
@@ -975,8 +995,8 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                       </>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 text-center text-[13px] text-gray-500 whitespace-nowrap tabular-nums">{c.date || "—"}</td>
-                  <td className="px-3 py-2.5 text-center whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                  <td className="text-center text-[13px] text-gray-500 whitespace-nowrap tabular-nums">{c.date || "—"}</td>
+                  <td className="text-center whitespace-nowrap" onClick={e => e.stopPropagation()}>
                     {c.completed ? (
                       (() => {
                         const p = STATUS_PILLS[c.completed] || STATUS_PILL_DEFAULT;
@@ -989,7 +1009,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                       })()
                     ) : EMPTY}
                   </td>
-                  <td className="px-1 py-2.5 text-center" onClick={e => e.stopPropagation()}>
+                  <td className="px-1 text-center" onClick={e => e.stopPropagation()}>
                     {deleteMode ? (
                       <button
                         onPointerDown={e => e.stopPropagation()}
@@ -1026,29 +1046,8 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                 </tr>
               ))}
               </tbody>
-          </table>
-          </div>
-          <div className="border-t bg-gray-50/50 px-4 py-2.5 text-xs text-gray-400 flex items-center justify-between rounded-b-xl">
-            <span>
-              Показано: {clients.length} из {totalCount}
-              {loading && clients.length > 0 && <span className="ml-2 text-blue-500">Обновление…</span>}
-            </span>
-            <div className="flex items-center gap-3">
-              {hasMore && clients.length < totalCount && (
-                <button
-                  onClick={loadMore}
-                  disabled={loadingMore}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-blue-600 border border-blue-200 bg-blue-50 hover:bg-blue-100 transition-colors disabled:opacity-50"
-                >
-                  {loadingMore ? "Загрузка…" : `Показать ещё (${totalCount - clients.length})`}
-                </button>
-              )}
-              {hasActiveFilters && (
-                <button onClick={resetAllFilters} className="text-blue-500 hover:text-blue-600">Сбросить всё</button>
-              )}
-            </div>
-          </div>
-        </div>
+          </DataTable>
+        </TableFrame>
       )}
 
       {/* Modals */}

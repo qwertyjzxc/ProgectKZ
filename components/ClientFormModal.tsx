@@ -1,5 +1,6 @@
 "use client";
 
+import { Select as PickerSelect, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, useMemo } from "react";
 import { useEscapeKey } from "@/lib/use-escape";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,7 @@ import { SHYMKENT_DISTRICTS, SHYMKENT_JK } from "@/lib/shymkent";
 import { useProfile, profileName } from "@/lib/profile-context";
 import { type Client, type ClientFormData } from "@/lib/client-types";
 import { todayLocalISO, formatNumber } from "@/lib/format";
-import { ChevronDown, X } from "lucide-react";
+import { X } from "lucide-react";
 
 function toDateInputValue(v: string): string {
   const m = (v || "").match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
@@ -36,19 +37,10 @@ function fromDateInputValue(v: string): string {
 
 function Select({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: string[] }) {
   return (
-    <div className="relative w-full">
-      <select
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        className="w-full h-9 appearance-none rounded-lg border border-gray-200 bg-white px-3 pr-8 text-sm outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500"
-      >
-        <option value="">{label}</option>
-        {options.map(opt => (
-          <option key={opt} value={opt}>{opt}</option>
-        ))}
-      </select>
-      <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
-    </div>
+    <PickerSelect value={value} onChange={onChange}>
+      <SelectOption value="">{label}</SelectOption>
+      {options.map(opt => <SelectOption key={opt} value={opt}>{opt}</SelectOption>)}
+    </PickerSelect>
   );
 }
 
@@ -62,7 +54,7 @@ function MultiCombobox({ value, onChange, options, placeholder }: { value: strin
   };
   return (
     <div className="space-y-1.5">
-      {value.length > 0 && (
+      {value.length> 0 && (
         <div className="flex flex-wrap gap-1.5">
           {value.map(v => (
             <span key={v} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-700">
@@ -136,8 +128,8 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   const [areaMax, setAreaMax] = useState(client?.area_max != null ? String(client.area_max) : "");
   const [areaUnit, setAreaUnit] = useState(client?.area_unit || "сот");
   // ТЗ: «Бюджет от» + «Бюджет до»; одно число — только «до»
-  const [amountFrom, setAmountFrom] = useState(client?.amount_min != null && client.amount_min > 0 ? formatNumber(client.amount_min) : "");
-  const [amountTo, setAmountTo] = useState(client?.amount && client.amount > 0 ? formatNumber(client.amount) : "");
+  const [amountFrom, setAmountFrom] = useState(client?.amount_min != null && client.amount_min> 0 ? formatNumber(client.amount_min) : "");
+  const [amountTo, setAmountTo] = useState(client?.amount && client.amount> 0 ? formatNumber(client.amount) : "");
   const [furniture, setFurniture] = useState(client?.furniture || "");
   // Земля-специфика
   const [plotType, setPlotType] = useState(client?.plot_type || "");
@@ -301,7 +293,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
               <label className="text-xs text-gray-500 mb-1 block">Тип недвижимости</label>
               <Select label="Не указано" value={type} onChange={setType} options={["Земля", "Дом", "Помещение", "Квартира"]} />
             </div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Дата обращения</label><Input type="date" value={date} onChange={e => setDate(e.target.value)} className="text-sm" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Дата обращения</label><DatePicker aria-label="Дата обращения" value={date} onChange={setDate} /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Имя</label><Input value={name} onChange={e => setName(e.target.value)} placeholder="Фамилия Имя" className="text-sm" /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Телефон</label><PhoneInput value={phone} onChange={setPhone} /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Источник обращения</label><Input value={source} onChange={e => setSource(e.target.value)} placeholder="Например, рекомендация" /></div>
@@ -332,7 +324,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
             {needsResumeDate(completed) && (
               <div>
                 <label className="text-xs text-gray-500 mb-1 block">Дата повторного контакта *</label>
-                <DatePicker value={resumeDate} onChange={setResumeDate} placeholder="Выберите дату" />
+                <DatePicker aria-label="Дата следующего контакта" value={resumeDate} onChange={setResumeDate} placeholder="Выберите дату" />
                 <p className="text-[11px] text-gray-400 mt-1">CRM создаст задачу на эту дату автоматически</p>
               </div>
             )}
@@ -359,10 +351,10 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
                 <label className="text-xs text-gray-500 mb-1 block">Площадь</label>
                 <div className="flex gap-2">
                   <Input value={area} onChange={e => setArea(e.target.value)} type="number" placeholder="10" className="text-sm" />
-                  <select value={areaUnit} onChange={e => setAreaUnit(e.target.value)} className="h-9 rounded-lg border px-2 text-sm shrink-0">
-                    <option value="сот">Сотки</option>
-                    <option value="га">Гектары</option>
-                  </select>
+                  <PickerSelect aria-label="Площадь" value={areaUnit} onChange={setAreaUnit} className="w-auto shrink-0">
+                    <SelectOption value="сот">Сотки</SelectOption>
+                    <SelectOption value="га">Гектары</SelectOption>
+                  </PickerSelect>
                 </div>
               </div>
             ) : (
@@ -453,7 +445,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
                 <Select label="Не указано" value={rentalPeriod} onChange={setRentalPeriod} options={withLegacy(RENTAL_PERIOD_OPTIONS, rentalPeriod)} />
               </div>
             )}
-            <div><label className="text-xs text-gray-500 mb-1 block">Дата заезда</label><Input type="date" value={moveInDate} onChange={e => setMoveInDate(e.target.value)} className="text-sm" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Дата заезда</label><DatePicker aria-label="Дата заезда" value={moveInDate} onChange={setMoveInDate} /></div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Кто будет проживать</label>
               <Select label="Не указано" value={whoLives} onChange={setWhoLives} options={withLegacy(WHO_LIVES_OPTIONS, whoLives)} />
@@ -475,8 +467,8 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
               <Select label="Не указано" value={contractType} onChange={setContractType} options={withLegacy(CONTRACT_TYPE_OPTIONS, contractType)} />
             </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contract} onChange={e => setContract(e.target.value)} placeholder="№ договора" className="text-sm" /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Дата подписания</label><Input type="date" value={contractDate} onChange={e => setContractDate(e.target.value)} className="text-sm" /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Срок действия (до)</label><Input type="date" value={contractValidUntil} onChange={e => setContractValidUntil(e.target.value)} className="text-sm" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Дата подписания</label><DatePicker aria-label="Дата подписания договора" value={contractDate} onChange={setContractDate} /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Срок действия (до)</label><DatePicker aria-label="Срок действия договора" value={contractValidUntil} onChange={setContractValidUntil} /></div>
             <div className="md:col-span-2">
               <FileUploader title="Файл договора" files={contractFile} onChange={setContractFile} multiple={false} />
               <label className="block pt-2 text-xs text-gray-500">Комментарий к договору
@@ -501,7 +493,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
                       type="button"
                       onClick={() => toggleTag(tag)}
                       className={"px-2.5 py-1.5 rounded-lg border text-xs transition-colors " + (checked ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-gray-200 text-gray-600 hover:border-blue-300")}
-                    >
+>
                       {tag}
                     </button>
                   );

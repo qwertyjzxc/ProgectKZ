@@ -1,5 +1,7 @@
 "use client";
 
+import DatePicker from "@/components/DatePicker";
+import { Select, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, useRef } from "react";
 import { useEscapeKey } from "@/lib/use-escape";
 import { Button } from "@/components/ui/button";
@@ -157,12 +159,12 @@ export default function DealFormModal({ deal, onClose, onSave, dealType, categor
               ) : isPomescheniya ? (
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Тип помещения</label>
-                  <select value={premiseType} onChange={e => { setPremiseType(e.target.value); if (e.target.value === "Отдельно стоящее здание") setFinishing("С ремонтом"); }} className="w-full h-9 rounded-lg border px-3 text-sm"><option>Отдельно стоящее здание</option><option>В Жилом Комплексе</option></select>
+                  <Select aria-label="Тип помещения" value={premiseType} onChange={next => { setPremiseType(next); if (next === "Отдельно стоящее здание") setFinishing("С ремонтом"); }}><SelectOption>Отдельно стоящее здание</SelectOption><SelectOption>В Жилом Комплексе</SelectOption></Select>
                 </div>
               ) : (
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Тип недвижимости</label>
-                  <select value={type} onChange={e => setType(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option>Квартира</option><option>Дома</option><option>Помещение</option></select>
+                  <Select aria-label="Тип недвижимости" value={type} onChange={setType}><SelectOption>Квартира</SelectOption><SelectOption>Дома</SelectOption><SelectOption>Помещение</SelectOption></Select>
                 </div>
               )}
             </div>
@@ -176,11 +178,11 @@ export default function DealFormModal({ deal, onClose, onSave, dealType, categor
                 <label className="text-xs text-gray-500 mb-1 block">Площадь</label>
                 <div className="flex gap-2">
                   <Input value={area} onChange={e => setArea(e.target.value)} type="number" placeholder="10" className="text-sm" />
-                  <select value={areaUnit} onChange={e => setAreaUnit(e.target.value)} className="h-9 rounded-lg border px-2 text-sm shrink-0">
-                    <option value="м²">м²</option>
-                    <option value="сот">Сотки</option>
-                    <option value="га">Гектары</option>
-                  </select>
+                  <Select aria-label="Площадь" value={areaUnit} onChange={setAreaUnit} className="w-auto shrink-0">
+                    <SelectOption value="м²">м²</SelectOption>
+                    <SelectOption value="сот">Сотки</SelectOption>
+                    <SelectOption value="га">Гектары</SelectOption>
+                  </Select>
                 </div>
               </div>
             ) : (
@@ -190,27 +192,27 @@ export default function DealFormModal({ deal, onClose, onSave, dealType, categor
             <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contract} onChange={e => setContract(e.target.value)} placeholder="№ договора" className="text-sm" /></div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Вид договора</label>
-              <select value={contractKind} onChange={e => setContractKind(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm">
-                <option value="">Не указано</option>
-                {CONTRACT_KINDS.map(o => <option key={o}>{o}</option>)}
-              </select>
+              <Select aria-label="Вид договора" value={contractKind} onChange={setContractKind}>
+                <SelectOption value="">Не указано</SelectOption>
+                {CONTRACT_KINDS.map(o => <SelectOption key={o}>{o}</SelectOption>)}
+              </Select>
             </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Комиссия агентства, ₸</label><MoneyInput value={commission} onChange={setCommission} placeholder="500 000" /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Расходы по сделке, ₸</label><MoneyInput value={expenses} onChange={setExpenses} placeholder="Не внесены" /></div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label>
-              <select value={payment} onChange={e => setPayment(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option>{PAYMENT_OPTIONS.map(o => <option key={o}>{o}</option>)}</select>
+              <Select aria-label="Способ оплаты" value={payment} onChange={setPayment}><SelectOption value="">Не указано</SelectOption>{PAYMENT_OPTIONS.map(o => <SelectOption key={o}>{o}</SelectOption>)}</Select>
             </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Собственник</label><Input value={ownerName} onChange={e => setOwnerName(e.target.value)} placeholder="Имя собственника" className="text-sm" /></div>
             {isZemlya ? (
               <>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Участок под</label>
-                  <select value={plotType} onChange={e => setPlotType(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option><option>Бизнес</option><option>ИЖС</option></select>
+                  <Select aria-label="Участок под" value={plotType} onChange={setPlotType}><SelectOption value="">Не указано</SelectOption><SelectOption>Бизнес</SelectOption><SelectOption>ИЖС</SelectOption></Select>
                 </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Назначение</label>
-                  <select value={purpose} onChange={e => setPurpose(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option><option>ИЖС</option><option>Коммерция</option><option>Производство</option></select>
+                  <Select aria-label="Назначение" value={purpose} onChange={setPurpose}><SelectOption value="">Не указано</SelectOption><SelectOption>ИЖС</SelectOption><SelectOption>Коммерция</SelectOption><SelectOption>Производство</SelectOption></Select>
                 </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Коммуникации</label>
@@ -228,20 +230,20 @@ export default function DealFormModal({ deal, onClose, onSave, dealType, categor
                 </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Подъездные пути</label>
-                  <select value={access} onChange={e => setAccess(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option><option>Вдоль дороги</option><option>Внутри</option></select>
+                  <Select aria-label="Подъездные пути" value={access} onChange={setAccess}><SelectOption value="">Не указано</SelectOption><SelectOption>Вдоль дороги</SelectOption><SelectOption>Внутри</SelectOption></Select>
                 </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Форма участка</label>
-                  <select value={plotShape} onChange={e => setPlotShape(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option><option>Ровный</option><option>Прямоугольный</option><option>Нестандартная форма</option></select>
+                  <Select aria-label="Форма участка" value={plotShape} onChange={setPlotShape}><SelectOption value="">Не указано</SelectOption><SelectOption>Ровный</SelectOption><SelectOption>Прямоугольный</SelectOption><SelectOption>Нестандартная форма</SelectOption></Select>
                 </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Рельеф</label>
-                  <select value={relief} onChange={e => setRelief(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option><option>Ровный</option><option>Есть холмы</option></select>
+                  <Select aria-label="Рельеф" value={relief} onChange={setRelief}><SelectOption value="">Не указано</SelectOption><SelectOption>Ровный</SelectOption><SelectOption>Есть холмы</SelectOption></Select>
                 </div>
                 <div className="md:col-span-2">
                   <label className="text-xs text-gray-500 mb-1 block">Документы</label>
                   <div className="border-2 border-dashed border-gray-200 rounded-lg p-3 space-y-2">
-                    {documents.length > 0 && (
+                    {documents.length> 0 && (
                       <div className="space-y-1.5">
                         {documents.map((doc, i) => (
                           <div key={i} className="flex items-center gap-2 bg-gray-50 rounded-lg px-3 py-2 group">
@@ -262,7 +264,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType, categor
                 </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Ограничения</label>
-                  <select value={restrictions} onChange={e => setRestrictions(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option><option>Делимый</option><option>Неделимый</option></select>
+                  <Select aria-label="Ограничения" value={restrictions} onChange={setRestrictions}><SelectOption value="">Не указано</SelectOption><SelectOption>Делимый</SelectOption><SelectOption>Неделимый</SelectOption></Select>
                 </div>
               </>
             ) : isPomescheniya ? (
@@ -272,36 +274,36 @@ export default function DealFormModal({ deal, onClose, onSave, dealType, categor
                 )}
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Отделка</label>
-                  <select value={finishing} onChange={e => setFinishing(e.target.value)} disabled={premiseType === "Отдельно стоящее здание"} className="w-full h-9 rounded-lg border px-3 text-sm disabled:bg-gray-100"><option value="">Не указано</option><option>Черновая</option><option>С ремонтом</option></select>
+                  <Select aria-label="Отделка" value={finishing} onChange={setFinishing} disabled={premiseType === "Отдельно стоящее здание"}><SelectOption value="">Не указано</SelectOption><SelectOption>Черновая</SelectOption><SelectOption>С ремонтом</SelectOption></Select>
                 </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Планировка</label>
-                  <select value={layout} onChange={e => setLayout(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option><option>Open space</option><option>Кабинетная система</option></select>
+                  <Select aria-label="Планировка" value={layout} onChange={setLayout}><SelectOption value="">Не указано</SelectOption><SelectOption>Open space</SelectOption><SelectOption>Кабинетная система</SelectOption></Select>
                 </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Меблировка</label>
-                  <select value={furniture} onChange={e => setFurniture(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option><option>Есть</option><option>Отсутствует</option><option>Частично</option></select>
+                  <Select aria-label="Меблировка" value={furniture} onChange={setFurniture}><SelectOption value="">Не указано</SelectOption><SelectOption>Есть</SelectOption><SelectOption>Отсутствует</SelectOption><SelectOption>Частично</SelectOption></Select>
                 </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Кто арендует</label>
-                  <select value={renterType} onChange={e => setRenterType(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option><option>Физ лицо</option><option>Юр лицо</option></select>
+                  <Select aria-label="Кто арендует" value={renterType} onChange={setRenterType}><SelectOption value="">Не указано</SelectOption><SelectOption>Физ лицо</SelectOption><SelectOption>Юр лицо</SelectOption></Select>
                 </div>
               </>
             ) : (
               <>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Меблировка</label>
-                  <select value={furniture} onChange={e => setFurniture(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option><option>Полная</option><option>Частичная</option><option>Без мебели</option></select>
+                  <Select aria-label="Меблировка" value={furniture} onChange={setFurniture}><SelectOption value="">Не указано</SelectOption><SelectOption>Полная</SelectOption><SelectOption>Частичная</SelectOption><SelectOption>Без мебели</SelectOption></Select>
                 </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Срок аренды</label>
-                  <select value={rentalPeriod} onChange={e => setRentalPeriod(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option><option>Долгосрочно</option><option>Краткосрочно</option><option>Посуточно</option></select>
+                  <Select aria-label="Срок аренды" value={rentalPeriod} onChange={setRentalPeriod}><SelectOption value="">Не указано</SelectOption><SelectOption>Долгосрочно</SelectOption><SelectOption>Краткосрочно</SelectOption><SelectOption>Посуточно</SelectOption></Select>
                 </div>
                 <div><label className="text-xs text-gray-500 mb-1 block">Кто будет проживать</label><Input value={whoLives} onChange={e => setWhoLives(e.target.value)} placeholder="Семья, один..." className="text-sm" /></div>
                 <div><label className="text-xs text-gray-500 mb-1 block">Кол-во человек</label><Input value={peopleCount} onChange={e => setPeopleCount(e.target.value)} type="number" placeholder="1" className="text-sm" /></div>
               </>
             )}
-            <div><label className="text-xs text-gray-500 mb-1 block">Дата завершения</label><Input type="date" value={completionDate} onChange={e => setCompletionDate(e.target.value)} className="text-sm" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Дата завершения</label><DatePicker aria-label="Дата завершения сделки" value={completionDate} onChange={setCompletionDate} /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Брокер</label><Input value={broker} onChange={e => setBroker(e.target.value)} placeholder="Имя брокера" className="text-sm" /></div>
           </div>
           <div><label className="text-xs text-gray-500 mb-1 block">Заметки</label><textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3} placeholder="Заметки..." className="w-full rounded-lg border px-3 py-2 text-sm resize-y" /></div>

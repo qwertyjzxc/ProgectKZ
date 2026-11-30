@@ -1,5 +1,6 @@
 "use client";
 
+import { Select, SelectOption } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -45,12 +46,12 @@ export default function AccessGrantsPanel({ profiles }: { profiles: Array<{ id: 
     <section className="mb-5 space-y-3 rounded-xl border bg-white p-4">
       <h2 className="font-semibold">Доступ брокеров к чужим карточкам</h2>
       <label className="flex flex-wrap items-center gap-3 text-sm">Брокер
-        <select value={profile} disabled={busy} className="h-9 rounded-lg border px-2" onChange={e => {
-          setProfile(e.target.value); setRows([]); setSelected(undefined); setError("");
+        <Select aria-label="Брокер" value={profile} disabled={busy} className="w-auto max-w-full" onChange={next => {
+          setProfile(next); setRows([]); setSelected(undefined); setError("");
         }}>
-          <option value="">Выберите брокера</option>
-          {profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
+          <SelectOption value="">Выберите брокера</SelectOption>
+          {profiles.map(p => <SelectOption key={p.id} value={p.id}>{p.name}</SelectOption>)}
+        </Select>
       </label>
       {profile && <>
         <DealCatalogLookup key={profile} grants onSelect={hit => {

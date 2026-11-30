@@ -1,5 +1,6 @@
 "use client";
 
+import { Select as PickerSelect, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, useMemo } from "react";
 import { useEscapeKey } from "@/lib/use-escape";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,7 @@ import { SHYMKENT_DISTRICTS, SHYMKENT_JK } from "@/lib/shymkent";
 import { useProfile, profileName } from "@/lib/profile-context";
 import type { OwnerCategory } from "@/components/dashboard/OwnerCategorySelector";
 import { todayLocalISO } from "@/lib/format";
-import { ChevronDown, X } from "lucide-react";
+import { X } from "lucide-react";
 
 function toDateInputValue(v: string): string {
   const m = (v || "").match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
@@ -36,19 +37,10 @@ function fromDateInputValue(v: string): string {
 
 function Select({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: string[] }) {
   return (
-    <div className="relative w-full">
-      <select
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        className="w-full h-9 appearance-none rounded-lg border border-gray-200 bg-white px-3 pr-8 text-sm outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500"
-      >
-        <option value="">{label}</option>
-        {options.map(opt => (
-          <option key={opt} value={opt}>{opt}</option>
-        ))}
-      </select>
-      <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
-    </div>
+    <PickerSelect value={value} onChange={onChange}>
+      <SelectOption value="">{label}</SelectOption>
+      {options.map(opt => <SelectOption key={opt} value={opt}>{opt}</SelectOption>)}
+    </PickerSelect>
   );
 }
 
@@ -132,7 +124,7 @@ export default function OwnerFormModal({ owner, category, onClose, onSave }: { o
               <label className="text-xs text-gray-500 mb-1 block">Адрес</label>
               <AddressAutocomplete value={address} onChange={setAddress} placeholder="г. Шымкент, ул., дом" />
             </div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Дата обращения</label><Input type="date" value={date} onChange={e => setDate(e.target.value)} className="text-sm" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Дата обращения</label><DatePicker aria-label="Дата обращения" value={date} onChange={setDate} /></div>
             {category === "kvartiry" && (
               <>
                 <div>
@@ -170,10 +162,10 @@ export default function OwnerFormModal({ owner, category, onClose, onSave }: { o
                 <label className="text-xs text-gray-500 mb-1 block">Площадь</label>
                 <div className="flex gap-2">
                   <Input value={area} onChange={e => setArea(e.target.value)} type="number" placeholder="10" className="text-sm" />
-                  <select value={areaUnit} onChange={e => setAreaUnit(e.target.value)} className="h-9 rounded-lg border px-2 text-sm shrink-0">
-                    <option value="сот">Сотки</option>
-                    <option value="га">Гектары</option>
-                  </select>
+                  <PickerSelect aria-label="Площадь" value={areaUnit} onChange={setAreaUnit} className="w-auto shrink-0">
+                    <SelectOption value="сот">Сотки</SelectOption>
+                    <SelectOption value="га">Гектары</SelectOption>
+                  </PickerSelect>
                 </div>
               </div>
             )}

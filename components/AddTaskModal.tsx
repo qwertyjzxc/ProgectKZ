@@ -1,4 +1,6 @@
 "use client";
+import DatePicker from "@/components/DatePicker";
+import { Select, SelectOption } from "@/components/ui/select";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -80,20 +82,20 @@ export default function AddTaskModal({ onClose, onAdd }: { onClose: () => void; 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Дата обращения</label>
-              <Input type="datetime-local" value={createdDate} onChange={e => setCreatedDate(e.target.value)} className="text-sm" />
+              <DatePicker aria-label="Дата создания задачи" withTime value={createdDate} onChange={setCreatedDate} />
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Выполнить до</label>
-              <Input type="datetime-local" value={dueDate} onChange={e => setDueDate(e.target.value)} className="text-sm" />
+              <DatePicker aria-label="Срок выполнения" withTime value={dueDate} onChange={setDueDate} />
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Срочность</label>
               <div className="relative">
-                <select value={priority} onChange={e => setPriority(e.target.value)} className="w-full h-9 appearance-none rounded-lg border border-gray-200 bg-white px-3 pr-8 text-sm outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500">
-                  <option>Высокий</option><option>Средний</option><option>Низкий</option>
-                </select>
+                <Select aria-label="Срочность" value={priority} onChange={setPriority}>
+                  <SelectOption>Высокий</SelectOption><SelectOption>Средний</SelectOption><SelectOption>Низкий</SelectOption>
+                </Select>
                 <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
               </div>
             </div>

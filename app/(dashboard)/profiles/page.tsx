@@ -1,4 +1,5 @@
 "use client";
+import { Select, SelectOption } from "@/components/ui/select";
 import AccessGrantsPanel from "@/components/dashboard/AccessGrantsPanel";
 
 import { useState, useEffect, useCallback } from "react";
@@ -88,11 +89,11 @@ function CreateUserModal({ onClose, onSave }: { onClose: () => void; onSave: () 
           </div>
           <div><label className="text-xs text-gray-500 mb-1 block">Email</label><Input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="ivan@example.com" className="text-sm" /></div>
           <div><label className="text-xs text-gray-500 mb-1 block">Роль</label>
-            <select value={role} onChange={e => setRole(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm">
-              <option value="user">Сотрудник</option>
-              <option value="manager">Руководитель</option>
-              <option value="admin">Администратор</option>
-            </select>
+            <Select aria-label="Роль" value={role} onChange={setRole}>
+              <SelectOption value="user">Сотрудник</SelectOption>
+              <SelectOption value="manager">Руководитель</SelectOption>
+              <SelectOption value="admin">Администратор</SelectOption>
+            </Select>
           </div>
           <p className="text-[11px] text-gray-400">Обязательны только логин и пароль.</p>
           {error && <p className="text-red-500 text-sm">{error}</p>}
@@ -163,11 +164,11 @@ function ProfileFormModal({ profile, onClose, onSave }: { profile: Profile; onCl
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Роль</label>
-            <select value={role} onChange={e => setRole(e.target.value)} className="w-full border rounded-lg px-3 py-2 text-sm">
-              <option value="user">Сотрудник</option>
-              <option value="manager">Руководитель</option>
-              <option value="admin">Администратор</option>
-            </select>
+            <Select aria-label="Роль" value={role} onChange={setRole}>
+              <SelectOption value="user">Сотрудник</SelectOption>
+              <SelectOption value="manager">Руководитель</SelectOption>
+              <SelectOption value="admin">Администратор</SelectOption>
+            </Select>
           </div>
           <div className="flex gap-3 pt-2">
             <Button type="button" variant="outline" className="flex-1" onClick={onClose}>Отмена</Button>
@@ -294,7 +295,7 @@ function ProfileCard({ profile, onEdit, onDelete }: { profile: Profile; onEdit: 
                 onClick={togglePassword}
                 className="text-gray-400 hover:text-gray-600 ml-auto"
                 title={showPassword ? "Скрыть пароль" : "Показать пароль"}
-              >
+>
                 {loadingPass ? <Loader2 className="w-4 h-4 animate-spin" /> : showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </p>
@@ -400,7 +401,7 @@ export default function ProfilesPage() {
               profile={p}
               onEdit={() => setEditProfile(p)}
               onDelete={() => setDeleteProfile(p)}
-            />
+ />
           ))}
         </div>
       )}

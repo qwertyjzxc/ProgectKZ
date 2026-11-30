@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -176,30 +177,30 @@ function DealsDoneBlock({ deals }: { deals: DealItem[] }) {
       {deals.length === 0 ? (
         <p className="text-sm text-gray-400">Завершённых сделок пока нет</p>
       ) : (
-        <div className="overflow-x-auto -mx-1">
-          <table className="w-full text-sm min-w-[560px]">
+        <TableFrame scrollClassName="max-h-none">
+          <DataTable className="min-w-[560px] text-left">
             <thead>
-              <tr className="text-left text-xs text-gray-400">
-                <th className="font-medium px-3 pb-2">Клиент</th>
-                <th className="font-medium px-3 pb-2">Тип недвижимости</th>
-                <th className="font-medium px-3 pb-2 text-right">Комиссия</th>
-                <th className="font-medium px-3 pb-2">Дата завершения</th>
-                <th className="font-medium px-3 pb-2">Ответственный</th>
+              <tr className="text-left">
+                <th>Клиент</th>
+                <th>Тип недвижимости</th>
+                <th className="text-right">Комиссия</th>
+                <th>Дата завершения</th>
+                <th>Ответственный</th>
               </tr>
             </thead>
             <tbody>
               {deals.map(d => (
-                <tr key={d.type + d.id} className="border-t border-gray-100 hover:bg-gray-50">
-                  <td className="px-3 py-2 max-w-[160px] truncate"><Link href={d.href} className="font-medium text-gray-900 hover:text-blue-600">{d.client}</Link></td>
-                  <td className="px-3 py-2 text-gray-600">{d.type}</td>
-                  <td className="px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap">{d.commission ? formatMoney(d.commission) : "—"}</td>
-                  <td className="px-3 py-2 text-gray-600 whitespace-nowrap">{d.completion_date ? formatDateOnly(d.completion_date) : "—"}</td>
-                  <td className="px-3 py-2 text-gray-600 truncate max-w-[140px]">{d.responsible || "—"}</td>
+                <tr key={d.type + d.id}>
+                  <td className="max-w-[160px] truncate"><Link href={d.href} className="font-medium text-gray-900 hover:text-blue-600">{d.client}</Link></td>
+                  <td className="text-gray-600">{d.type}</td>
+                  <td className="text-right font-semibold tabular-nums whitespace-nowrap">{d.commission ? formatMoney(d.commission) : "—"}</td>
+                  <td className="text-gray-600 whitespace-nowrap">{d.completion_date ? formatDateOnly(d.completion_date) : "—"}</td>
+                  <td className="text-gray-600 truncate max-w-[140px]">{d.responsible || "—"}</td>
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+          </DataTable>
+        </TableFrame>
       )}
     </Card>
   );

@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Plus, X } from "lucide-react";
+import { SuggestionPopup } from "@/components/ui/suggestion-popup";
+import { pickerTrigger, popupOption } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 
 interface ComboboxProps {
   value: string;
@@ -15,6 +18,7 @@ export default function Combobox({ value, onChange, options, placeholder = "" }:
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const allOptions = useMemo(() => {
     if (!value || options.includes(value)) return options;
@@ -57,6 +61,7 @@ export default function Combobox({ value, onChange, options, placeholder = "" }:
   return (
     <div ref={wrapRef} className="relative">
       <input
+        ref={inputRef}
         value={open ? query : value}
         onChange={e => {
           setQuery(e.target.value);
@@ -73,6 +78,7 @@ export default function Combobox({ value, onChange, options, placeholder = "" }:
         }}
         onKeyDown={e => {
           if (e.key === "Escape") {
+            if (open) { e.preventDefault(); e.stopPropagation(); }
             setOpen(false);
             setQuery(value);
           } else if (e.key === "ArrowDown") {
@@ -91,7 +97,7 @@ export default function Combobox({ value, onChange, options, placeholder = "" }:
           }
         }}
         placeholder={placeholder}
-        className="w-full h-9 rounded-lg border px-3 pr-9 text-sm outline-none transition-colors focus:ring-2 focus:ring-blue-500"
+        className={cn(pickerTrigger, "pr-9")}
       />
       {value && (
         <button
@@ -108,8 +114,7 @@ export default function Combobox({ value, onChange, options, placeholder = "" }:
         </button>
       )}
       <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
-      {open && (
-        <ul className="absolute left-0 right-0 z-20 mt-1 max-h-52 overflow-auto rounded-lg border border-gray-200 bg-white shadow-lg py-1 text-sm">
+      <SuggestionPopup anchor={inputRef} open={open}>
           {filtered.length === 0 ? (
             <li className="px-3 py-2 text-gray-400 flex items-center gap-1.5">
               <Plus className="w-3.5 h-3.5 shrink-0" />
@@ -124,18 +129,17 @@ export default function Combobox({ value, onChange, options, placeholder = "" }:
                   select(opt);
                 }}
                 onMouseEnter={() => setActive(i)}
-                className={
-                  "px-3 py-2 cursor-pointer flex items-center justify-between gap-2 " +
+                className={cn(popupOption,
+                  "px-2.5 py-2 cursor-pointer flex items-center justify-between gap-2",
                   (i === active ? "bg-blue-50 text-blue-700" : "text-gray-800")
-                }
+                )}
               >
                 {opt}
                 {opt === value && <Check className="w-3.5 h-3.5 text-blue-600 shrink-0" />}
               </li>
             ))
           )}
-        </ul>
-      )}
+      </SuggestionPopup>
     </div>
   );
 }

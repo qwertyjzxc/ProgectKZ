@@ -1,5 +1,7 @@
 "use client";
 
+import DatePicker from "@/components/DatePicker";
+import { Select, SelectOption } from "@/components/ui/select";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,15 +61,15 @@ export default function ClientObjectEditor({ item, initialStatus, busy, error, o
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="space-y-1 text-xs text-gray-700">
           Статус объекта
-          <select value={status} onChange={e => setStatus(e.target.value as ClientObjectStatus)}
-            className="block h-9 w-full rounded-lg border bg-white px-2 text-sm">
-            {Object.entries(CLIENT_OBJECT_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          <Select aria-label="Статус объекта" value={status} onChange={next => setStatus(next as ClientObjectStatus)}
+>
+            {Object.entries(CLIENT_OBJECT_STATUS_LABELS).map(([value, label]) => <SelectOption key={value} value={value}>{label}</SelectOption>)}
+          </Select>
         </label>
         {showDate && (
           <label className="space-y-1 text-xs text-gray-700">
             Дата и время просмотра (Алматы)
-            <Input type="datetime-local" required={status === "viewing_scheduled"} value={date} onChange={e => setDate(e.target.value)} />
+            <DatePicker aria-label="Дата просмотра (Алматы)" withTime required={status === "viewing_scheduled"} value={date} onChange={setDate} />
           </label>
         )}
       </div>
@@ -94,11 +96,11 @@ export default function ClientObjectEditor({ item, initialStatus, busy, error, o
           {createTask && (
             <label className="block space-y-1 text-xs text-gray-700">
               Ответственный за новую задачу
-              <select required value={assigneeId} onChange={e => setAssigneeId(e.target.value)}
-                className="block h-9 w-full rounded-lg border bg-white px-2 text-sm">
-                <option value="">Выберите сотрудника</option>
-                {allProfiles.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>{profileName(p) || p.username}</option>)}
-              </select>
+              <Select aria-label="Ответственный за новую задачу" value={assigneeId} onChange={setAssigneeId}
+>
+                <SelectOption value="">Выберите сотрудника</SelectOption>
+                {allProfiles.filter(p => p.is_active).map(p => <SelectOption key={p.id} value={p.id}>{profileName(p) || p.username}</SelectOption>)}
+              </Select>
             </label>
           )}
         </div>
@@ -106,7 +108,7 @@ export default function ClientObjectEditor({ item, initialStatus, busy, error, o
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onCancel}>Отмена</Button>
-        <Button type="submit" size="sm" disabled={busy}>{busy ? "Сохранение…" : "Сохранить"}</Button>
+        <Button type="submit" size="sm" disabled={busy || (status === "viewing_scheduled" && (!date || (createTask && !assigneeId)))}>{busy ? "Сохранение…" : "Сохранить"}</Button>
       </div>
     </form>
   );

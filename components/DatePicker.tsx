@@ -1,156 +1,209 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Calendar } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Select, SelectOption } from "@/components/ui/select";
+import { pickerTrigger, popupOption, popupSurface, usePopover } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 
 const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
 const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const DATE_LABEL = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+const TIME_PATTERN = "(?:[01][0-9]|2[0-3]):[0-5][0-9]";
+const TIME = new RegExp(`^${TIME_PATTERN}$`);
 
 interface DatePickerProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  className?: string;
+  withTime?: boolean;
+  required?: boolean;
+  "aria-label"?: string;
 }
 
-function toISOInput(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+function calendarDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(value + "T00:00:00");
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export default function DatePicker({ value, onChange, placeholder = "" }: DatePickerProps) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
+function dateKey(date: Date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((part, i) => String(part).padStart(i ? 2 : 4, "0")).join("-");
+}
 
-  const base = value ? new Date(value + "T00:00:00") : new Date();
-  const [viewYear, setViewYear] = useState(base.getFullYear());
-  const [viewMonth, setViewMonth] = useState(base.getMonth());
+export default function DatePicker({
+  value, onChange, placeholder = "Выберите дату", className, withTime = false, required, "aria-label": label,
+}: DatePickerProps) {
+  const [day = "", storedTime = ""] = value.split("T");
+  const selected = calendarDate(day);
+  const today = new Date();
+  const [month, setMonth] = useState(() => selected ?? today);
+  const [loaded, setLoaded] = useState(false);
+  const [timeDraft, setTimeDraft] = useState<{ base: string; text: string }>();
+  const time = timeDraft?.base === value ? timeDraft.text : storedTime.slice(0, 5);
+  const { id, open, setAnchor, setPanel, getPanel, show: showPopover, hide: hidePopover, onToggle } = usePopover({ heightLimit: 380 });
+  const focusDate = useRef("");
+  const timeRef = useRef<HTMLInputElement>(null);
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const firstDay = new Date(year, monthIndex, 1);
+  const offset = (firstDay.getDay() + 6) % 7;
+  const days = Array.from({ length: 42 }, (_, index) => new Date(year, monthIndex, index - offset + 1));
+  const firstYear = Math.min(1900, year);
+  const lastYear = Math.max(today.getFullYear() + 20, year);
 
-  useEffect(() => {
-    const onDocMouseDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDocMouseDown);
-    return () => document.removeEventListener("mousedown", onDocMouseDown);
-  }, []);
+  useLayoutEffect(() => {
+    if (!open || !focusDate.current) return;
+    getPanel()?.querySelector<HTMLButtonElement>(`[data-date="${focusDate.current}"]`)?.focus();
+    focusDate.current = "";
+  }, [month, open, getPanel]);
 
-  const selected = value ? new Date(value + "T00:00:00") : null;
+  function pick(date: Date) {
+    const nextTime = TIME.test(time) ? time : "00:00";
+    onChange(dateKey(date) + (withTime ? "T" + nextTime : ""));
+    setTimeDraft(undefined);
+    hidePopover(!withTime);
+    if (withTime) timeRef.current?.focus();
+  }
 
-  const prevMonth = () => {
-    if (viewMonth === 0) {
-      setViewMonth(11);
-      setViewYear(y => y - 1);
-    } else {
-      setViewMonth(m => m - 1);
+  function show() {
+    if (open) {
+      hidePopover(true);
+      return;
     }
-  };
-  const nextMonth = () => {
-    if (viewMonth === 11) {
-      setViewMonth(0);
-      setViewYear(y => y + 1);
+    const next = selected ?? today;
+    focusDate.current = dateKey(next);
+    flushSync(() => {
+      setLoaded(true);
+      setMonth(next);
+    });
+    showPopover();
+  }
+
+  function moveDay(event: KeyboardEvent<HTMLButtonElement>, date: Date) {
+    const weekDay = (date.getDay() + 6) % 7;
+    const steps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -weekDay, End: 6 - weekDay };
+    if (!(event.key in steps)) return;
+    event.preventDefault();
+    const next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + steps[event.key]);
+    if (next.getMonth() !== monthIndex) {
+      focusDate.current = dateKey(next);
+      setMonth(next);
     } else {
-      setViewMonth(m => m + 1);
+      getPanel()?.querySelector<HTMLButtonElement>(`[data-date="${dateKey(next)}"]`)?.focus();
     }
-  };
+  }
 
-  const firstDay = new Date(viewYear, viewMonth, 1);
-  const startOffset = (firstDay.getDay() + 6) % 7;
-  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-  const cells: (Date | null)[] = [];
-  for (let i = 0; i < startOffset; i++) cells.push(null);
-  for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(viewYear, viewMonth, d));
-  while (cells.length % 7 !== 0) cells.push(null);
-
-  const isToday = (d: Date) => {
-    const t = new Date();
-    return d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth() && d.getDate() === t.getDate();
-  };
-  const isSelected = (d: Date) =>
-    selected && d.getFullYear() === selected.getFullYear() && d.getMonth() === selected.getMonth() && d.getDate() === selected.getDate();
-
-  const display = value ? new Date(value + "T00:00:00").toLocaleDateString("ru-RU") : "";
+  const trigger = (
+    <button
+      ref={setAnchor}
+      type="button"
+      className={cn(pickerTrigger, !selected && "text-muted-foreground", className)}
+      data-slot="date-picker-trigger"
+      aria-label={label}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-controls={id}
+      onClick={show}
+    >
+      <CalendarDays className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="truncate">{selected ? selected.toLocaleDateString("ru-RU") : placeholder}</span>
+    </button>
+  );
 
   return (
-    <div ref={wrapRef} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen(o => !o)}
-        className="flex w-full h-9 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-left text-sm text-gray-700 outline-none transition-colors hover:border-gray-300 focus:ring-2 focus:ring-blue-500"
-      >
-        <Calendar className="w-4 h-4 text-gray-400 shrink-0" />
-        <span className={value ? "text-gray-800" : "text-gray-400"}>{display || placeholder}</span>
-      </button>
-      {open && (
-        <div className="absolute left-0 z-30 mt-1 w-64 rounded-lg border border-gray-200 bg-white p-2 shadow-lg">
-          <div className="flex items-center justify-between mb-1 px-1">
-            <button
-              type="button"
-              onClick={prevMonth}
-              className="w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <div className="text-sm font-medium text-gray-800">
-              {MONTHS[viewMonth]} {viewYear}
-            </div>
-            <button
-              type="button"
-              onClick={nextMonth}
-              className="w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="grid grid-cols-7 gap-0.5 mb-1">
-            {WEEKDAYS.map(w => (
-              <div key={w} className="text-center text-[11px] font-medium text-gray-400 py-1">
-                {w}
-              </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-7 gap-0.5">
-            {cells.map((d, i) =>
-              d ? (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => {
-                    onChange(toISOInput(d));
-                    setOpen(false);
-                  }}
-                  className={
-                    "h-8 rounded-md text-sm transition-colors " +
-                    (isSelected(d)
-                      ? "bg-blue-600 text-white font-medium"
-                      : isToday(d)
-                      ? "bg-blue-50 text-blue-700 font-medium hover:bg-blue-100"
-                      : "text-gray-700 hover:bg-gray-100")
-                  }
-                >
-                  {d.getDate()}
-                </button>
-              ) : (
-                <div key={i} />
-              )
-            )}
-          </div>
-          {value && (
-            <div className="mt-2 flex justify-end border-t border-gray-100 pt-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onChange("");
-                  setOpen(false);
-                }}
-                className="text-xs text-red-500 hover:text-red-600"
-              >
-                Очистить
-              </button>
-            </div>
-          )}
+    <>
+      {withTime ? (
+        <div className="flex items-center gap-2">
+          {trigger}
+          <Input
+            ref={timeRef}
+            type="text"
+            inputMode="numeric"
+            aria-label="Время (часы и минуты)"
+            placeholder="ЧЧ:ММ"
+            maxLength={5}
+            pattern={TIME_PATTERN}
+            required={required || !!selected}
+            value={time}
+            className="h-9 w-20 shrink-0 bg-card text-center tabular-nums"
+            onChange={event => {
+              const raw = event.target.value;
+              const digits = raw.replace(/\D/g, "").slice(0, 4);
+              const text = digits.length > 2 ? digits.slice(0, 2) + ":" + digits.slice(2) : digits;
+              setTimeDraft({ base: value, text });
+              if (selected && TIME.test(text)) onChange(day + "T" + text);
+            }}
+          />
         </div>
-      )}
-    </div>
+      ) : trigger}
+      <div
+        ref={setPanel}
+        id={id}
+        popover="auto"
+        role="dialog"
+        aria-label="Календарь"
+        className={cn(popupSurface, "w-[19rem] p-2.5")}
+        onToggle={onToggle}
+        onKeyDown={event => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          hidePopover(true);
+        }}
+      >
+        {loaded && <>
+        <div className="mb-2 grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-1">
+          <button type="button" aria-label="Предыдущий месяц" className={cn(popupOption, "grid size-8 place-items-center")} onClick={() => setMonth(new Date(year, monthIndex - 1, 1))}>
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          </button>
+          <Select value={monthIndex} onChange={value => setMonth(new Date(year, Number(value), 1))} aria-label="Месяц" className="h-8 px-2">
+            {MONTHS.map((name, index) => <SelectOption key={name} value={index}>{name}</SelectOption>)}
+          </Select>
+          <Select value={year} onChange={value => setMonth(new Date(Number(value), monthIndex, 1))} aria-label="Год" className="h-8 w-auto px-2 tabular-nums">
+            {Array.from({ length: lastYear - firstYear + 1 }, (_, i) => <SelectOption key={i} value={firstYear + i}>{firstYear + i}</SelectOption>)}
+          </Select>
+          <button type="button" aria-label="Следующий месяц" className={cn(popupOption, "grid size-8 place-items-center")} onClick={() => setMonth(new Date(year, monthIndex + 1, 1))}>
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+        <div className="grid grid-cols-7 gap-1 text-center" aria-label={MONTHS[monthIndex] + " " + year}>
+          {WEEKDAYS.map(name => <span key={name} className="py-1 text-xs font-medium text-muted-foreground">{name}</span>)}
+          {days.map(date => {
+            const key = dateKey(date);
+            const picked = key === day;
+            const current = key === dateKey(today);
+            const inMonth = date.getMonth() === monthIndex;
+            return (
+              <button
+                key={key}
+                type="button"
+                tabIndex={key === (selected?.getMonth() === monthIndex && selected.getFullYear() === year ? day : dateKey(firstDay)) ? 0 : -1}
+                data-date={key}
+                aria-label={DATE_LABEL.format(date)}
+                aria-pressed={picked}
+                aria-current={current ? "date" : undefined}
+                className={cn(popupOption, "h-8 text-center tabular-nums",
+                  !inMonth && "text-muted-foreground/70",
+                  current && "font-semibold ring-1 ring-inset ring-blue-400/50",
+                  picked && "bg-blue-600 font-semibold text-white hover:bg-blue-700 focus-visible:bg-blue-700 dark:hover:bg-blue-700 dark:focus-visible:bg-blue-700")}
+                onKeyDown={event => moveDay(event, date)}
+                onClick={() => pick(date)}
+              >{date.getDate()}</button>
+            );
+          })}
+        </div>
+        <div className="mt-2 flex items-center justify-between border-t border-border pt-2 text-xs">
+          <button type="button" className="rounded px-2 py-1.5 font-medium text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-accent" onClick={() => pick(today)}>Сегодня</button>
+          {value && <button type="button" className="rounded px-2 py-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => { onChange(""); setTimeDraft(undefined); hidePopover(true); }}>Очистить</button>}
+        </div>
+        </>}
+      </div>
+    </>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { menuSurface } from "@/components/ui/popover";
 import { useState, useEffect, useRef } from "react";
 import { Settings2, RotateCcw } from "lucide-react";
 import { useProfile } from "@/lib/profile-context";
@@ -137,7 +138,7 @@ export default function PillSettingsGear({ statuses, hidden, onToggle, onReset }
       {open && (
         <div
           ref={panelRef}
-          className="fixed w-64 bg-white rounded-xl shadow-xl border z-50 p-2 max-h-80 overflow-y-auto"
+          className={menuSurface + " fixed z-50 max-h-80 w-64 p-2"}
           style={{ top: pos.top, left: pos.left }}
         >
           <div className="flex items-center justify-between px-3 py-2 border-b mb-1 bg-white">

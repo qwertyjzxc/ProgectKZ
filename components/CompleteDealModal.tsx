@@ -1,4 +1,6 @@
 "use client";
+import DatePicker from "@/components/DatePicker";
+import { Select, SelectOption } from "@/components/ui/select";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -189,21 +191,21 @@ export default function CompleteDealModal({
 
           <div className="space-y-2">
             <label htmlFor="deal-object-source" className="text-xs text-gray-500 block">Объект сделки *</label>
-            <select id="deal-object-source" value={mode} onChange={e => setMode(e.target.value as typeof mode)}
-              className="w-full h-9 rounded-lg border px-3 text-sm">
-              <option value="linked">Из подборки клиента</option>
-              <option value="catalog">Найти в каталоге</option>
-              <option value="manual">Ввести адрес вручную</option>
-            </select>
+            <Select id="deal-object-source" value={mode} onChange={next => setMode(next as typeof mode)}
+>
+              <SelectOption value="linked">Из подборки клиента</SelectOption>
+              <SelectOption value="catalog">Найти в каталоге</SelectOption>
+              <SelectOption value="manual">Ввести адрес вручную</SelectOption>
+            </Select>
             {mode === "linked" && (
-              <select aria-label="Объект из подборки" value={linkedId} onChange={e => setLinkedId(e.target.value)}
-                className="w-full h-9 rounded-lg border px-3 text-sm">
-                <option value="">{loadingObjectsError ? "Не удалось загрузить подборку" : !linkedObjects
-                  ? "Загрузка…" : linkedObjects.length ? "Выберите объект" : "В подборке пока нет объектов"}</option>
+              <Select aria-label="Объект из подборки" value={linkedId} onChange={setLinkedId}
+>
+                <SelectOption value="">{loadingObjectsError ? "Не удалось загрузить подборку" : !linkedObjects
+                  ? "Загрузка…" : linkedObjects.length ? "Выберите объект" : "В подборке пока нет объектов"}</SelectOption>
                 {linkedObjects?.map(item => (
-                  <option key={item.id} value={item.id}>{[item.title, item.address].filter(Boolean).join(" · ")}</option>
+                  <SelectOption key={item.id} value={item.id}>{[item.title, item.address].filter(Boolean).join(" · ")}</SelectOption>
                 ))}
-              </select>
+              </Select>
             )}
             {mode === "catalog" && (
               <>
@@ -214,12 +216,12 @@ export default function CompleteDealModal({
             {mode === "manual" && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Input aria-label="Адрес объекта" value={manualAddress} onChange={e => setManualAddress(e.target.value)} placeholder="Адрес объекта" />
-                <select aria-label="Тип недвижимости" value={objectType} onChange={e => setObjectType(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm">
-                  <option>Квартира</option>
-                  <option>Помещение</option>
-                  <option>Дом</option>
-                  <option>Участок</option>
-                </select>
+                <Select aria-label="Тип недвижимости" value={objectType} onChange={setObjectType}>
+                  <SelectOption>Квартира</SelectOption>
+                  <SelectOption>Помещение</SelectOption>
+                  <SelectOption>Дом</SelectOption>
+                  <SelectOption>Участок</SelectOption>
+                </Select>
               </div>
             )}
           </div>
@@ -231,11 +233,11 @@ export default function CompleteDealModal({
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Ответственный брокер *</label>
               {assigned.length === 1 ? <p className="text-sm">{profileName(assigned[0])}</p> : (
-                <select aria-label="Ответственный брокер" value={brokerId} onChange={e => setBrokerId(e.target.value)}
-                  className="w-full h-9 rounded-lg border px-3 text-sm">
-                  <option value="">Выберите сотрудника</option>
-                  {brokers.map(profile => <option key={profile.id} value={profile.id}>{profileName(profile)}</option>)}
-                </select>
+                <Select aria-label="Ответственный брокер" value={brokerId} onChange={setBrokerId}
+>
+                  <SelectOption value="">Выберите сотрудника</SelectOption>
+                  {brokers.map(profile => <SelectOption key={profile.id} value={profile.id}>{profileName(profile)}</SelectOption>)}
+                </Select>
               )}
             </div>
             <div>
@@ -256,28 +258,28 @@ export default function CompleteDealModal({
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Дата договора</label>
-              <Input type="date" value={contractDate} onChange={e => setContractDate(e.target.value)} className="text-sm" />
+              <DatePicker aria-label="Дата подписания договора" value={contractDate} onChange={setContractDate} />
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Статус договора</label>
-              <select value={contractStatus} onChange={e => setContractStatus(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm">
-                <option value="">— Не указано —</option>
-                <option>Не подписан</option>
-                <option>Подписан</option>
-                <option>Истёк</option>
-                <option>Расторгнут</option>
-              </select>
+              <Select aria-label="Статус договора" value={contractStatus} onChange={setContractStatus}>
+                <SelectOption value="">— Не указано —</SelectOption>
+                <SelectOption>Не подписан</SelectOption>
+                <SelectOption>Подписан</SelectOption>
+                <SelectOption>Истёк</SelectOption>
+                <SelectOption>Расторгнут</SelectOption>
+              </Select>
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label>
-              <select value={payment} onChange={e => setPayment(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm">
-                <option value="">— Не указано —</option>
-                {PAYMENT_OPTIONS.map(o => <option key={o}>{o}</option>)}
-              </select>
+              <Select aria-label="Способ оплаты" value={payment} onChange={setPayment}>
+                <SelectOption value="">— Не указано —</SelectOption>
+                {PAYMENT_OPTIONS.map(o => <SelectOption key={o}>{o}</SelectOption>)}
+              </Select>
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Дата завершения *</label>
-              <Input type="date" value={completionDate} onChange={e => setCompletionDate(e.target.value)} className="text-sm" />
+              <DatePicker aria-label="Дата завершения сделки" value={completionDate} onChange={setCompletionDate} />
             </div>
           </div>
           <div className="space-y-2">
@@ -316,10 +318,10 @@ export default function CompleteDealModal({
                   return (
                     <div key={i} className="rounded-lg bg-gray-50 p-2 space-y-2">
                       <div className="flex gap-2 items-center">
-                        <select value={r.kind} onChange={e => updatePart(i, { kind: e.target.value as ParticipantKind, name: "" })} className="h-9 rounded-lg border px-2 text-sm w-32 shrink-0">
-                          <option value="employee">Сотрудник</option>
-                          <option value="external">Внешний</option>
-                        </select>
+                        <Select value={r.kind} onChange={next => updatePart(i, { kind: next as ParticipantKind, name: "" })} className="w-32 shrink-0">
+                          <SelectOption value="employee">Сотрудник</SelectOption>
+                          <SelectOption value="external">Внешний</SelectOption>
+                        </Select>
                         <div className="flex-1 min-w-0">
                           {r.kind === "employee" ? (
                             <Combobox value={r.name} onChange={v => updatePart(i, { name: v })} options={employeeNames} placeholder="Выберите сотрудника" />
@@ -332,9 +334,9 @@ export default function CompleteDealModal({
                         </Button>
                       </div>
                       <div className="flex gap-2 items-center">
-                        <select value={r.role} onChange={e => updatePart(i, { role: e.target.value })} className="h-9 rounded-lg border px-2 text-sm flex-1 min-w-0">
-                          {PARTICIPANT_ROLES.map(o => <option key={o}>{o}</option>)}
-                        </select>
+                        <Select value={r.role} onChange={next => updatePart(i, { role: next })} className="flex-1 min-w-0">
+                          {PARTICIPANT_ROLES.map(o => <SelectOption key={o}>{o}</SelectOption>)}
+                        </Select>
                         <div className="flex items-center gap-1 shrink-0">
                           <Input value={r.percent} onChange={e => updatePart(i, { percent: e.target.value.replace(/[^\d.,]/g, "") })} inputMode="decimal" placeholder="0" className="text-sm w-20 text-right" />
                           <span className="text-sm text-gray-500">%</span>
@@ -347,9 +349,9 @@ export default function CompleteDealModal({
                 <Button type="button" variant="outline" size="sm" onClick={() => setParts(prev => [...prev, { kind: "employee", name: "", role: "Брокер", percent: "" }])} className="gap-1">
                   <Plus className="w-4 h-4" />Добавить участника
                 </Button>
-                <div className={"flex items-center justify-between rounded-lg px-3 py-2 text-sm " + (totalPercent > 100 ? "bg-red-50 text-red-700" : "bg-blue-50 text-blue-800")}>
-                  <span>Компания: <b>{totalPercent > 100 ? "—" : companyPercent + " %"}</b></span>
-                  <b className="tabular-nums">{totalPercent > 100 ? "сумма больше 100%" : formatMoney(companyAmount)}</b>
+                <div className={"flex items-center justify-between rounded-lg px-3 py-2 text-sm " + (totalPercent> 100 ? "bg-red-50 text-red-700" : "bg-blue-50 text-blue-800")}>
+                  <span>Компания: <b>{totalPercent> 100 ? "—" : companyPercent + " %"}</b></span>
+                  <b className="tabular-nums">{totalPercent> 100 ? "сумма больше 100%" : formatMoney(companyAmount)}</b>
                 </div>
               </div>
             )}

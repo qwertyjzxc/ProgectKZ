@@ -1,5 +1,8 @@
 "use client";
 
+import { DataTable, TableFrame } from "@/components/ui/data-table";
+import DatePicker from "@/components/DatePicker";
+import { Select, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
@@ -104,7 +107,7 @@ function AssigneeStack({ assigneeIds, profileMap }: { assigneeIds: number[]; pro
         ) : (
           <span className="flex -space-x-2">
             {profiles.slice(0, 2).map(p => <AvatarCircle key={p.id} profile={p} />)}
-            {profiles.length > 2 && (
+            {profiles.length> 2 && (
               <span className="flex h-5 w-5 items-center justify-center rounded-full bg-gray-200 text-[10px] font-bold text-gray-600 ring-2 ring-white">
                 +{profiles.length - 2}
               </span>
@@ -161,7 +164,7 @@ function TasksContent() {
   const contextQuery = context ? "?" + new URLSearchParams({ entity_table: context.table, entity_id: context.id }) : "";
   const viewParam = searchParams.get("view");
   const [lastViewParam, setLastViewParam] = useState<string | null>(null);
-  if (viewParam && viewParam !== lastViewParam && tasks.length > 0) {
+  if (viewParam && viewParam !== lastViewParam && tasks.length> 0) {
     const target = tasks.find(x => x.id === Number(viewParam));
     if (target) {
       setLastViewParam(viewParam);
@@ -257,7 +260,7 @@ function TasksContent() {
       const ref = taskContextOf(t);
       return ref && taskContextLabel(ref) === filterContext;
     });
-    if (filterAssignees.length > 0) result = result.filter(t => t.assignee_ids.some(id => filterAssignees.includes(id)));
+    if (filterAssignees.length> 0) result = result.filter(t => t.assignee_ids.some(id => filterAssignees.includes(id)));
     // Галочка «Мои задачи»: сначала свои — назначенные текущему профилю
     if (showMineOnly && currentProfile?.id) result = result.filter(t => t.assignee_ids.includes(currentProfile.id));
     if (filterDueDate) {
@@ -268,9 +271,9 @@ function TasksContent() {
         const due = parseFlexibleDate(t.due_date);
         if (isNaN(due)) return filterDueDate === "no-date";
         if (filterDueDate === "no-date") return false;
-        if (filterDueDate === "today") return due >= startOfDay && due < startOfDay + 86400000;
-        if (filterDueDate === "tomorrow") return due >= startOfDay + 86400000 && due < startOfDay + 2 * 86400000;
-        if (filterDueDate === "this-week") return due >= startOfWeek && due < startOfWeek + 7 * 86400000;
+        if (filterDueDate === "today") return due>= startOfDay && due < startOfDay + 86400000;
+        if (filterDueDate === "tomorrow") return due>= startOfDay + 86400000 && due < startOfDay + 2 * 86400000;
+        if (filterDueDate === "this-week") return due>= startOfWeek && due < startOfWeek + 7 * 86400000;
         return true;
       });
     }
@@ -278,7 +281,7 @@ function TasksContent() {
       const from = new Date(filterCreatedFrom + "T00:00:00").getTime();
       result = result.filter(t => {
         const c = parseFlexibleDate(t.created_date);
-        return !isNaN(c) && c >= from;
+        return !isNaN(c) && c>= from;
       });
     }
     if (filterCreatedTo) {
@@ -382,7 +385,7 @@ function TasksContent() {
     }
   };
 
-  const allVisibleSelected = filtered.length > 0 && filtered.every(t => selectedIds.has(t.id));
+  const allVisibleSelected = filtered.length> 0 && filtered.every(t => selectedIds.has(t.id));
   const handleSelectAll = () => {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -413,7 +416,7 @@ function TasksContent() {
 
   const overdueCount = tasks.filter(isTaskOverdue).length;
 
-  const hasFilters = !!(searchQuery || filterPriority || filterStatus || filterContext || filterAssignees.length > 0 || filterDueDate || filterCreatedFrom || filterCreatedTo || showMineOnly);
+  const hasFilters = !!(searchQuery || filterPriority || filterStatus || filterContext || filterAssignees.length> 0 || filterDueDate || filterCreatedFrom || filterCreatedTo || showMineOnly);
   const resetFilters = () => { setSearchQuery(""); setFilterPriority(""); setFilterStatus(""); setFilterContext(""); setFilterAssignees([]); setFilterDueDate(""); setFilterCreatedFrom(""); setFilterCreatedTo(""); setShowMineOnly(false); };
 
   return (
@@ -422,7 +425,7 @@ function TasksContent() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Задачи</h1>
           <p className="text-sm text-gray-500 mt-1">
-            {overdueCount > 0 && <><AlertCircle className="w-3.5 h-3.5 inline mr-1 text-red-500" />{overdueCount} просроченные задачи</>}
+            {overdueCount> 0 && <><AlertCircle className="w-3.5 h-3.5 inline mr-1 text-red-500" />{overdueCount} просроченные задачи</>}
           </p>
         </div>
         <Button className="gap-2 bg-blue-600 hover:bg-blue-700" onClick={() => setShowAdd(true)}>
@@ -439,7 +442,7 @@ function TasksContent() {
           <Input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Поиск по названию, клиенту, описанию..." className="pl-10 h-9 text-sm bg-white" />
           <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
         </div>
-        <Button variant={showFilters || hasFilters ? "default" : "outline"} size="sm" onClick={() => setShowFilters(!showFilters)} className="gap-1"><Filter className="w-4 h-4" />Фильтры{(hasFilters && (filterPriority || filterStatus || filterAssignees.length > 0 || filterDueDate || filterCreatedFrom || filterCreatedTo)) && <span className="ml-1 w-2 h-2 rounded-full bg-blue-500" />}</Button>
+        <Button variant={showFilters || hasFilters ? "default" : "outline"} size="sm" onClick={() => setShowFilters(!showFilters)} className="gap-1"><Filter className="w-4 h-4" />Фильтры{(hasFilters && (filterPriority || filterStatus || filterAssignees.length> 0 || filterDueDate || filterCreatedFrom || filterCreatedTo)) && <span className="ml-1 w-2 h-2 rounded-full bg-blue-500" />}</Button>
         <Button variant={showCompleted ? "default" : "outline"} size="sm" onClick={() => setShowCompleted(!showCompleted)} className="gap-1">
           <CheckSquare className="w-4 h-4" />Архив
         </Button>
@@ -474,9 +477,9 @@ function TasksContent() {
         <div className="mb-4 p-3 bg-white rounded-xl border shadow-sm space-y-3">
           <label className="flex items-center gap-3 text-sm">
             Связанная сущность
-            <select className="h-8 rounded border bg-white px-2" value={filterContext} onChange={e => setFilterContext(e.target.value)}>
-              <option value="">Все</option>{TASK_CONTEXT_KINDS.map(kind => <option key={kind}>{kind}</option>)}
-            </select>
+            <Select aria-label="Связанная сущность" className="h-8 w-auto" value={filterContext} onChange={setFilterContext}>
+              <SelectOption value="">Все</SelectOption>{TASK_CONTEXT_KINDS.map(kind => <SelectOption key={kind}>{kind}</SelectOption>)}
+            </Select>
           </label>
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Приоритет</span>
@@ -484,7 +487,7 @@ function TasksContent() {
               {[{ value: "", label: "Все" }, { value: "Высокий", label: "Высокий" }, { value: "Средний", label: "Средний" }, { value: "Низкий", label: "Низкий" }].map(opt => (
                 <button key={opt.value} onClick={() => setFilterPriority(opt.value)}
                   className={"px-3 py-1.5 rounded-full text-xs font-medium border transition-all " + (filterPriority === opt.value ? "bg-blue-600 text-white border-blue-600 shadow-sm" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300 hover:bg-gray-50")}
-                >{opt.label}{filterPriority === opt.value && <Check className="w-3 h-3 inline ml-1" />}</button>
+>{opt.label}{filterPriority === opt.value && <Check className="w-3 h-3 inline ml-1" />}</button>
               ))}
             </div>
           </div>
@@ -494,7 +497,7 @@ function TasksContent() {
               {[{ value: "", label: "Все" }, { value: "В работе", label: "В работе" }, { value: "Запланировано", label: "Запланировано" }, { value: "Завершено", label: "Завершено" }, { value: "Просрочено", label: "Просрочено" }].map(opt => (
                 <button key={opt.value} onClick={() => setFilterStatus(opt.value)}
                   className={"px-3 py-1.5 rounded-full text-xs font-medium border transition-all " + (filterStatus === opt.value ? "bg-blue-600 text-white border-blue-600 shadow-sm" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300 hover:bg-gray-50")}
-                >{opt.label}{filterStatus === opt.value && <Check className="w-3 h-3 inline ml-1" />}</button>
+>{opt.label}{filterStatus === opt.value && <Check className="w-3 h-3 inline ml-1" />}</button>
               ))}
             </div>
           </div>
@@ -510,16 +513,16 @@ function TasksContent() {
               {[{ value: "", label: "Все" }, { value: "today", label: "Сегодня" }, { value: "tomorrow", label: "Завтра" }, { value: "this-week", label: "На этой неделе" }, { value: "no-date", label: "Без срока" }].map(opt => (
                 <button key={opt.value} onClick={() => setFilterDueDate(opt.value)}
                   className={"px-3 py-1.5 rounded-full text-xs font-medium border transition-all " + (filterDueDate === opt.value ? "bg-blue-600 text-white border-blue-600 shadow-sm" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300 hover:bg-gray-50")}
-                >{opt.label}{filterDueDate === opt.value && <Check className="w-3 h-3 inline ml-1" />}</button>
+>{opt.label}{filterDueDate === opt.value && <Check className="w-3 h-3 inline ml-1" />}</button>
               ))}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Создана</span>
             <div className="flex items-center gap-2">
-              <Input type="date" value={filterCreatedFrom} onChange={e => setFilterCreatedFrom(e.target.value)} className="w-40 text-sm h-8" />
+              <DatePicker aria-label="Дата создания от" value={filterCreatedFrom} onChange={setFilterCreatedFrom} className="w-40 h-8" />
               <span className="text-xs text-gray-400">—</span>
-              <Input type="date" value={filterCreatedTo} onChange={e => setFilterCreatedTo(e.target.value)} className="w-40 text-sm h-8" />
+              <DatePicker aria-label="Дата создания до" value={filterCreatedTo} onChange={setFilterCreatedTo} className="w-40 h-8" />
             </div>
           </div>
           {hasFilters && (
@@ -545,9 +548,13 @@ function TasksContent() {
       )}
 
       {!loading && !error && (
-        <div className="bg-white rounded-xl shadow-sm border">
-          <div className="table-scroll overflow-y-auto max-h-[60vh]">
-          <table className="w-full table-fixed text-center">
+        <TableFrame scrollClassName="max-h-[60vh]" footer={
+            <div className="border-t bg-gray-50/50 px-4 py-2 text-xs text-gray-400">
+            Показано: {filtered.length} из {tasks.length} задач
+            {hasFilters && <button onClick={resetFilters} className="ml-3 text-blue-500 hover:text-blue-600">Сбросить всё</button>}
+          </div>
+          }>
+          <DataTable className="table-fixed min-w-[760px]">
             <colgroup>
               <col className="w-[4%]" />
               <col className="w-[30%]" />
@@ -559,15 +566,15 @@ function TasksContent() {
               <col className="w-[5%]" />
             </colgroup>
             <thead>
-              <tr className="bg-gray-100">
-                <th className="px-2 py-3 rounded-tl-xl sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300"></th>
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide text-left sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Задача</th>
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Исполнитель</th>
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Создана</th>
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Срок</th>
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Приоритет</th>
-                <th className="px-3 py-3 text-xs font-semibold text-gray-600 uppercase tracking-wide sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">Статус</th>
-                <th className="px-2 py-3 rounded-tr-xl sticky top-0 bg-gray-100 z-10 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-gray-300">
+              <tr>
+                <th></th>
+                <th className="text-left">Задача</th>
+                <th>Исполнитель</th>
+                <th>Создана</th>
+                <th>Срок</th>
+                <th>Приоритет</th>
+                <th>Статус</th>
+                <th>
                   {deleteMode && (
                     <button onClick={handleSelectAll} className="text-gray-500 hover:text-blue-600 transition-colors" title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
                       {allVisibleSelected ? <CheckSquare className="w-4 h-4 text-blue-600" /> : <Square className="w-4 h-4" />}
@@ -576,13 +583,13 @@ function TasksContent() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 [&>tr:last-child>td:first-child]:rounded-bl-xl [&>tr:last-child>td:last-child]:rounded-br-xl">
+            <tbody>
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-6 py-16 text-center text-gray-400">
                     <p className="text-lg">Нет задач</p>
                     <p className="text-sm mt-1">{tasks.length === 0 ? "Нажмите «Новая задача»" : "Попробуйте изменить фильтры"}</p>
-                    {tasks.length > 0 && <button onClick={resetFilters} className="mt-2 text-blue-500 hover:text-blue-600 text-sm">Сбросить фильтры</button>}
+                    {tasks.length> 0 && <button onClick={resetFilters} className="mt-2 text-blue-500 hover:text-blue-600 text-sm">Сбросить фильтры</button>}
                   </td>
                 </tr>
               )}
@@ -597,66 +604,64 @@ function TasksContent() {
                         onPointerEnter={() => handleRowPointerEnter(t.id)}
                         className={
                           (deleteMode ? "cursor-pointer " : "") +
-                          (selectedIds.has(t.id) ? "bg-red-100 hover:bg-red-200 " : deleteMode ? "hover:bg-red-100/50 " : "hover:bg-gray-50/60 ") +
-                          "transition-colors group"
+                          (selectedIds.has(t.id) ? "bg-red-100 hover:bg-red-200 " : deleteMode ? "hover:bg-red-100/50 " : "hover:bg-blue-50 ") +
+                          "group"
                         }
-                      >
-                        <td className="px-2 py-3">
+>
+                        <td className="px-2">
                           {!deleteMode && (
                             <button
                               onClick={() => toggleStatus(t.id, t.status)}
                               title={t.status === "Завершено" ? "Вернуть в работу" : "Завершить"}
                               className={"mx-auto w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all " + (t.status === "Завершено" ? "bg-blue-500 border-blue-500" : "border-gray-300 hover:border-blue-400")}
-                            >
+>
                               {t.status === "Завершено" && <CheckCircle2 className="w-3.5 h-3.5 text-white" />}
                             </button>
                           )}
                         </td>
-                        <td className="px-3 py-3 text-left min-w-0">
+                        <td className="text-left min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <p className={"text-sm font-medium " + (t.status === "Завершено" ? "text-gray-400 line-through" : "text-gray-900")}>{t.title}</p>
-                            {t.status === "Завершено" && (
-                              <span className="text-[10px] text-gray-400 bg-gray-100 rounded px-1.5 py-0.5">удалится через 10 мин</span>
-                            )}
+
                           </div>
                           {t.description && (
                             <p className={"text-xs mt-0.5 " + (t.status === "Завершено" ? "text-gray-300" : "text-gray-500")}>{t.description}</p>
                           )}
                           {t.client && <p className="text-xs text-gray-500 mt-0.5">{taskContextOf(t) ? taskContextLabel(taskContextOf(t)!) : "Контекст"} · {t.client}</p>}
                         </td>
-                        <td className="px-3 py-3">
+                        <td>
                           <div className="flex justify-center">
                             <AssigneeStack assigneeIds={t.assignee_ids} profileMap={profileMap} />
                           </div>
                         </td>
-                        <td className="px-3 py-3 text-xs text-gray-500">
+                        <td className="text-xs text-gray-500">
                           {t.created_date ? <span className="flex items-center justify-center gap-1"><Clock className="w-3 h-3 text-gray-400" />{formatDisplay(t.created_date)}</span> : <span className="text-gray-300">—</span>}
                         </td>
-                        <td className="px-3 py-3 text-xs">
+                        <td className="text-xs">
                           {t.due_date ? (
                             <span className={"flex items-center justify-center gap-1 " + (overdue && t.status !== "Завершено" ? "text-red-500 font-medium" : "text-gray-500")}>
                               <Calendar className="w-3 h-3" />{formatDisplay(t.due_date)}
                             </span>
                           ) : <span className="text-gray-300">—</span>}
                         </td>
-                        <td className="px-3 py-3">
+                        <td>
                           <div className="flex justify-center">
                             <Badge className={"text-xs shrink-0 " + (priorityColors[t.priority] || "")}>{t.priority}</Badge>
                           </div>
                         </td>
-                        <td className="px-3 py-3">
+                        <td>
                           <div className="flex justify-center">
                             <Badge className={"text-xs shrink-0 " + (statusColors[displayStatus] || "")}>{displayStatus}</Badge>
                           </div>
                         </td>
-                        <td className="px-2 py-3">
+                        <td className="px-2">
                           {deleteMode ? (
                             <button
                               onPointerDown={e => e.stopPropagation()}
                               onContextMenu={e => e.stopPropagation()}
                               onClick={e => { e.stopPropagation(); toggleSelect(t.id); }}
                               className="mx-auto block text-gray-500 hover:text-blue-600 transition-colors"
-                            >
+>
                               {selectedIds.has(t.id) ? <CheckSquare className="w-4 h-4 text-red-500" /> : <Square className="w-4 h-4" />}
                             </button>
                           ) : (
@@ -675,13 +680,8 @@ function TasksContent() {
                     );
                   })}
               </tbody>
-          </table>
-          </div>
-          <div className="border-t bg-gray-50/50 px-4 py-2 text-xs text-gray-400">
-            Показано: {filtered.length} из {tasks.length} задач
-            {hasFilters && <button onClick={resetFilters} className="ml-3 text-blue-500 hover:text-blue-600">Сбросить всё</button>}
-          </div>
-        </div>
+          </DataTable>
+        </TableFrame>
       )}
 
       {showAdd && <AddTaskModalDyn onClose={() => setShowAdd(false)} onAdd={handleAdd} />}
@@ -696,7 +696,7 @@ function TasksContent() {
         cancelLabel="Отмена"
         onConfirm={handleBulkDelete}
         onCancel={() => setConfirmDelete(false)}
-      />
+ />
 
       <ConfirmDialog
         open={!!confirmComplete}
@@ -706,7 +706,7 @@ function TasksContent() {
         cancelLabel="Отмена"
         onConfirm={() => confirmComplete && doToggleStatus(confirmComplete.id, confirmComplete.currentStatus)}
         onCancel={() => setConfirmComplete(null)}
-      />
+ />
     </div>
   );
 }

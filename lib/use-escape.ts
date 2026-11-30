@@ -11,7 +11,7 @@ function ensureListening() {
   if (listening || typeof document === "undefined") return;
   listening = true;
   document.addEventListener("keydown", (e: KeyboardEvent) => {
-    if (e.key === "Escape") stack[stack.length - 1]?.();
+    if (e.key === "Escape" && !e.defaultPrevented) stack[stack.length - 1]?.();
   });
 }
 

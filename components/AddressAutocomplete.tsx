@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Loader2, MapPin, X } from "lucide-react";
+import { SuggestionPopup } from "@/components/ui/suggestion-popup";
+import { pickerTrigger, popupOption } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 
 interface Suggestion {
   title: string;
@@ -22,6 +25,7 @@ export default function AddressAutocomplete({ value, onChange, placeholder = "" 
   const [error, setError] = useState(false);
   const [active, setActive] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const reqIdRef = useRef(0);
 
   useEffect(() => {
@@ -89,6 +93,7 @@ export default function AddressAutocomplete({ value, onChange, placeholder = "" 
   return (
     <div ref={wrapRef} className="relative">
       <input
+        ref={inputRef}
         value={open ? query : value}
         onChange={e => {
           setQuery(e.target.value);
@@ -106,6 +111,7 @@ export default function AddressAutocomplete({ value, onChange, placeholder = "" 
         }}
         onKeyDown={e => {
           if (e.key === "Escape") {
+            if (open) { e.preventDefault(); e.stopPropagation(); }
             setOpen(false);
             setQuery(value);
           } else if (e.key === "ArrowDown") {
@@ -124,7 +130,7 @@ export default function AddressAutocomplete({ value, onChange, placeholder = "" 
           }
         }}
         placeholder={placeholder}
-        className="w-full h-9 rounded-lg border px-3 pr-9 text-sm outline-none transition-colors focus:ring-2 focus:ring-blue-500"
+        className={cn(pickerTrigger, "pr-9")}
       />
       {value && (
         <button
@@ -141,8 +147,7 @@ export default function AddressAutocomplete({ value, onChange, placeholder = "" 
         </button>
       )}
       <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
-      {open && (
-        <ul className="absolute left-0 right-0 z-20 mt-1 max-h-52 overflow-auto rounded-lg border border-gray-200 bg-white shadow-lg py-1 text-sm">
+      <SuggestionPopup anchor={inputRef} open={open}>
           {loading ? (
             <li className="px-3 py-2 text-gray-400 flex items-center gap-1.5">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />Загрузка подсказок...
@@ -171,18 +176,17 @@ export default function AddressAutocomplete({ value, onChange, placeholder = "" 
                   select(s);
                 }}
                 onMouseEnter={() => setActive(i)}
-                className={
-                  "px-3 py-2 cursor-pointer flex flex-col " +
+                className={cn(popupOption,
+                  "px-2.5 py-2 cursor-pointer flex flex-col",
                   (i === active ? "bg-blue-50" : "")
-                }
+                )}
               >
                 <span className={i === active ? "text-blue-700" : "text-gray-800"}>{s.title}</span>
                 {s.subtitle && <span className="text-xs text-gray-400">{s.subtitle}</span>}
               </li>
             ))
           )}
-        </ul>
-      )}
+      </SuggestionPopup>
     </div>
   );
 }

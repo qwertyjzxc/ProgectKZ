@@ -1,4 +1,5 @@
 "use client";
+import { Select, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -181,12 +182,12 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
                         onClick={() => setDeleteTarget(a)}
                         title="Удалить"
                         className="ml-1 p-0.5 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors align-middle opacity-0 group-hover:opacity-100"
-                      >
+>
                         <Trash2 className="w-3 h-3" />
                       </button>
                     )}
                   </p>
-                  {a.changes && a.changes.length > 0 && (
+                  {a.changes && a.changes.length> 0 && (
                     <div className="mt-1 space-y-0.5 rounded bg-white border border-gray-100 px-2 py-1.5">
                       {a.changes.map(ch => (
                         <p key={ch.field} className="text-[11px] text-gray-500 flex flex-wrap items-baseline gap-x-1">
@@ -209,30 +210,30 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
       <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2"><ImagePlus className="w-5 h-5 text-blue-600" />{isEdit?"Редактировать":"Добавить объект"}</h2>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="md:col-span-2"><label className="text-xs text-gray-500 mb-1 block">Название *</label><Input value={title} onChange={e=>setTitle(e.target.value)} placeholder="2-к квартира, ЖК Комфорт" required className="text-sm" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Тип объекта</label><select value={propType} onChange={e=>setPropType(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не выбрано</option><option>Квартира</option><option>Дом</option><option>Участок</option></select></div>
+        <div><label className="text-xs text-gray-500 mb-1 block">Тип объекта</label><Select aria-label="Тип объекта" value={propType} onChange={next =>setPropType(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Квартира</SelectOption><SelectOption>Дом</SelectOption><SelectOption>Участок</SelectOption></Select></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contractNumber} onChange={e=>setContractNumber(e.target.value)} placeholder="Д-0001" className="text-sm" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label><select value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не указано</option>{paymentOptions.map(o=><option key={o}>{o}</option>)}</select></div>
+        <div><label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label><Select aria-label="Способ оплаты" value={paymentMethod} onChange={next =>setPaymentMethod(next)}><SelectOption value="">Не указано</SelectOption>{paymentOptions.map(o=><SelectOption key={o}>{o}</SelectOption>)}</Select></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Контакты</label><PhoneInput value={contacts} onChange={setContacts} /></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Цена, ₸ *</label><MoneyInput value={price} onChange={setPrice} placeholder="25 000 000" /></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Кол-во комнат</label><Input value={rooms} onChange={e=>setRooms(e.target.value)} type="number" placeholder="2" className="text-sm" /></div>
         <div className="md:col-span-2"><label className="text-xs text-gray-500 mb-1 block">Адрес</label><Input value={address} onChange={e=>setAddress(e.target.value)} placeholder="ул. Абая, 42" className="text-sm" /></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Район</label><Combobox value={district} onChange={setDistrict} options={districtOptions} placeholder="Выберите район Шымкента" /></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Город</label><Input value={city} onChange={e=>setCity(e.target.value)} placeholder="Алматы" className="text-sm" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Статус</label><select value={propStatus} onChange={e=>setPropStatus(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option>Активно</option><option>Продано</option><option>Сдано</option><option>Неактивно</option></select></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Тип дома</label><select value={bType} onChange={e=>setBType(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не выбрано</option><option>Кирпичный</option><option>Монолитный</option><option>Панельный</option></select></div>
+        <div><label className="text-xs text-gray-500 mb-1 block">Статус</label><Select aria-label="Статус" value={propStatus} onChange={next =>setPropStatus(next)}><SelectOption>Активно</SelectOption><SelectOption>Продано</SelectOption><SelectOption>Сдано</SelectOption><SelectOption>Неактивно</SelectOption></Select></div>
+        <div><label className="text-xs text-gray-500 mb-1 block">Тип дома</label><Select aria-label="Тип дома" value={bType} onChange={next =>setBType(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Кирпичный</SelectOption><SelectOption>Монолитный</SelectOption><SelectOption>Панельный</SelectOption></Select></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Жилой комплекс</label><Input value={complex} onChange={e=>setComplex(e.target.value)} placeholder="ЖК Комфорт" className="text-sm" /></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Год постройки</label><Input value={year} onChange={e=>setYear(e.target.value)} type="number" placeholder="2020" className="text-sm" /></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Площадь, м²</label><Input value={area} onChange={e=>setArea(e.target.value)} type="number" placeholder="65" className="text-sm" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Санузел</label><select value={bath} onChange={e=>setBath(e.target.value)} className="w-full h-9 rounded-lg border px-3 text-sm"><option value="">Не выбрано</option><option>Совмещённый</option><option>Раздельный</option></select></div>
+        <div><label className="text-xs text-gray-500 mb-1 block">Санузел</label><Select aria-label="Санузел" value={bath} onChange={next =>setBath(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Совмещённый</SelectOption><SelectOption>Раздельный</SelectOption></Select></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Высота потолков, м</label><Input value={ceil} onChange={e=>setCeil(e.target.value)} type="number" step="0.1" placeholder="2.7" className="text-sm" /></div>
       </div>
       <p className="text-xs text-gray-400 -mt-1">Номер договора, способ оплаты и контакты видны только в системе и не отображаются на странице для клиентов.</p>
       <div><label className="text-xs text-gray-500 mb-1 block">Описание</label><textarea value={desc} onChange={e=>setDesc(e.target.value)} rows={3} placeholder="Описание..." className="w-full rounded-lg border px-3 py-2 text-sm resize-y" /></div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-xs text-gray-600">Направление сделки
-          <select value={direction} onChange={e => setDirection(e.target.value)} className="block h-9 w-full rounded-lg border bg-white px-2 text-sm">
-            <option value="">Не указано</option><option value="arenda">Аренда</option><option value="pokupka">Продажа</option>
-          </select>
+          <Select aria-label="Направление сделки" value={direction} onChange={setDirection}>
+            <SelectOption value="">Не указано</SelectOption><SelectOption value="arenda">Аренда</SelectOption><SelectOption value="pokupka">Продажа</SelectOption>
+          </Select>
         </label>
         <label className="space-y-1 text-xs text-gray-600">Ссылка на видео
           <Input type="url" value={video} onChange={e => setVideo(e.target.value)} />
@@ -240,12 +241,12 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
       </div>
       <FileUploader unlinkOnly title="Документы объекта" files={documents} onChange={setDocuments} onUploadStateChange={setUploadingDocuments} />
       {isAdmin && <label className="space-y-1 text-xs text-gray-600">Ответственный за объект
-        <select value={brokerId} onChange={e => setBrokerId(e.target.value)} className="block h-9 w-full rounded-lg border bg-white px-2 text-sm">
-          <option value="">Не назначен</option>
-          {allProfiles.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>
+        <Select aria-label="Ответственный за объект" value={brokerId} onChange={setBrokerId}>
+          <SelectOption value="">Не назначен</SelectOption>
+          {allProfiles.filter(p => p.is_active).map(p => <SelectOption key={p.id} value={p.id}>
             {[p.first_name, p.last_name].filter(Boolean).join(" ") || p.full_name || p.username}
-          </option>)}
-        </select>
+          </SelectOption>)}
+        </Select>
       </label>}
       <div>
         <label className="text-xs text-gray-500 mb-2 block">Фото</label>
@@ -271,7 +272,7 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
         cancelLabel="Отмена"
         onConfirm={handleDeleteActivity}
         onCancel={() => setDeleteTarget(null)}
-      />
+ />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { Select, SelectOption } from "@/components/ui/select";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,7 +39,6 @@ export const EMPTY_FILTERS: SearchFilters = {
 const onlyDigits = (v: string) => v.replace(/\D/g, "");
 const group = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
-const selectCls = "w-full h-9 rounded-lg border border-gray-200 px-3 py-1 text-sm bg-white focus:border-blue-400 outline-none";
 
 function NumberField({ value, onChange, placeholder, grouped = false }: { value: string; onChange: (v: string) => void; placeholder: string; grouped?: boolean }) {
   return (
@@ -48,7 +48,7 @@ function NumberField({ value, onChange, placeholder, grouped = false }: { value:
       onChange={e => onChange(onlyDigits(e.target.value))}
       placeholder={placeholder}
       className="h-9 bg-gray-50 text-sm"
-    />
+ />
   );
 }
 
@@ -110,25 +110,25 @@ export default function FilterPanel({
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-4">
         <Field label="Тип сделки">
-          <select value={f.dealType} onChange={e => set("dealType", e.target.value)} className={selectCls}>
-            <option value="">Все</option><option>Продажа</option><option>Аренда</option>
-          </select>
+          <Select aria-label="Тип сделки" value={f.dealType} onChange={next => set("dealType", next)}>
+            <SelectOption value="">Все</SelectOption><SelectOption>Продажа</SelectOption><SelectOption>Аренда</SelectOption>
+          </Select>
         </Field>
         <Field label="Тип объекта">
-          <select value={f.propType} onChange={e => set("propType", e.target.value)} className={selectCls}>
-            <option value="">Все</option>
-            {KRISHA_PROP_TYPES.map(t => <option key={t} value={t}>{KRISHA_PROP_TYPE_LABELS[t]}</option>)}
-          </select>
+          <Select aria-label="Тип объекта" value={f.propType} onChange={next => set("propType", next)}>
+            <SelectOption value="">Все</SelectOption>
+            {KRISHA_PROP_TYPES.map(t => <SelectOption key={t} value={t}>{KRISHA_PROP_TYPE_LABELS[t]}</SelectOption>)}
+          </Select>
         </Field>
         <Field label="Район">
-          <select value={f.district} onChange={e => set("district", e.target.value)} className={selectCls}>
-            <option value="">Любой</option>{districtOptions.map(d => <option key={d}>{d}</option>)}
-          </select>
+          <Select aria-label="Район" value={f.district} onChange={next => set("district", next)}>
+            <SelectOption value="">Любой</SelectOption>{districtOptions.map(d => <SelectOption key={d}>{d}</SelectOption>)}
+          </Select>
         </Field>
         <Field label="Жилой комплекс">
-          <select value={f.jc} onChange={e => set("jc", e.target.value)} className={selectCls}>
-            <option value="">Любой</option>{complexOptions.map(c => <option key={c}>{c}</option>)}
-          </select>
+          <Select aria-label="Жилой комплекс" value={f.jc} onChange={next => set("jc", next)}>
+            <SelectOption value="">Любой</SelectOption>{complexOptions.map(c => <SelectOption key={c}>{c}</SelectOption>)}
+          </Select>
         </Field>
         <Field label="Кол-во комнат">
           <div className="flex gap-1">
@@ -152,9 +152,9 @@ export default function FilterPanel({
         onClick={() => setShowAdvanced(v => !v)}
         className="mt-4 inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700"
         aria-expanded={showAdvanced}
-      >
+>
         <ChevronDown className={"w-4 h-4 transition-transform " + (showAdvanced ? "rotate-180" : "")} />
-        Расширенные фильтры{advancedCount > 0 ? " · " + advancedCount : ""}
+        Расширенные фильтры{advancedCount> 0 ? " · " + advancedCount : ""}
       </button>
 
       {showAdvanced && (
@@ -181,19 +181,19 @@ export default function FilterPanel({
             </div>
           </Field>
           <Field label="Состояние / ремонт">
-            <select value={f.condition} onChange={e => set("condition", e.target.value)} className={selectCls}>
-              <option value="">Не важно</option>{Object.keys(KRISHA_CONDITIONS).map(c => <option key={c}>{c}</option>)}
-            </select>
+            <Select aria-label="Состояние / ремонт" value={f.condition} onChange={next => set("condition", next)}>
+              <SelectOption value="">Не важно</SelectOption>{Object.keys(KRISHA_CONDITIONS).map(c => <SelectOption key={c}>{c}</SelectOption>)}
+            </Select>
           </Field>
           <Field label="Тип дома">
-            <select value={f.buildingType} onChange={e => set("buildingType", e.target.value)} className={selectCls}>
-              <option value="">Не важно</option>{Object.keys(KRISHA_BUILDING_TYPES).map(c => <option key={c}>{c}</option>)}
-            </select>
+            <Select aria-label="Тип дома" value={f.buildingType} onChange={next => set("buildingType", next)}>
+              <SelectOption value="">Не важно</SelectOption>{Object.keys(KRISHA_BUILDING_TYPES).map(c => <SelectOption key={c}>{c}</SelectOption>)}
+            </Select>
           </Field>
           <Field label="Кто продаёт / сдаёт">
-            <select value={f.seller} onChange={e => set("seller", e.target.value)} className={selectCls}>
-              <option value="">Любой</option>{Object.keys(KRISHA_SELLERS).map(c => <option key={c}>{c}</option>)}
-            </select>
+            <Select aria-label="Кто продаёт / сдаёт" value={f.seller} onChange={next => set("seller", next)}>
+              <SelectOption value="">Любой</SelectOption>{Object.keys(KRISHA_SELLERS).map(c => <SelectOption key={c}>{c}</SelectOption>)}
+            </Select>
           </Field>
         </div>
       )}
