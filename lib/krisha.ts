@@ -1,6 +1,4 @@
-import {
-  KRISHA_BUILDING_TYPES, KRISHA_CONDITIONS, KRISHA_SELLERS,
-} from "./krisha-filters";
+export { buildKrishaUrl, type KrishaParams } from "./krisha-links";
 export { OWN_KRISHA_PROFILE_ID, KRISHA_PROP_TYPES, KRISHA_PROP_TYPE_LABELS } from "./krisha-filters";
 
 export interface KrishaListing {
@@ -22,109 +20,6 @@ export interface KrishaListing {
   district: string;
   complex_name: string;
   listing_updated: string;
-}
-
-export interface KrishaParams {
-  dealType?: string;
-  propType?: string;
-  district?: string;
-  jc?: string;
-  rooms?: string;
-  budgetFrom?: string;
-  budgetTo?: string;
-  owner?: string;
-  // Расширенные фильтры (ТЗ п.15.8)
-  areaFrom?: string;
-  areaTo?: string;
-  floorFrom?: string;
-  floorTo?: string;
-  yearFrom?: string;
-  yearTo?: string;
-  condition?: string;
-  buildingType?: string;
-  seller?: string;
-}
-
-export interface KrishaBatch {
-  items: KrishaListing[];
-  pagesFetched: number;
-  totalPages: number;
-}
-
-export interface KrishaPageProgress {
-  page: number;
-  totalPages: number;
-  items: KrishaListing[];
-  pagesFetched: number;
-}
-
-const CITY = "shymkent";
-export const MAX_KRISHA_PAGES = 504;
-
-// Все категории, которые синхронизируются с krisha.kz в базу
-export const KRISHA_CATEGORIES = [
-  { dealType: "Продажа", propType: "Квартира" },
-  { dealType: "Аренда", propType: "Квартира" },
-  { dealType: "Продажа", propType: "Дом" },
-  { dealType: "Аренда", propType: "Дом" },
-  { dealType: "Продажа", propType: "Участок" },
-  { dealType: "Продажа", propType: "Помещение" },
-  { dealType: "Аренда", propType: "Помещение" },
-];
-
-const PROP_CATEGORIES: Record<string, string> = {
-  "Квартира": "kvartiry",
-  "Дом": "doma-dachi",
-  "Участок": "uchastkov",
-  "Помещение": "kommercheskaya-nedvizhimost",
-  // slug-и ниже сверены по памяти (см. примечание у KRISHA_BUILDING_TYPES)
-  "Гараж": "garazhi",
-  "Бизнес": "biznes",
-  "База": "bazy-zavody",
-  "Зарубежная": "zarubezhnaya-nedvizhimost",
-};
-
-const DISTRICTS: Record<string, string> = {
-  "Абайский": "shymkent-abajskij",
-  "Абайский район": "shymkent-abajskij",
-  "Аль-Фарабийский": "shymkent-al-farabijskij",
-  "Аль-Фарабийский район": "shymkent-al-farabijskij",
-  "Енбекшинский": "shymkent-enbekshinskij",
-  "Енбекшинский район": "shymkent-enbekshinskij",
-  "Каратауский": "karatauskij",
-  "Каратауский район": "karatauskij",
-  "Туранский": "shymkent-turan",
-  "Туранский район": "shymkent-turan",
-};
-
-export function buildKrishaUrl(params: KrishaParams, page = 1): string {
-  const section = params.dealType === "Аренда" ? "arenda" : "prodazha";
-  const category = PROP_CATEGORIES[params.propType || ""] || "kvartiry";
-
-  const search = new URLSearchParams();
-  if (page > 1) search.set("page", String(page));
-  if (params.rooms) {
-    const rooms = params.rooms === "5+" ? "5.100" : params.rooms;
-    search.set("das[live.rooms]", rooms);
-  }
-  if (params.budgetFrom) search.set("das[price][from]", params.budgetFrom);
-  if (params.budgetTo) search.set("das[price][to]", params.budgetTo);
-  if (params.jc) search.set("das[words]", params.jc);
-  if (params.areaFrom) search.set("das[live.square][from]", params.areaFrom);
-  if (params.areaTo) search.set("das[live.square][to]", params.areaTo);
-  if (params.floorFrom) search.set("das[flat.floor][from]", params.floorFrom);
-  if (params.floorTo) search.set("das[flat.floor][to]", params.floorTo);
-  if (params.yearFrom) search.set("das[house.year][from]", params.yearFrom);
-  if (params.yearTo) search.set("das[house.year][to]", params.yearTo);
-  if (params.buildingType && KRISHA_BUILDING_TYPES[params.buildingType]) search.set("das[flat.building]", KRISHA_BUILDING_TYPES[params.buildingType]);
-  if (params.condition && KRISHA_CONDITIONS[params.condition]) search.set("das[flat.renovation]", KRISHA_CONDITIONS[params.condition]);
-  if (params.seller && KRISHA_SELLERS[params.seller]) search.set("das[who]", KRISHA_SELLERS[params.seller]);
-
-  const districtSlug = DISTRICTS[params.district || ""];
-  const base = `https://krisha.kz/${section}/${category}/${params.owner ? params.owner + "/" : ""}${CITY}/`;
-  const path = districtSlug ? base + districtSlug + "/" : base;
-  const qs = search.toString();
-  return qs ? path + "?" + qs : path;
 }
 
 export function detectTotalPages(html: string): number {
@@ -205,91 +100,6 @@ export function parseKrishaListings(
   return results;
 }
 
-export async function fetchKrishaHtml(url: string): Promise<string> {
-  const response = await fetch(url, {
-    headers: {
-      "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-      "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
-      Accept: "text/html,application/xhtml+xml",
-      Referer: "https://krisha.kz/",
-    },
-    cache: "no-store",
-  });
-
-  if (!response.ok) {
-    throw new Error(`Krisha.kz вернул статус ${response.status}`);
-  }
-
-  const html = await response.text();
-  if (html.length < 10_000 || /captcha/i.test(html.slice(0, 4000))) {
-    throw new Error("Krisha.kz не отдал список объявлений (возможна защита от ботов)");
-  }
-
-  return html;
-}
-
-export async function fetchKrishaListings(params: KrishaParams): Promise<KrishaListing[]> {
-  const html = await fetchKrishaHtml(buildKrishaUrl(params, 1));
-  const dealType = params.dealType === "Аренда" ? "Аренда" : "Продажа";
-  const propType = params.propType || "Квартира";
-  return parseKrishaListings(html, dealType, propType);
-}
-
-export async function fetchAllKrishaListings(
-  params: KrishaParams,
-  maxPages: number,
-  onPage?: (progress: KrishaPageProgress) => void | Promise<void>,
-  // Эпоха-мс (Date.now()): когда бюджет времени исчерпан, обход останавливается
-  // ДО следующей страницы — чтобы serverless-функция успела ответить, а не была
-  // убита по maxDuration посреди запроса. pagesFetched < totalPages → вызывающий
-  // поймёт, что обход неполный.
-  stopByMs?: number
-): Promise<KrishaBatch> {
-  const dealType = params.dealType === "Аренда" ? "Аренда" : "Продажа";
-  const propType = params.propType || "Квартира";
-  const limit = Math.max(1, Math.min(MAX_KRISHA_PAGES, maxPages));
-
-  const seen = new Map<number, KrishaListing>();
-  let totalPages = 0;
-  let pagesFetched = 0;
-  const delayMs = 400;
-
-  for (let page = 1; page <= limit; page++) {
-    if (stopByMs && Date.now() > stopByMs) break;
-    let html: string;
-    try {
-      html = await fetchKrishaHtml(buildKrishaUrl(params, page));
-    } catch (e) {
-      if (page === 1) throw e;
-      break;
-    }
-
-    if (page === 1) {
-      totalPages = detectTotalPages(html);
-    }
-
-    const items = parseKrishaListings(html, dealType, propType);
-    for (const it of items) seen.set(it.krisha_id, it);
-    pagesFetched += 1;
-
-    if (onPage) {
-      await onPage({ page, totalPages, items, pagesFetched });
-    }
-
-    if (items.length === 0) break;
-
-    if (page < limit) await new Promise((r) => setTimeout(r, delayMs));
-  }
-
-  return {
-    items: Array.from(seen.values()),
-    pagesFetched,
-    totalPages,
-  };
-}
-
-
 // ── Страница объявления (ТЗ п.15.11: описание, фото, даты, состояние) ────────
 export interface KrishaDetails {
   description: string;
@@ -347,9 +157,4 @@ export function parseKrishaDetails(html: string): KrishaDetails {
     || pick(/Обновлено[^<\d]{0,20}(\d{1,2}\s+[а-яё]+\.?\s*(?:\d{4})?)/i);
 
   return { description, photos, published, updated, attrs };
-}
-
-export async function fetchKrishaDetails(krishaId: number): Promise<KrishaDetails> {
-  const html = await fetchKrishaHtml(`https://krisha.kz/a/show/${krishaId}`);
-  return parseKrishaDetails(html);
 }

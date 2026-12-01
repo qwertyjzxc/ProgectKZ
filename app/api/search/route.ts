@@ -47,7 +47,8 @@ async function run(
     const query = table === "clients_arenda" || table === "clients_prodaja"
       ? db.rpc("crm_visible_clients", { p_table: table }).select(cols)
       : db.from(table).select(cols);
-    const { data, error } = await query.or(or).limit(PER_SOURCE * 2);
+    const visible = table === "objects" ? query.not("is_active", "is", null) : query;
+    const { data, error } = await visible.or(or).limit(PER_SOURCE * 2);
     if (error || !data) return [];
     const out: SearchHit[] = [];
     for (const r of data as unknown as Row[]) {

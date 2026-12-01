@@ -1,4 +1,5 @@
 import { dueDateLabel, dueTime, parseDueMs } from "./almaty";
+import type { KrishaCatalogueStatus } from "./krisha-catalogue";
 
 export type ClientObjectStatus = "picked" | "sent" | "viewing_scheduled" | "viewed" | "interested" | "rejected";
 export type ClientObjectSource = "KRISHA_MARKET" | "KRISHA_OWN" | "INTERNAL";
@@ -34,6 +35,7 @@ export interface ClientObjectItem {
   image_url: string;
   url: string;
   is_active: boolean;
+  krisha_catalogue_status?: KrishaCatalogueStatus;
 }
 
 export interface ClientObjectCounts { picked: number; sent: number; viewed: number }

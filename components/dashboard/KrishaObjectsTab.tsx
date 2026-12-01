@@ -1,104 +1,115 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+
+import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
-import FilterPanel, { EMPTY_FILTERS, type SearchFilters } from "@/components/dashboard/FilterPanel";
+import {
+  Archive, Bookmark, Building2, CheckCircle2, ChevronLeft, ChevronRight, Ellipsis, ExternalLink, Link2,
+  Loader2, Plus, RotateCcw, Search, Trash2, X,
+} from "lucide-react";
+import FilterPanel from "@/components/dashboard/FilterPanel";
 import KrishaObjectModal, { formatRemovedDate, type KrishaObject } from "@/components/dashboard/KrishaObjectModal";
+import KrishaLinkForm from "@/components/dashboard/KrishaLinkForm";
 import SendToClientModal from "@/components/dashboard/SendToClientModal";
-import { Button } from "@/components/ui/button";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Building2, RefreshCw, CheckCircle2, X } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Select, SelectOption } from "@/components/ui/select";
+import { formatMoney } from "@/lib/format";
 import { OWN_KRISHA_PROFILE_ID } from "@/lib/krisha-filters";
+import { krishaListingUrl } from "@/lib/krisha-links";
+import { KRISHA_CATALOGUE_LABELS, krishaCatalogueStatus, type KrishaCatalogueStatus } from "@/lib/krisha-catalogue";
+import { useProfile } from "@/lib/profile-context";
+import { cn } from "@/lib/utils";
 
 const AssignTaskModal = dynamic(() => import("@/components/AssignTaskModal"), { ssr: false });
 
-interface PageData {
+type Catalogue = {
   items: KrishaObject[];
   total: number;
-  page: number;
-  perPage: number;
   totalPages: number;
-}
+};
 
-const PER_PAGE = 30;
+const emptyCatalogue: Catalogue = { items: [], total: 0, totalPages: 1 };
 
-const formatPrice = (o: KrishaObject) =>
-  o.price ? new Intl.NumberFormat("ru-RU").format(o.price) + " ₸" + (o.deal_type === "Аренда" ? "/мес" : "") : o.price_text;
-
-function getPageNumbers(current: number, total: number): (number | "...")[] {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-  const set = new Set<number>([1, total, current - 1, current, current + 1]);
-  const sorted = [...set].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b);
-  const out: (number | "...")[] = [];
-  let prev = 0;
-  for (const p of sorted) {
-    if (prev && p - prev > 1) out.push("...");
-    out.push(p);
-    prev = p;
-  }
-  return out;
-}
-
-function Pagination({ page, totalPages, pageNumbers, onChange }: {
-  page: number; totalPages: number; pageNumbers: (number | "...")[]; onChange: (p: number) => void;
+function ManageListingMenu({ item, busy, showLabel, onChange }: {
+  item: KrishaObject; busy: boolean; showLabel: boolean; onChange: (to: KrishaCatalogueStatus | "delete") => void;
 }) {
+  const status = krishaCatalogueStatus(item.is_active);
+  if (!status) return null;
   return (
-    <div className="fixed bottom-4 right-4 z-40 bg-white rounded-xl shadow-lg border p-3 flex flex-col items-end gap-2">
-      <p className="text-xs text-gray-500">Страница {page} из {totalPages}</p>
-      <div className="flex items-center gap-1">
-        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onChange(page - 1)}>Назад</Button>
-        {pageNumbers.map((n, i) =>
-          n === "..." ? (
-            <span key={`dots-${i}`} className="px-1.5 text-gray-400 select-none">…</span>
-          ) : (
-            <Button key={n} size="sm" variant={n === page ? "default" : "outline"} onClick={() => onChange(n)}>{n}</Button>
-          )
+    <DropdownMenu>
+      <DropdownMenuTrigger disabled={busy} aria-label={"Действия с объявлением №" + item.krisha_id}
+        className={buttonVariants({ variant: "outline", size: showLabel ? "default" : "icon-sm" })}>
+        <Ellipsis className="size-4" />{showLabel && "Действия"}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        {status === "saved" ? (
+          <DropdownMenuItem onClick={() => onChange("inactive")}><Archive className="size-4" />В архив</DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onClick={() => onChange("saved")}><RotateCcw className="size-4" />Вернуть в сохранённые</DropdownMenuItem>
         )}
-        <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => onChange(page + 1)}>Вперёд</Button>
-      </div>
-    </div>
+        <DropdownMenuItem className="text-red-600 hover:text-red-700 focus:text-red-700" onClick={() => onChange("delete")}>
+          <Trash2 className="size-4" />Удалить объявление
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
-// Карточка в каталоге: основные данные видны без открытия (ТЗ п.15.9) —
-// цена, комнаты, площадь, этаж, район, ЖК, адрес, дата обновления.
-function ObjectCard({ o, removed, onOpen }: { o: KrishaObject; removed?: boolean; onOpen: () => void }) {
-  const removedDate = removed ? formatRemovedDate(o.removed_at || o.last_seen_at) : "";
-  const place = [o.district, o.complex_name && "ЖК " + o.complex_name.replace(/^ЖК\s*/i, "")].filter(Boolean).join(" · ");
+function ListingRow({ item, onOpen, onPick, manage }: {
+  item: KrishaObject; onOpen: () => void; onPick: () => void; manage?: ReactNode;
+}) {
+  const title = item.title || "Объявление №" + item.krisha_id;
+  const characteristics = [
+    item.rooms, item.area, item.floor && item.floor + " эт.",
+    item.complex_name && "ЖК " + item.complex_name.replace(/^ЖК\s*/i, ""),
+  ].filter(Boolean).join(" · ");
+  const place = [item.address, item.district].filter(Boolean).join(" · ");
+  const price = item.price ? formatMoney(item.price) + (item.deal_type === "Аренда" ? "/мес" : "") : item.price_text;
+  const status = krishaCatalogueStatus(item.is_active);
+  const statusDate = formatRemovedDate(item.removed_at || item.last_seen_at);
+
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className={"text-left bg-white rounded-xl border shadow-sm overflow-hidden hover:shadow-md transition-shadow group flex flex-col " + (removed ? "opacity-60 saturate-50" : "")}
-    >
-      <div className="aspect-[4/3] bg-gray-100 relative overflow-hidden w-full">
-        {o.image_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={o.image_url} alt={o.title} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-gray-300"><Building2 className="w-10 h-10" /></div>
-        )}
-        <Badge className="absolute top-2 left-2 bg-blue-600 text-white">{o.prop_type}</Badge>
-        {o.deal_type && <Badge variant="secondary" className="absolute top-2 right-2 bg-white/90">{o.deal_type}</Badge>}
-        {removed && (
-          <Badge className="absolute bottom-2 left-2 bg-red-600 text-white">
-            {removedDate ? "Снято " + removedDate : "Снято с публикации"}
-          </Badge>
-        )}
-      </div>
-      <div className="p-4 flex flex-col gap-1.5 flex-1 w-full">
-        <p className="text-lg font-bold text-blue-600">{formatPrice(o) || "Цена не указана"}</p>
-        <p className="text-sm font-semibold text-gray-900 line-clamp-1">{o.title || "Объект"}</p>
-        <div className="flex flex-wrap gap-1.5">
-          {o.rooms && <Badge variant="secondary">{o.rooms}</Badge>}
-          {o.area && <Badge variant="secondary">{o.area}</Badge>}
-          {o.floor && <Badge variant="secondary">{o.floor} эт.</Badge>}
+    <li className="grid gap-x-5 gap-y-3 px-4 py-4 sm:px-5 lg:grid-cols-[minmax(0,1fr)_9rem_17rem] lg:items-center">
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600">
+          {item.prop_type ? <Building2 className="size-5" aria-hidden="true" /> : <Link2 className="size-5" aria-hidden="true" />}
+        </span>
+        <div className="min-w-0 space-y-1">
+          <button type="button" onClick={onOpen}
+            className="block max-w-full text-left text-sm font-semibold text-foreground break-words hover:text-blue-600 hover:underline">
+            {title}
+          </button>
+          {(place || characteristics) && (
+            <p className="text-xs leading-relaxed text-muted-foreground">{[place, characteristics].filter(Boolean).join(" · ")}</p>
+          )}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <span>№ {item.krisha_id}</span>
+            {item.deal_type && <Badge variant="secondary">{item.deal_type}</Badge>}
+            {status === "inactive" && <Badge variant="secondary">{statusDate ? "В архиве с " + statusDate : "В архиве"}</Badge>}
+          </div>
         </div>
-        {place && <p className="text-xs text-gray-600 line-clamp-1">{place}</p>}
-        <p className="text-xs text-gray-500 line-clamp-1">{o.address || "Адрес не указан"}</p>
-        {o.listing_updated && <p className="text-xs text-gray-400 mt-auto pt-1">Обновлено: {o.listing_updated}</p>}
       </div>
-    </button>
+      <div className="pl-[3.25rem] lg:pl-0">
+        <p className={cn("text-sm tabular-nums", price ? "font-semibold text-foreground" : "text-muted-foreground")}>{price || "Цена не указана"}</p>
+        {item.listing_updated && <p className="mt-0.5 text-xs text-muted-foreground">{item.listing_updated}</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+        <Button onClick={onPick} variant="outline" size="sm"
+          aria-label={"В подборку: " + title} className="text-blue-600 hover:text-blue-700">
+          <Plus className="size-4" /> В подборку
+        </Button>
+        <a href={krishaListingUrl(item.krisha_id)} target="_blank" rel="noreferrer"
+          aria-label={"На Krisha.kz: " + title + " (новая вкладка)"}
+          className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-blue-600 hover:bg-blue-50 hover:underline">
+          На Krisha.kz <ExternalLink className="size-3.5" />
+        </a>
+        {manage}
+      </div>
+    </li>
   );
 }
 
@@ -106,294 +117,336 @@ export default function KrishaObjectsTab() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const objectParam = searchParams.get("object");
+  const role = useProfile().currentProfile?.role;
+  const canManage = role === "admin" || role === "manager";
 
-  const [mode, setMode] = useState<"live" | "inactive">("live");
-  // Все объявления — общая база рынка Krisha; Наши — личный кабинет агентства (ТЗ п.15.6)
-  const [scope, setScope] = useState<"all" | "own">("all");
-
-  const [filters, setFilters] = useState<SearchFilters>(EMPTY_FILTERS);
+  const [mode, setMode] = useState<KrishaCatalogueStatus>("saved");
+  const [scope, setScope] = useState("all");
+  const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
-  const [items, setItems] = useState<KrishaObject[]>([]);
-  const [totalPages, setTotalPages] = useState(1);
+  const [refresh, setRefresh] = useState(0);
+  const [catalogue, setCatalogue] = useState(emptyCatalogue);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  // Krisha.kz не ответил — список взят из базы: пометка с датой последней синхронизации
-  const [dbNote, setDbNote] = useState("");
-
-  const [inactivePage, setInactivePage] = useState(1);
-  const [inactiveData, setInactiveData] = useState<PageData | null>(null);
-  const [inactiveLoading, setInactiveLoading] = useState(false);
-  const [inactiveRefresh, setInactiveRefresh] = useState(0);
-
+  const [panel, setPanel] = useState<"add" | "search" | null>(null);
   const [selected, setSelected] = useState<KrishaObject | null>(null);
+  const [resolved, setResolved] = useState<KrishaObject | null>(null);
   const [lastObjectParam, setLastObjectParam] = useState(objectParam);
   if (objectParam !== lastObjectParam) {
     setLastObjectParam(objectParam);
-    if (lastObjectParam && String(selected?.krisha_id) === lastObjectParam) setSelected(null);
+    setSelected(null);
+    setResolved(null);
   }
   const [objectError, setObjectError] = useState<{ id: string; message: string }>();
+  const [linkToPick, setLinkToPick] = useState("");
   const [picking, setPicking] = useState<KrishaObject | null>(null);
   const [taskFor, setTaskFor] = useState<KrishaObject | null>(null);
   const [notice, setNotice] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<KrishaObject | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [actionError, setActionError] = useState("");
 
-  const loadPage = useCallback((f: SearchFilters, p: number, own: boolean, signal: AbortSignal) => {
-    const params: Record<string, string> = {
-      dealType: f.dealType, propType: f.propType, district: f.district, jc: f.jc,
-      rooms: f.rooms ?? "", budgetFrom: f.budgetFrom, budgetTo: f.budgetTo,
-      areaFrom: f.areaFrom, areaTo: f.areaTo, floorFrom: f.floorFrom, floorTo: f.floorTo,
-      yearFrom: f.yearFrom, yearTo: f.yearTo, condition: f.condition,
-      buildingType: f.buildingType, seller: f.seller,
-      page: String(p),
-    };
-    if (own) params.owner = String(OWN_KRISHA_PROFILE_ID);
-    fetch(`/api/krisha?${new URLSearchParams(params).toString()}`, { signal })
-      .then((res) => res.json())
-      .then((d) => {
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const params = new URLSearchParams({ page: String(page), q: query.trim() });
+    if (mode !== "saved") params.set("status", mode);
+    if (scope === "own") params.set("owner", String(OWN_KRISHA_PROFILE_ID));
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch("/api/krisha?" + params.toString(), { signal });
+        const data = await response.json();
+        if (!response.ok || !Array.isArray(data.items)) throw new Error(data.error || "Не удалось загрузить объявления");
         if (signal.aborted) return;
-        if (d.items) {
-          setItems(d.items);
-          setTotalPages(d.totalPages || 1);
-          setError("");
-          if (d.source === "db") {
-            const when = d.syncedAt ? new Date(d.syncedAt).toLocaleDateString("ru-RU") : "дата неизвестна";
-            setDbNote(`Krisha.kz сейчас не отвечает (${d.reason || "ошибка"}). Показаны объявления из базы, последнее обновление: ${when}. Фильтры применены не полностью: учитываются сделка, тип, район, бюджет и «Наши».`);
-          } else {
-            setDbNote("");
-          }
-        } else {
-          setError(d.error || "Не удалось загрузить объявления");
+
+        const totalPages = data.totalPages || 1;
+        if (page > totalPages) {
+          setPage(totalPages);
+          return;
         }
-      })
-      .catch((err) => { if (!signal.aborted) setError(err instanceof Error ? err.message : "Ошибка загрузки с Krisha.kz"); })
-      .finally(() => { if (!signal.aborted) setLoading(false); });
-  }, []);
-
-  useEffect(() => {
-    if (mode !== "live") return;
-    const controller = new AbortController();
-    loadPage(filters, page, scope === "own", controller.signal);
-    return () => controller.abort();
-  }, [loadPage, mode, page, scope, filters]);
-
-  const loadInactive = useCallback((p: number, own: boolean, signal: AbortSignal) => {
-    fetch(`/api/objects?status=inactive&page=${p}&perPage=${PER_PAGE}${own ? "&own=1" : ""}`, { signal })
-      .then((res) => res.json())
-      .then((d) => {
+        setCatalogue({ items: data.items, total: data.total ?? 0, totalPages });
+        setError("");
+        setLoading(false);
+      } catch (cause) {
         if (signal.aborted) return;
-        if (d.items) { setInactiveData(d); setError(""); }
-        else setError(d.error || "Не удалось загрузить снятые объявления");
-      })
-      .catch((err) => { if (!signal.aborted) setError(err instanceof Error ? err.message : "Ошибка загрузки снятых"); })
-      .finally(() => { if (!signal.aborted) setInactiveLoading(false); });
-  }, []);
+        setError(cause instanceof Error ? cause.message : "Не удалось загрузить объявления");
+        setLoading(false);
+      }
+    }, query ? 250 : 0);
 
-  useEffect(() => {
-    if (mode !== "inactive") return;
-    const controller = new AbortController();
-    loadInactive(inactivePage, scope === "own", controller.signal);
-    return () => controller.abort();
-  }, [mode, inactivePage, scope, loadInactive, inactiveRefresh]);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [mode, page, scope, query, refresh]);
 
-  // Ссылка из глобального поиска: /dashboard/krisha?object=<ID> открывает карточку объекта
-  const listedObject = objectParam
-    ? inactiveData?.items.find(item => String(item.krisha_id) === objectParam)
-      ?? items.find(item => String(item.krisha_id) === objectParam)
-    : undefined;
+  const listedObject = objectParam ? catalogue.items.find(item => String(item.krisha_id) === objectParam) : undefined;
+  const visibleObject = selected ?? listedObject ?? resolved;
   useEffect(() => {
-    if (!objectParam) return;
-    if (listedObject) {
-      setSelected(listedObject);
-      return;
-    }
+    if (!objectParam || listedObject || resolved) return;
     const controller = new AbortController();
     fetch("/api/objects?krisha_id=" + encodeURIComponent(objectParam), { signal: controller.signal })
-      .then(async r => {
-        const d = await r.json();
+      .then(async response => {
+        const data = await response.json();
         if (controller.signal.aborted) return;
-        if (!r.ok || !d.item) throw new Error("Объявление недоступно");
+        if (!response.ok || !data.item) throw new Error("Объявление недоступно");
         setObjectError(undefined);
-        setSelected(d.item);
+        setResolved(data.item);
       })
       .catch(() => {
         if (!controller.signal.aborted) setObjectError({ id: objectParam, message: "Не удалось открыть объявление" });
       });
     return () => controller.abort();
-  }, [objectParam, listedObject]);
+  }, [objectParam, listedObject, resolved]);
 
-  const closeSelected = () => {
-    setSelected(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  function closeSelected() {
     if (objectParam) {
-      const sp = new URLSearchParams(searchParams.toString());
-      sp.delete("object");
-      window.history.replaceState(null, "", pathname + (sp.toString() ? "?" + sp.toString() : ""));
+      const params = new URLSearchParams(searchParams.toString());
+      params.delete("object");
+      window.history.replaceState(null, "", pathname + (params.size ? "?" + params : ""));
     }
-  };
+    setSelected(null);
+    setResolved(null);
+  }
 
-  const handleFiltersChange = useCallback((f: SearchFilters) => {
-    if (f === filters && page === 1) return;
-    setFilters(f);
-    setPage(1);
+  function changePage(next: number) {
     setLoading(true);
-  }, [filters, page]);
+    setPage(next);
+  }
 
-  const switchMode = (m: "live" | "inactive") => {
-    if (m === mode) return;
-    setMode(m);
-    setError("");
-    if (m === "inactive") {
-      setInactiveLoading(true);
-      setInactivePage(1);
+  function changeMode(next: KrishaCatalogueStatus) {
+    if (next === mode) return;
+    setActionError("");
+    setMode(next);
+    changePage(1);
+  }
+
+  function reload() {
+    setLoading(true);
+    setRefresh(value => value + 1);
+  }
+
+  function onAdded(clientName: string) {
+    setNotice("Объявление добавлено в подборку клиента «" + clientName + "»");
+    if (linkToPick) {
+      setPanel(null);
+      reload();
     }
-  };
-
-  const switchScope = (s: "all" | "own") => {
-    if (s === scope) return;
-    setScope(s);
-    setPage(1);
-    setInactivePage(1);
-    setLoading(true);
-    setInactiveLoading(true);
-  };
-
-  const done = (clientName: string) => {
-    setNotice("Объект добавлен в подборку клиента «" + clientName + "»");
     setPicking(null);
-    setTimeout(() => setNotice(""), 6000);
-  };
+    setLinkToPick("");
+  }
 
-  const pageNumbers = getPageNumbers(page, totalPages);
-  const inactiveTotalPages = inactiveData?.totalPages ?? 1;
-  const inactivePageNumbers = getPageNumbers(inactivePage, inactiveTotalPages);
+  async function changeListing(item: KrishaObject, to: KrishaCatalogueStatus | "delete") {
+    const from = krishaCatalogueStatus(item.is_active);
+    if (!from || changing) return;
+    setChanging(true);
+    setActionError("");
+    try {
+      const endpoint = "/api/krisha/" + item.krisha_id;
+      const response = to === "delete"
+        ? await fetch(endpoint + "?from=" + from, { method: "DELETE" })
+        : await fetch(endpoint, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ from, to }),
+        });
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 404 || (response.status === 409 && data.code !== "linked")) {
+        if (visibleObject?.krisha_id === item.krisha_id) closeSelected();
+        reload();
+      }
+      if (!response.ok) throw new Error(data.error || "Не удалось изменить статус объявления");
+      if (visibleObject?.krisha_id === item.krisha_id) closeSelected();
+      reload();
+      setNotice({
+        saved: "Объявление возвращено в сохранённые",
+        inactive: "Объявление перенесено в архив",
+        delete: "Объявление удалено",
+      }[to]);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Не удалось изменить статус объявления");
+    } finally {
+      setChanging(false);
+    }
+  }
 
-  const tab = (active: boolean) =>
-    "px-3 py-1.5 rounded-md text-sm font-medium transition-colors " + (active ? "bg-blue-600 text-white" : "text-gray-600 hover:bg-gray-100");
+  function manageListing(item: KrishaObject, showLabel = false) {
+    if (!canManage) return null;
+    return <ManageListingMenu item={item} busy={changing} showLabel={showLabel} onChange={to => {
+      setActionError("");
+      if (to === "delete") setDeleteTarget(item);
+      else void changeListing(item, to);
+    }} />;
+  }
+
+  const modes = ["saved", "inactive"] as const;
+  const emptyTitle = {
+    saved: "Сохранённых объявлений пока нет",
+    inactive: "В архиве пока пусто",
+  }[mode];
 
   return (
-    <div>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center rounded-lg border bg-white p-0.5 w-fit">
-          <button onClick={() => switchMode("live")} className={tab(mode === "live")}>Активные</button>
-          <button onClick={() => switchMode("inactive")} className={tab(mode === "inactive")}>Снятые</button>
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Krisha.kz</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Объявления и подборки клиентов</p>
         </div>
-        <div className="flex items-center rounded-lg border bg-white p-0.5 w-fit">
-          <button onClick={() => switchScope("all")} className={tab(scope === "all")}>Все объявления</button>
-          <button onClick={() => switchScope("own")} className={tab(scope === "own")}>Наши объявления</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="lg" className={cn("text-blue-600 hover:text-blue-700", panel === "search" && "bg-blue-50")}
+            aria-expanded={panel === "search"} aria-controls="krisha-market-search"
+            onClick={() => setPanel(panel === "search" ? null : "search")}>
+            <Search className="size-4" /> Поиск на Krisha.kz
+          </Button>
+          <Button variant="blue" size="lg" aria-expanded={panel === "add"} aria-controls="krisha-add-link"
+            onClick={() => setPanel(panel === "add" ? null : "add")}>
+            <Plus className="size-4" /> Добавить ссылку
+          </Button>
         </div>
-      </div>
-      <p className="mt-2 text-xs text-gray-400">
-        {scope === "own"
-          ? "Объявления агентства, опубликованные на Krisha.kz. Внутренняя база агентства — в разделе «Наши объекты»."
-          : "Общая база рынка Krisha.kz."}
-      </p>
-      {scope === "own" && (
-        <a href="https://krisha.kz/my/" target="_blank" rel="noreferrer"
-          className="mt-2 inline-block text-sm font-medium text-blue-700 hover:underline">Открыть личный кабинет Krisha.kz</a>
-      )}
+      </header>
+
+      <section id="krisha-add-link" hidden={panel !== "add"} className="rounded-xl border border-blue-200 bg-card px-4 py-4 sm:px-5">
+        {panel === "add" && (
+          <div className="max-w-2xl">
+            <KrishaLinkForm buttonLabel="Выбрать клиента" autoFocus clearOnSubmit={false} onAdd={setLinkToPick} />
+            <p className="mt-2 text-xs text-muted-foreground">Скопируйте адрес из объявления. После выбора клиента ссылка появится в его подборке.</p>
+          </div>
+        )}
+      </section>
+      <section id="krisha-market-search" hidden={panel !== "search"}>
+        {panel === "search" && <FilterPanel />}
+      </section>
 
       {notice && (
-        <div className="mt-4 bg-green-50 text-green-800 rounded-xl border border-green-200 px-4 py-3 text-sm flex items-center justify-between gap-2">
-          <span className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4" />{notice}</span>
-          <button onClick={() => setNotice("")} className="text-green-600 hover:text-green-800"><X className="w-4 h-4" /></button>
+        <div role="status" className="flex items-center justify-between gap-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+          <span className="flex items-center gap-2"><CheckCircle2 className="size-4 shrink-0" />{notice}</span>
+          <Button size="icon-xs" variant="ghost" aria-label="Закрыть уведомление" onClick={() => setNotice("")}><X className="size-4" /></Button>
         </div>
       )}
 
-      {dbNote && (
-        <div className="mt-4 bg-amber-50 text-amber-800 rounded-xl border border-amber-200 px-4 py-3 text-sm">{dbNote}</div>
-      )}
+      {objectError && objectError.id === objectParam && !visibleObject &&
+        <p role="alert" className="text-sm text-red-700">{objectError.message}</p>}
+      {actionError && !visibleObject && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{actionError}</p>}
 
-      {objectError && objectError.id === objectParam && !listedObject &&
-        <p role="alert" className="mt-3 text-sm text-red-700">{objectError.message}</p>}
-      {error && (
-        <div className="mt-4 bg-red-50 text-red-700 rounded-xl border border-red-100 p-4 text-sm flex items-center justify-between gap-2">
-          <span>{error}</span>
-          <Button variant="outline" size="sm" onClick={() => setError("")}>Закрыть</Button>
-        </div>
-      )}
-
-      {mode === "live" ? (
-        <>
-          <div className="mt-4"><FilterPanel onSearch={handleFiltersChange} initialFilters={filters} /></div>
-
-          {loading ? (
-            <div className="mt-6 bg-white rounded-xl shadow-sm border p-12 text-center text-gray-400">
-              <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />
-              Загружаем объявления с Krisha.kz…
-            </div>
-          ) : items.length === 0 ? (
-            <div className="mt-6 bg-white rounded-xl shadow-sm border p-12 text-center text-gray-400">
-              <Building2 className="w-10 h-10 mx-auto mb-3 opacity-40" />
-              <p className="text-lg">Ничего не найдено</p>
-              <p className="text-sm mt-1">Попробуйте изменить фильтры</p>
-            </div>
-          ) : (
-            <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-              {items.map((o) => <ObjectCard key={o.krisha_id} o={o} onOpen={() => setSelected(o)} />)}
-            </div>
-          )}
-
-          {!loading && items.length > 0 && (
-            <Pagination page={page} totalPages={totalPages} pageNumbers={pageNumbers} onChange={(p) => { setLoading(true); setPage(p); }} />
-          )}
-        </>
-      ) : (
-        <>
-          <div className="mt-4 flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-gray-800">
-              Снятые с публикации: <span className="text-gray-500">{inactiveData?.total ?? 0}</span>
-            </h2>
-            <Button variant="outline" size="sm" onClick={() => { setInactiveLoading(true); setInactiveRefresh(value => value + 1); }}>
-              <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Обновить
-            </Button>
+      <section aria-label="Каталог объявлений" className="overflow-hidden rounded-xl border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 sm:px-5">
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Раздел каталога">
+            {modes.map(tab => (
+              <Button key={tab} size="lg" variant={mode === tab ? "blue" : "ghost"} aria-pressed={mode === tab} onClick={() => changeMode(tab)}>
+                {tab === "saved" ? <Bookmark className="size-4" /> : <Archive className="size-4" />}
+                {KRISHA_CATALOGUE_LABELS[tab]}
+              </Button>
+            ))}
           </div>
+          <a href="https://krisha.kz/my/" target="_blank" rel="noreferrer"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-blue-600 hover:bg-blue-50 hover:underline">
+            Кабинет Krisha.kz <ExternalLink className="size-3.5" />
+          </a>
+        </div>
 
-          {inactiveLoading ? (
-            <div className="mt-4 bg-white rounded-xl shadow-sm border p-12 text-center text-gray-400">
-              <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />Загрузка…
+        <div className="flex flex-col gap-2.5 px-4 py-4 sm:flex-row sm:items-center sm:px-5">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input className="h-9 pl-9 pr-9" aria-label="Поиск по каталогу" placeholder="Адрес, название, номер или ссылка"
+              value={query} maxLength={2048} onChange={event => {
+                setQuery(event.target.value);
+                changePage(1);
+              }} />
+            {query && (
+              <Button className="absolute right-1 top-1/2 -translate-y-1/2" size="icon-xs" variant="ghost" aria-label="Очистить поиск"
+                onClick={() => { setQuery(""); changePage(1); }}><X className="size-4" /></Button>
+            )}
+          </div>
+          <Select aria-label="Чьи объявления" value={scope} onChange={value => {
+            setScope(value);
+            changePage(1);
+          }} className="w-full sm:w-52">
+            <SelectOption value="all">Все объявления</SelectOption>
+            <SelectOption value="own">Объявления агентства</SelectOption>
+          </Select>
+        </div>
+
+        <div className="border-t" aria-busy={loading}>
+          {loading ? (
+            <div role="status" className="flex min-h-44 items-center justify-center gap-2 px-4 py-8 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin text-blue-600" /> Загружаем объявления…
             </div>
-          ) : (inactiveData?.items.length ?? 0) === 0 ? (
-            <div className="mt-4 bg-white rounded-xl shadow-sm border p-12 text-center text-gray-400">
-              <Building2 className="w-10 h-10 mx-auto mb-3 opacity-40" />
-              <p className="text-lg">Снятых объектов нет</p>
-              <p className="text-sm mt-1">{scope === "own" ? "Своих снятых объявлений нет" : "Снятые появятся здесь после очередного обновления данных"}</p>
+          ) : error ? (
+            <div role="alert" className="grid min-h-44 justify-items-center content-center gap-3 px-4 py-8 text-center">
+              <p className="text-sm text-red-700">{error}</p>
+              <Button variant="blue" onClick={reload}>Повторить</Button>
+            </div>
+          ) : catalogue.items.length === 0 ? (
+            <div className="grid min-h-48 justify-items-center content-center gap-2 px-4 py-8 text-center">
+              <span className="mb-1 grid size-12 place-items-center rounded-xl bg-blue-50 text-blue-600">
+                {mode === "saved" ? <Bookmark className="size-5" /> : <Archive className="size-5" />}
+              </span>
+              <h2 className="font-semibold text-foreground">{query ? "Объявления не найдены" : emptyTitle}</h2>
+              {query ? (
+                <Button variant="outline" onClick={() => { setQuery(""); changePage(1); }}>Очистить поиск</Button>
+              ) : mode === "saved" && (
+                <p className="text-sm text-muted-foreground">{scope === "own" ? "Выберите «Все объявления», чтобы посмотреть общий список." : "Добавьте ссылку с Krisha.kz в подборку клиента."}</p>
+              )}
             </div>
           ) : (
-            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-              {(inactiveData?.items || []).map((o) => <ObjectCard key={o.krisha_id} o={o} removed onOpen={() => setSelected(o)} />)}
-            </div>
+            <>
+              <div className="hidden gap-5 border-b bg-muted/50 px-5 py-2 text-xs font-medium text-muted-foreground lg:grid lg:grid-cols-[minmax(0,1fr)_9rem_17rem]">
+                <span>Объявление</span><span>Цена в базе</span><span className="text-right">Действия</span>
+              </div>
+              <ul className="divide-y">
+                {catalogue.items.map(item => <ListingRow key={item.krisha_id} item={item}
+                  onOpen={() => { setActionError(""); setSelected(item); }} onPick={() => setPicking(item)} manage={manageListing(item)} />)}
+              </ul>
+              <footer className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm text-muted-foreground sm:px-5">
+                <span>Всего: {catalogue.total.toLocaleString("ru-RU")}</span>
+                {catalogue.totalPages > 1 && (
+                  <nav aria-label="Страницы каталога" className="flex items-center gap-2">
+                    <Button size="icon-sm" variant="outline" aria-label="Предыдущая страница" disabled={page === 1}
+                      onClick={() => changePage(page - 1)}><ChevronLeft className="size-4" /></Button>
+                    <span className="tabular-nums">Страница {page} из {catalogue.totalPages}</span>
+                    <Button size="icon-sm" variant="outline" aria-label="Следующая страница" disabled={page === catalogue.totalPages}
+                      onClick={() => changePage(page + 1)}><ChevronRight className="size-4" /></Button>
+                  </nav>
+                )}
+              </footer>
+            </>
           )}
+        </div>
+      </section>
+      <p className="text-xs text-muted-foreground">Цену и статус объявления проверяйте на Krisha.kz.</p>
 
-          {!inactiveLoading && (inactiveData?.items.length ?? 0) > 0 && (
-            <Pagination page={inactivePage} totalPages={inactiveTotalPages} pageNumbers={inactivePageNumbers}
-              onChange={(p) => { setInactiveLoading(true); setInactivePage(p); }} />
-          )}
-        </>
+      {visibleObject && (
+        <KrishaObjectModal key={visibleObject.krisha_id} item={visibleObject} onClose={closeSelected}
+          overlayOpen={!!picking || !!taskFor || !!deleteTarget} actionError={actionError}
+          onSendToClient={setPicking} onCreateTask={setTaskFor} manage={manageListing(visibleObject, true)} />
       )}
-
-      {selected && (
-        <KrishaObjectModal
-          key={selected.krisha_id}
-          item={selected}
-          onClose={closeSelected}
-          onSendToClient={setPicking}
-          onCreateTask={setTaskFor}
-        />
+      <ConfirmDialog open={!!deleteTarget} title="Удалить объявление?"
+        message={deleteTarget?.title || "Объявление Krisha №" + deleteTarget?.krisha_id}
+        hint="Удаление из CRM окончательное. Если объявление связано с другими записями, используйте архив."
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          setDeleteTarget(null);
+          void changeListing(deleteTarget, "delete");
+        }} />
+      {linkToPick && (
+        <SendToClientModal object={{ source: "krisha", krisha_url: linkToPick }}
+          onClose={() => setLinkToPick("")} onDone={onAdded} />
       )}
       {picking && (
-        <SendToClientModal
-          object={{ source: "krisha", krisha_id: picking.krisha_id, listing: picking as unknown as Record<string, unknown> }}
-          onClose={() => setPicking(null)}
-          onDone={done}
-        />
+        <SendToClientModal object={{ source: "krisha", krisha_id: picking.krisha_id, listing: { ...picking } }}
+          onClose={() => setPicking(null)} onDone={onAdded} />
       )}
       {taskFor && (
-        <AssignTaskModal
-          clientName={"Объект Krisha №" + taskFor.krisha_id}
-          context={{ table: "objects", id: String(taskFor.krisha_id) }}
-          krishaListing={taskFor}
+        <AssignTaskModal clientName={"Объект Krisha №" + taskFor.krisha_id}
+          context={{ table: "objects", id: String(taskFor.krisha_id) }} krishaListing={taskFor}
           defaultTitle={"Объект Krisha №" + taskFor.krisha_id}
-          defaultDescription={[taskFor.title, taskFor.address, taskFor.krisha_url].filter(Boolean).join("\n")}
-          onClose={() => setTaskFor(null)}
-        />
+          defaultDescription={[taskFor.title, taskFor.address, krishaListingUrl(taskFor.krisha_id)].filter(Boolean).join("\n")}
+          onClose={() => setTaskFor(null)} />
       )}
     </div>
   );

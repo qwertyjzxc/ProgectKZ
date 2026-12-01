@@ -1,16 +1,17 @@
 "use client";
 import { Select, SelectOption } from "@/components/ui/select";
-import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useState } from "react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Search, ChevronDown } from "lucide-react";
+import { ExternalLink, ChevronDown } from "lucide-react";
+import { buildKrishaUrl } from "@/lib/krisha-links";
 import { getReference } from "@/lib/ref-cache";
 import {
   KRISHA_BUILDING_TYPES, KRISHA_CONDITIONS, KRISHA_SELLERS,
   KRISHA_PROP_TYPES, KRISHA_PROP_TYPE_LABELS,
 } from "@/lib/krisha-filters";
 
-export interface SearchFilters {
+interface SearchFilters {
   dealType: string;
   propType: string;
   district: string;
@@ -29,8 +30,8 @@ export interface SearchFilters {
   seller: string;
 }
 
-export const EMPTY_FILTERS: SearchFilters = {
-  dealType: "", propType: "", district: "", jc: "", rooms: null,
+const DEFAULT_FILTERS: SearchFilters = {
+  dealType: "Продажа", propType: "Квартира", district: "", jc: "", rooms: null,
   budgetFrom: "", budgetTo: "", areaFrom: "", areaTo: "",
   floorFrom: "", floorTo: "", yearFrom: "", yearTo: "",
   condition: "", buildingType: "", seller: "",
@@ -57,16 +58,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return <div><label className="text-xs text-gray-500 mb-1.5 block">{label}</label>{children}</div>;
 }
 
-export default function FilterPanel({
-  onSearch,
-  autoApply = true,
-  initialFilters = EMPTY_FILTERS,
-}: {
-  onSearch?: (filters: SearchFilters) => void;
-  autoApply?: boolean;
-  initialFilters?: SearchFilters;
-}) {
-  const [f, setF] = useState<SearchFilters>(initialFilters);
+export default function FilterPanel() {
+  const [f, setF] = useState<SearchFilters>(DEFAULT_FILTERS);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [districtOptions, setDistrictOptions] = useState<string[]>([]);
   const [complexOptions, setComplexOptions] = useState<string[]>([]);
@@ -79,17 +72,6 @@ export default function FilterPanel({
     return () => { active = false; };
   }, []);
 
-  const onSearchRef = useRef(onSearch);
-  useEffect(() => {
-    onSearchRef.current = onSearch;
-  });
-
-  useEffect(() => {
-    if (!autoApply || f === initialFilters) return;
-    const timer = setTimeout(() => onSearchRef.current?.(f), 600);
-    return () => clearTimeout(timer);
-  }, [autoApply, f, initialFilters]);
-
   const rent = f.dealType === "Аренда";
   // Единица цены зависит от сделки (ТЗ п.15.7): продажа — ₸, аренда — ₸/мес
   const unit = rent ? "₸/мес" : "₸";
@@ -97,20 +79,22 @@ export default function FilterPanel({
   const advancedCount = [f.areaFrom, f.areaTo, f.floorFrom, f.floorTo, f.yearFrom, f.yearTo, f.condition, f.buildingType, f.seller].filter(Boolean).length;
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border p-5">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold text-gray-800">Фильтры</h2>
-        <Button variant="ghost" size="sm" onClick={() => setF(EMPTY_FILTERS)} className="text-xs">Сбросить</Button>
+    <div className="rounded-xl border bg-card px-4 py-4 sm:px-5">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold text-foreground">Поиск объявлений в Шымкенте</h2>
+          <p className="mt-1 text-xs text-muted-foreground">Результаты откроются на Krisha.kz в новой вкладке.</p>
+        </div>
+        <Button variant="ghost" size="sm" onClick={() => setF(DEFAULT_FILTERS)}>Сбросить фильтры</Button>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-4">
         <Field label="Тип сделки">
           <Select aria-label="Тип сделки" value={f.dealType} onChange={next => set("dealType", next)}>
-            <SelectOption value="">Все</SelectOption><SelectOption>Продажа</SelectOption><SelectOption>Аренда</SelectOption>
+            <SelectOption>Продажа</SelectOption><SelectOption>Аренда</SelectOption>
           </Select>
         </Field>
         <Field label="Тип объекта">
           <Select aria-label="Тип объекта" value={f.propType} onChange={next => set("propType", next)}>
-            <SelectOption value="">Все</SelectOption>
             {KRISHA_PROP_TYPES.map(t => <SelectOption key={t} value={t}>{KRISHA_PROP_TYPE_LABELS[t]}</SelectOption>)}
           </Select>
         </Field>
@@ -127,7 +111,7 @@ export default function FilterPanel({
         <Field label="Кол-во комнат">
           <div className="flex gap-1">
             {["1", "2", "3", "4", "5+"].map(v => (
-              <button key={v} type="button" onClick={() => set("rooms", f.rooms === v ? null : v)}
+              <button key={v} type="button" aria-pressed={f.rooms === v} onClick={() => set("rooms", f.rooms === v ? null : v)}
                 className={"flex-1 h-9 rounded-lg border text-sm font-medium transition-colors " + (f.rooms === v ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50")}>{v}</button>
             ))}
           </div>
@@ -192,15 +176,11 @@ export default function FilterPanel({
         </div>
       )}
 
-      {autoApply ? (
-        <p className="text-xs text-gray-400 mt-4">Объявления обновляются автоматически при изменении фильтров.</p>
-      ) : (
-        <div className="mt-6 flex justify-end">
-          <Button onClick={() => onSearchRef.current?.(f)} className="bg-green-500 hover:bg-green-600 text-white px-10 py-2.5 text-base font-semibold shadow-md shadow-green-200">
-            <Search className="w-4 h-4 mr-2" />Загрузить с Krisha
-          </Button>
-        </div>
-      )}
+      <div className="mt-5 flex justify-end">
+        <a className={buttonVariants({ variant: "blue", size: "lg" })} href={buildKrishaUrl({ ...f, rooms: f.rooms ?? undefined })} target="_blank" rel="noreferrer">
+          Открыть результаты на Krisha.kz <ExternalLink className="size-4" />
+        </a>
+      </div>
     </div>
   );
 }

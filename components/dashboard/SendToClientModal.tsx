@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Search, X, CheckCircle2 } from "lucide-react";
+import { Loader2, Search, X, Plus } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { useEscapeKey } from "@/lib/use-escape";
+import { parseKrishaListingLink } from "@/lib/krisha-links";
 
 interface ClientOption {
   id: number;
@@ -17,6 +19,7 @@ interface ClientOption {
 
 export default function SendToClientModal({ object, onClose, onDone }: {
   object: { source: "krisha"; krisha_id: number; listing: Record<string, unknown> }
+    | { source: "krisha"; krisha_url: string }
     | { source: "ours"; property_id: string; title: string };
   onClose: () => void;
   onDone: (clientName: string) => void;
@@ -27,6 +30,12 @@ export default function SendToClientModal({ object, onClose, onDone }: {
   const [savingKey, setSavingKey] = useState("");
   useEscapeKey(() => { if (!savingKey) onClose(); });
   const [error, setError] = useState("");
+  const krishaTitle = object.source === "krisha" && "listing" in object ? object.listing.title : null;
+  const objectLabel = object.source === "ours"
+    ? object.title || "Внутренний объект"
+    : typeof krishaTitle === "string" && krishaTitle.trim()
+      ? krishaTitle
+      : "Объявление Krisha №" + ("krisha_id" in object ? object.krisha_id : parseKrishaListingLink(object.krisha_url)?.id ?? "");
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -68,21 +77,20 @@ export default function SendToClientModal({ object, onClose, onDone }: {
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" onClick={() => { if (!savingKey) onClose(); }}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-4 border-b">
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900">Выберите клиента</h2>
-            <p className="text-xs text-gray-500 mt-0.5">
-              {object.source === "krisha" ? "Объявление Krisha №" + object.krisha_id : object.title || "Внутренний объект"} попадёт в его подборку
-            </p>
+      <div role="dialog" aria-modal="true" aria-labelledby="choose-client-title"
+        className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-2xl border bg-card shadow-xl" onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 border-b px-5 py-4">
+          <div className="min-w-0">
+            <h2 id="choose-client-title" className="text-lg font-semibold text-foreground">Добавить в подборку клиента</h2>
+            <p className="mt-1 break-words text-sm text-muted-foreground">{objectLabel}</p>
           </div>
-          <button type="button" aria-label="Закрыть" disabled={!!savingKey} onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
+          <Button type="button" variant="ghost" size="icon" aria-label="Закрыть" disabled={!!savingKey} onClick={onClose}><X className="size-5" /></Button>
         </div>
         <div className="p-4 pb-2">
           <div className="relative">
             <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <Input autoFocus value={q} onChange={e => { setQ(e.target.value); setLoading(true); }}
-              disabled={!!savingKey} placeholder="Имя клиента" className="pl-9" />
+              disabled={!!savingKey} placeholder="Имя клиента" aria-label="Поиск клиента" className="h-9 pl-9" />
           </div>
           {error && <p className="mt-2 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</p>}
         </div>
@@ -99,7 +107,7 @@ export default function SendToClientModal({ object, onClose, onDone }: {
                 type="button"
                 disabled={!!savingKey}
                 onClick={() => pick(c)}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-gray-50 text-left disabled:opacity-60"
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-blue-50 focus-visible:bg-blue-50 disabled:opacity-60"
               >
                 <span className="w-9 h-9 rounded-full bg-blue-50 text-blue-700 text-sm font-semibold flex items-center justify-center shrink-0">
                   {(c.name || "?").trim().charAt(0).toUpperCase()}
@@ -108,7 +116,11 @@ export default function SendToClientModal({ object, onClose, onDone }: {
                   <span className="block text-sm font-medium text-gray-900 truncate">{c.name}</span>
                   <span className="block text-xs text-gray-400 truncate">{[c.section, c.type, c.status, c.broker].filter(Boolean).join(" · ")}</span>
                 </span>
-                {savingKey === key ? <Loader2 className="w-4 h-4 animate-spin text-blue-600" /> : <CheckCircle2 className="w-4 h-4 text-gray-200" />}
+                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-blue-600">
+                  {savingKey === key ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                  <span className="hidden sm:inline">{savingKey === key ? "Добавляем…" : "Добавить"}</span>
+                  <span className="sr-only sm:hidden">Добавить</span>
+                </span>
               </button>
             );
           })}

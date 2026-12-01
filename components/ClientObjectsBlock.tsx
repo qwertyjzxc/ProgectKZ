@@ -5,6 +5,7 @@ import { ExternalLink, Home, Loader2, Star, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import ClientObjectEditor from "@/components/ClientObjectEditor";
+import KrishaLinkForm from "@/components/dashboard/KrishaLinkForm";
 import { useEscapeKey } from "@/lib/use-escape";
 import { formatMoney } from "@/lib/format";
 import { taskListLink } from "@/lib/notify-links";
@@ -29,18 +30,18 @@ export default function ClientObjectsBlock({ clientTable, clientId, open, onOpen
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const response = await fetch(`/api/client-objects?client_table=${clientTable}&client_id=${clientId}`, { signal });
-      const data = await response.json();
-      if (data.migrationMissing) throw new Error("Выполните миграцию supabase-crm-upgrade.sql");
-      if (!response.ok || !Array.isArray(data.items)) throw new Error(data.error || "Не удалось загрузить подборку");
-      if (!signal?.aborted) { setItems(data.items); setLoadError(""); }
-    } catch (e) {
-      if (!signal?.aborted) setLoadError(e instanceof Error ? e.message : "Не удалось загрузить подборку");
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
+  const load = useCallback((signal?: AbortSignal) => {
+    return fetch(`/api/client-objects?client_table=${clientTable}&client_id=${clientId}`, { signal })
+      .then(async response => {
+        const data = await response.json();
+        if (data.migrationMissing) throw new Error("Выполните миграцию supabase-crm-upgrade.sql");
+        if (!response.ok || !Array.isArray(data.items)) throw new Error(data.error || "Не удалось загрузить подборку");
+        if (!signal?.aborted) { setItems(data.items); setLoadError(""); }
+      })
+      .catch(e => {
+        if (!signal?.aborted) setLoadError(e instanceof Error ? e.message : "Не удалось загрузить подборку");
+      })
+      .finally(() => { if (!signal?.aborted) setLoading(false); });
   }, [clientTable, clientId]);
 
   useEffect(() => {
@@ -73,13 +74,15 @@ export default function ClientObjectsBlock({ clientTable, clientId, open, onOpen
         </>
       )}
       {open && <ClientObjectsModal items={items} loading={loading} loadError={loadError}
+        clientTable={clientTable} clientId={clientId}
         onClose={() => onOpenChange(false)} onChanged={changed} />}
     </div>
   );
 }
 
-function ClientObjectsModal({ items, loading, loadError, onClose, onChanged }: {
+function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, onClose, onChanged }: {
   items: ClientObjectItem[]; loading: boolean; loadError: string; onClose: () => void; onChanged: () => Promise<void>;
+  clientTable: string; clientId: number;
 }) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -139,12 +142,22 @@ function ClientObjectsModal({ items, loading, loadError, onClose, onChanged }: {
           <button type="button" aria-label="Закрыть" onClick={close} disabled={busyId !== null} className="text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
         </div>
         <div className="overflow-y-auto p-4 space-y-3">
+          <KrishaLinkForm buttonLabel="Добавить в подборку" disabled={busyId !== null} onAdd={async url => {
+            const response = await fetch("/api/client-objects", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ client_table: clientTable, client_id: clientId, source: "krisha", krisha_url: url }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || "Не удалось добавить объявление");
+            await onChanged();
+          }} />
           {error && !editor && <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</p>}
           {loadError ? <p role="alert" className="text-sm text-red-600">{loadError}</p> : loading ? (
             <p className="text-sm text-gray-500">Загрузка…</p>
           ) : items.length === 0 ? (
             <p className="text-sm text-gray-400 text-center py-8">
-              Пока нет объектов. В каталоге Krisha.kz или в «Наших объектах» откройте карточку и нажмите «Добавить клиенту».
+              Пока нет объектов. Вставьте ссылку выше или добавьте объект из раздела «Наши объекты».
             </p>
           ) : items.map(it => (
             <div key={it.id} className="flex gap-3 border border-gray-200 rounded-xl p-3">
@@ -162,7 +175,8 @@ function ClientObjectsModal({ items, loading, loadError, onClose, onChanged }: {
                 <p className="text-sm font-bold text-blue-600">{it.price ? formatMoney(it.price) : it.price_text}</p>
                 <p className="text-xs text-gray-500">{CLIENT_OBJECT_SOURCE_LABELS[it.object_source]}</p>
                 <p className="text-xs text-gray-500 line-clamp-1">{[it.rooms, it.area, it.floor && it.floor + " эт.", it.complex_name, it.address].filter(Boolean).join(" · ")}</p>
-                {!it.is_active && <p className="text-xs text-red-600 mt-0.5">{it.source === "krisha" ? "Снято с публикации" : it.url ? "Объект неактивен" : "Карточка объекта недоступна"}</p>}
+                {it.krisha_catalogue_status === "inactive" && <p className="mt-0.5 text-xs text-muted-foreground">В архиве CRM</p>}
+                {it.source === "ours" && !it.is_active && <p className="mt-0.5 text-xs text-red-600">{it.url ? "Объект неактивен" : "Карточка объекта недоступна"}</p>}
                 <dl className="space-y-1 pt-2 text-xs text-gray-600">
                   {it.sent_at && <div><dt className="inline font-medium">Отправлен</dt> · <dd className="inline">{viewingDateLabel(it.sent_at)}</dd></div>}
                   {it.viewing_at && <div><dt className="inline font-medium">Просмотр</dt> · <dd className="inline">{viewingDateLabel(it.viewing_at)}</dd></div>}

@@ -6,6 +6,8 @@ import { logActivity } from "@/lib/activity";
 import { countStatuses, type ClientObjectItem, type ClientObjectSource } from "@/lib/client-objects";
 import { OWN_KRISHA_PROFILE_ID } from "@/lib/krisha-filters";
 import { resolveKrishaReference } from "@/lib/krisha-reference";
+import { krishaListingUrl, parseKrishaListingLink } from "@/lib/krisha-links";
+import { krishaCatalogueStatus } from "@/lib/krisha-catalogue";
 
 // Связь «клиент ↔ объект» (ТЗ п.15.12 и п.16): подборка объектов клиента.
 // Это не отдельный модуль, а связь между существующими «Клиентами» и «Объектами».
@@ -87,6 +89,7 @@ export async function GET(request: NextRequest) {
     };
     if (r.source === "krisha") {
       const o = objById.get(Number(r.krisha_id));
+      const catalogueStatus = krishaCatalogueStatus(o?.is_active);
       return {
         ...base,
         object_source: (r.object_source || (Number(o?.owner_id) === OWN_KRISHA_PROFILE_ID ? "KRISHA_OWN" : "KRISHA_MARKET")) as ClientObjectSource,
@@ -95,9 +98,10 @@ export async function GET(request: NextRequest) {
         price_text: str(o?.price_text),
         rooms: str(o?.rooms), area: str(o?.area), floor: str(o?.floor),
         address: str(o?.address), district: str(o?.district), complex_name: str(o?.complex_name),
-        image_url: str(o?.image_url, 1000),
-        url: str(o?.krisha_url, 1000) || "https://krisha.kz/a/show/" + r.krisha_id,
-        is_active: o ? o.is_active !== false : true,
+        image_url: "",
+        url: krishaListingUrl(String(r.krisha_id)),
+        is_active: catalogueStatus !== "inactive",
+        krisha_catalogue_status: catalogueStatus,
       };
     }
     const p = propById.get(String(r.property_id));
@@ -143,11 +147,19 @@ export async function POST(request: NextRequest) {
     let label: string;
 
     if (source === "krisha") {
-      const krishaId = Number(body.krisha_id);
+      const manual = body.krisha_url === undefined ? null : parseKrishaListingLink(
+        typeof body.krisha_url === "string" ? body.krisha_url : "",
+      );
+      if (body.krisha_url !== undefined && !manual) {
+        return NextResponse.json({ error: "Вставьте ссылку на объявление Krisha.kz" }, { status: 400 });
+      }
+      const krishaId = manual?.id ?? Number(body.krisha_id);
       if (!Number.isSafeInteger(krishaId) || krishaId <= 0) return NextResponse.json({ error: "Не указан объект" }, { status: 400 });
       link.krisha_id = krishaId;
       label = "Krisha №" + krishaId;
-      const { object, error } = await resolveKrishaReference(krishaId, body.listing);
+      const { object, error } = await resolveKrishaReference(krishaId, manual
+        ? { krisha_id: manual.id, krisha_url: manual.url, title: "Объявление Krisha №" + manual.id }
+        : body.listing);
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       if (!object) return NextResponse.json({ error: "Объект не найден — обновите страницу" }, { status: 404 });
       link.object_source = Number(object.owner_id) === OWN_KRISHA_PROFILE_ID ? "KRISHA_OWN" : "KRISHA_MARKET";
@@ -168,6 +180,9 @@ export async function POST(request: NextRequest) {
     let id = data?.[0]?.id;
     let action = "добавлен в подборку";
     if (error) {
+      if (error.code === "23503" && source === "krisha") {
+        return NextResponse.json({ error: "Объявление уже удалено. Обновите каталог." }, { status: 409 });
+      }
       if (error.code !== "23505") {
         const missingSchema = ["42P01", "42703", "PGRST204", "PGRST205"].includes(error.code);
         return NextResponse.json({ error: missingSchema ? "Выполните миграцию supabase-crm-upgrade.sql" : error.message }, { status: 500 });

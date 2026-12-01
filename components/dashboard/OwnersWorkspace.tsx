@@ -179,7 +179,7 @@ function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onCl
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" disabled={busy || uploading} onClick={onClose}>Отмена</Button>
-          <Button type="submit" disabled={busy || uploading}>{busy ? "Сохранение…" : "Сохранить"}</Button>
+          <Button type="submit" variant="blue" disabled={busy || uploading}>{busy ? "Сохранение…" : "Сохранить"}</Button>
         </div>
       </form>
     </div>
@@ -372,7 +372,7 @@ export default function OwnersWorkspace() {
     <main className="space-y-4 p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Собственники</h1>
-        <Button onClick={() => setEditor(null)}>Добавить собственника</Button>
+        <Button variant="blue" onClick={() => setEditor(null)}>Добавить собственника</Button>
       </header>
       <div className="flex flex-wrap gap-2">
         <Input aria-label="Поиск собственника" placeholder="ФИО, телефон или адрес" className="max-w-xs"
