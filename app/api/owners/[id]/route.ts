@@ -6,6 +6,7 @@ import { ownerActivityChanges, ownerFields, resolveOwner } from "@/lib/crm-owner
 import { buildUpdateMessage, logActivity } from "@/lib/activity";
 import { DEAL_TABLE_MAP } from "@/lib/deal-types";
 import { assertAttachmentLinks } from "@/lib/attachment-access";
+import { listRecordOptions } from "@/lib/crm-record-options";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireUser();
@@ -16,6 +17,23 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (error) return NextResponse.json({ error: "Не удалось загрузить собственника" }, { status: 500 });
   if (!owner) return NextResponse.json({ error: "Собственник не найден" }, { status: 404 });
   if (search.get("section") === "profile") return NextResponse.json({ owner });
+  if (search.get("section") === "object-options") {
+    if (!await canAccessRecord(gate.supabase, "owners", owner.id)) return forbidden();
+    const table = search.get("catalogue");
+    if (table !== "properties" && table !== "objects") {
+      return NextResponse.json({ error: "Выберите источник объекта" }, { status: 400 });
+    }
+    if (table === "objects") {
+      const role = await crmRole(gate.user.id);
+      if (role !== "admin" && role !== "manager") return forbidden();
+    }
+    try {
+      return NextResponse.json(await listRecordOptions(gate.supabase, table, search, true));
+    } catch (error) {
+      console.error("[owner object options]", error);
+      return NextResponse.json({ error: "Не удалось загрузить объекты" }, { status: 500 });
+    }
+  }
 
   const [properties, krisha, dealGroups] = await Promise.all([
     gate.supabase.from("properties").select("id,title,address,property_type,status")
@@ -86,7 +104,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ error: "Выберите объект" }, { status: 400 });
   }
   const internal = body.source === "ours";
-  if (internal ? !await canAccessRecord(gate.supabase, "properties", objectId) : await crmRole(gate.user.id) === "user") return forbidden();
+  if (internal) {
+    if (!await canAccessRecord(gate.supabase, "properties", objectId)) return forbidden();
+  } else {
+    const role = await crmRole(gate.user.id);
+    if (role !== "admin" && role !== "manager") return forbidden();
+  }
   const linking = body.action === "link";
   const relation = linking ? { crm_owner_table: "owners", crm_owner_id: owner.id } : { crm_owner_table: null, crm_owner_id: null };
   let rowId: string | number = objectId;

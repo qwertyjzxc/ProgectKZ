@@ -4,18 +4,19 @@ import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { Select, SelectOption } from "@/components/ui/select";
 import { useEffect, useId, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { X } from "lucide-react";
+import { Link2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import ContextTasks from "@/components/ContextTasks";
-import DealCatalogLookup from "@/components/DealCatalogLookup";
+import RecordPicker from "@/components/RecordPicker";
 import DatePicker from "@/components/DatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import FileUploader, { type AttachmentFile } from "@/components/FileUploader";
 import PhoneInput, { formatPhone, phoneToWa } from "@/components/PhoneInput";
 import { useEscapeKey } from "@/lib/use-escape";
 import { useProfile, profileName } from "@/lib/profile-context";
+import { OWNER_OBJECT_SOURCES } from "@/lib/crm-record-picker";
 import { dealListLink, ownerListLink, propertyListLink } from "@/lib/notify-links";
 import { fileViewHref } from "@/lib/file-links";
 import { formatMoney, formatDateOnly, toISODate } from "@/lib/format";
@@ -199,11 +200,17 @@ function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged }: {
   const [busy, setBusy] = useState(false);
   const [linking, setLinking] = useState(false);
   const [unlink, setUnlink] = useState<OwnerObject | null>(null);
+  const role = useProfile().currentProfile?.role;
+  const sources = role === "admin" || role === "manager" ? OWNER_OBJECT_SOURCES : OWNER_OBJECT_SOURCES.slice(0, 1);
   const documents = ownerDocuments(owner.documents);
   const details = Object.entries(readOwnerObjectDetails(owner)).filter(([, value]) => value.trim());
   const legacyStatus = owner.legacy_data?.status;
   const previousStatus = typeof legacyStatus === "string" ? legacyStatus.trim() : "";
-  useEscapeKey(() => { if (!busy) onClose(); }, !unlink && !editing);
+  useEscapeKey(() => {
+    if (busy) return;
+    if (linking) { setLinking(false); setError(""); }
+    else onClose();
+  }, !unlink && !editing);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -271,9 +278,14 @@ function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged }: {
           </section>}
           <section className="space-y-2 rounded-xl border p-3">
             <div className="flex justify-between gap-2"><h3 className="font-semibold">Связанные объекты</h3>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => setLinking(!linking)}>{linking ? "Свернуть поиск" : "Связать объект"}</Button>
+              {!linking && <Button size="sm" variant="blue" disabled={busy} onClick={() => { setLinking(true); setError(""); }}>
+                <Link2 className="size-4" />Связать объект
+              </Button>}
             </div>
-            {linking && !busy && <DealCatalogLookup onSelect={hit => void changeLink("link", hit.ref.source, hit.ref.id)} />}
+            {linking && <RecordPicker endpoint={"/api/owners/" + owner.id + "?section=object-options"}
+              categories={sources} categoryLabel="Источник объектов" confirmLabel="Связать выбранный объект" busy={busy}
+              onConfirm={record => void changeLink("link", record.table === "objects" ? "krisha" : "ours", record.id)}
+              onCancel={() => { setLinking(false); setError(""); }} />}
             {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
             {relationsError ? <p role="alert" className="text-sm text-red-600">{relationsError}</p>
               : !relations?.objects.length && <p className="text-sm text-gray-500">{relations ? "Связанных объектов пока нет" : "Загрузка…"}</p>}

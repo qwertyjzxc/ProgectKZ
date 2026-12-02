@@ -389,7 +389,7 @@ export default function ProfilesPage() {
         </Button>
       </div>
 
-      {!loading && <AccessGrantsPanel profiles={profiles.filter(p => p.is_active && !["admin", "manager"].includes(p.role))
+      {!loading && <AccessGrantsPanel profiles={profiles.filter(p => p.is_active && p.user_id && !["admin", "manager"].includes(p.role))
         .map(p => ({ id: p.id, name: [p.first_name, p.last_name].filter(Boolean).join(" ") || p.username }))} />}
       {loading && <div className="bg-white rounded-xl shadow-sm border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /></div>}
 

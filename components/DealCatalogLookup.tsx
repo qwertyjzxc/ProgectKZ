@@ -6,10 +6,9 @@ import type { SearchHit } from "@/app/api/search/route";
 
 export type DealCatalogHit = SearchHit & { ref: NonNullable<SearchHit["ref"]> };
 
-export default function DealCatalogLookup({ owners = false, contexts = false, grants = false, onSelect }: {
+export default function DealCatalogLookup({ owners = false, contexts = false, onSelect }: {
   owners?: boolean;
   contexts?: boolean;
-  grants?: boolean;
   onSelect: (hit: DealCatalogHit) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -26,8 +25,8 @@ export default function DealCatalogLookup({ owners = false, contexts = false, gr
         const hits: SearchHit[] = await res.json();
         if (!controller.signal.aborted) {
           setResult({ query: term, failed: false, hits: hits.filter((hit): hit is DealCatalogHit =>
-            !!hit.ref && (grants ? hit.ref.source !== "krisha" :
-              contexts ? hit.ref.source !== "task" : owners ? hit.ref.source === "owner" : ["ours", "krisha"].includes(hit.ref.source)),
+            !!hit.ref && (contexts ? hit.ref.source !== "task" :
+              owners ? hit.ref.source === "owner" : ["ours", "krisha"].includes(hit.ref.source)),
           ) });
         }
       } catch {
@@ -35,7 +34,7 @@ export default function DealCatalogLookup({ owners = false, contexts = false, gr
       }
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [owners, contexts, grants, term]);
+  }, [owners, contexts, term]);
 
   const current = result?.query === term && term.length >= 2 ? result : null;
   return (

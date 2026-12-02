@@ -4,18 +4,35 @@ import { serviceClient } from "@/lib/supabase/service";
 import { GRANT_TABLES } from "@/lib/crm-access";
 import { parseTaskContext } from "@/lib/task-context";
 import { logActivity } from "@/lib/activity";
+import { describeGrantedRecords, isGrantTable, listRecordOptions } from "@/lib/crm-record-options";
 
 export async function GET(request: NextRequest) {
   const gate = await requireAdmin();
   if (gate.denied) return gate.denied;
-  const profileId = Number(request.nextUrl.searchParams.get("profile"));
+  const params = request.nextUrl.searchParams;
+  const table = params.get("catalogue");
+  if (table !== null) {
+    if (!isGrantTable(table)) return NextResponse.json({ error: "Выберите тип карточки" }, { status: 400 });
+    try {
+      return NextResponse.json(await listRecordOptions(serviceClient, table, params));
+    } catch (error) {
+      console.error("[access grants] catalogue:", error);
+      return NextResponse.json({ error: "Не удалось загрузить карточки" }, { status: 500 });
+    }
+  }
+  const profileId = Number(params.get("profile"));
   if (!Number.isSafeInteger(profileId) || profileId < 1) {
     return NextResponse.json({ error: "Выберите брокера" }, { status: 400 });
   }
   const { data, error } = await serviceClient.from("crm_record_grants").select("entity_table,entity_id,created_at")
     .eq("profile_id", profileId).order("created_at", { ascending: false });
   if (error) return NextResponse.json({ error: "Не удалось загрузить разрешения" }, { status: 500 });
-  return NextResponse.json(data);
+  try {
+    return NextResponse.json(await describeGrantedRecords(serviceClient, data));
+  } catch (error) {
+    console.error("[access grants] descriptions:", error);
+    return NextResponse.json(data);
+  }
 }
 
 async function mutate(request: NextRequest, remove: boolean) {
