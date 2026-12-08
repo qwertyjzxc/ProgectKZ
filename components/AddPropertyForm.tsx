@@ -35,6 +35,7 @@ export interface Property {
   complex_name?: string;
   year_built?: number | null;
   area?: number | null;
+  area_unit?: string | null;
   bathroom?: string;
   ceiling_height?: number | null;
   description?: string;
@@ -65,6 +66,7 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
   const [complex, setComplex] = useState(property?.complex_name || "");
   const [year, setYear] = useState(property?.year_built ? String(property.year_built) : "");
   const [area, setArea] = useState(property?.area ? String(property.area) : "");
+  const [areaUnit, setAreaUnit] = useState(property?.area_unit || (property?.id ? "м²" : "сот"));
   const [bath, setBath] = useState(property?.bathroom || "");
   const [ceil, setCeil] = useState(property?.ceiling_height ? String(property.ceiling_height) : "");
   const [contractNumber, setContractNumber] = useState(property?.contract_number || "");
@@ -144,6 +146,8 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
     fd.append("bathroom",bath);fd.append("ceiling_height",ceil);fd.append("description",desc);fd.append("status",propStatus);
     fd.append("contract_number",contractNumber);fd.append("payment_method",paymentMethod);fd.append("contacts",contacts);
     fd.append("deal_type", direction);
+    fd.append("area_unit", propType === "Участок" ? areaUnit : "м²");
+    if (propertyId) fd.append("previous_status", property?.status || "");
     fd.append("video_url", video.trim());
     fd.append("documents", JSON.stringify(documents));
     if (isAdmin) fd.append("broker_id", brokerId);
@@ -210,7 +214,7 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
       <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2"><ImagePlus className="w-5 h-5 text-blue-600" />{isEdit?"Редактировать":"Добавить объект"}</h2>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="md:col-span-2"><label className="text-xs text-gray-500 mb-1 block">Название *</label><Input value={title} onChange={e=>setTitle(e.target.value)} placeholder="2-к квартира, ЖК Комфорт" required className="text-sm" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Тип объекта</label><Select aria-label="Тип объекта" value={propType} onChange={next =>setPropType(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Квартира</SelectOption><SelectOption>Дом</SelectOption><SelectOption>Участок</SelectOption></Select></div>
+        <div><label className="text-xs text-gray-500 mb-1 block">Тип объекта</label><Select aria-label="Тип объекта" value={propType} onChange={setPropType}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Квартира</SelectOption><SelectOption>Дом</SelectOption><SelectOption>Помещение</SelectOption><SelectOption>Участок</SelectOption></Select></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contractNumber} onChange={e=>setContractNumber(e.target.value)} placeholder="Д-0001" className="text-sm" /></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label><Select aria-label="Способ оплаты" value={paymentMethod} onChange={next =>setPaymentMethod(next)}><SelectOption value="">Не указано</SelectOption>{paymentOptions.map(o=><SelectOption key={o}>{o}</SelectOption>)}</Select></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Контакты</label><PhoneInput value={contacts} onChange={setContacts} /></div>
@@ -223,7 +227,15 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
         <div><label className="text-xs text-gray-500 mb-1 block">Тип дома</label><Select aria-label="Тип дома" value={bType} onChange={next =>setBType(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Кирпичный</SelectOption><SelectOption>Монолитный</SelectOption><SelectOption>Панельный</SelectOption></Select></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Жилой комплекс</label><Input value={complex} onChange={e=>setComplex(e.target.value)} placeholder="ЖК Комфорт" className="text-sm" /></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Год постройки</label><Input value={year} onChange={e=>setYear(e.target.value)} type="number" placeholder="2020" className="text-sm" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Площадь, м²</label><Input value={area} onChange={e=>setArea(e.target.value)} type="number" placeholder="65" className="text-sm" /></div>
+        <div className="space-y-1">
+          <label htmlFor="property-area" className="block text-xs text-gray-500">Площадь</label>
+          <div className="flex items-center gap-2">
+            <Input id="property-area" value={area} onChange={e => setArea(e.target.value)} type="number" step="any" min="0" className="text-sm" />
+            {propType === "Участок" ? <Select aria-label="Единица площади" value={areaUnit} onChange={setAreaUnit}>
+              <SelectOption>м²</SelectOption><SelectOption>сот</SelectOption><SelectOption>га</SelectOption>
+            </Select> : <span className="text-sm text-muted-foreground">м²</span>}
+          </div>
+        </div>
         <div><label className="text-xs text-gray-500 mb-1 block">Санузел</label><Select aria-label="Санузел" value={bath} onChange={next =>setBath(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Совмещённый</SelectOption><SelectOption>Раздельный</SelectOption></Select></div>
         <div><label className="text-xs text-gray-500 mb-1 block">Высота потолков, м</label><Input value={ceil} onChange={e=>setCeil(e.target.value)} type="number" step="0.1" placeholder="2.7" className="text-sm" /></div>
       </div>

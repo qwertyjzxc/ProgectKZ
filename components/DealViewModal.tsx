@@ -6,11 +6,12 @@ import { Button } from "@/components/ui/button";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { formatMoney, formatDateOnly } from "@/lib/format";
 import { formatPhone } from "@/components/PhoneInput";
-import { type Deal, DEAL_TABLE_MAP } from "@/lib/deal-types";
+import { type Deal, DEAL_TABLE_MAP, isClosedDeal } from "@/lib/deal-types";
 import type { ActivityEntry } from "@/lib/activity";
 import { fileViewHref } from "@/lib/file-links";
 import { clientListLink, ownerListLink, propertyListLink } from "@/lib/notify-links";
 import ContextTasks from "@/components/ContextTasks";
+import DealRentalPeriod from "@/components/DealRentalPeriod";
 import { parseTaskContext } from "@/lib/task-context";
 import { parseSplit } from "@/lib/deal-split";
 import { CalendarDays, ListTodo, Edit3, X, History, Loader2, Trash2, Home, MapPin, Building2, Ruler, Briefcase, FileText, Banknote, Phone, User, Users } from "lucide-react";
@@ -66,14 +67,16 @@ function getDealTypeCardLabel(storedType: string | undefined, dealType: string |
   return storedType || getDealTypeLabel(dealType || "", category);
 }
 
-export default function DealViewModal({ deal: viewDeal, dealType, category, onClose, onEdit, onAssign }: {
+export default function DealViewModal({ deal: viewDeal, dealType, category, rentalDay, onClose, onEdit, onAssign, onComplete, onRentalSaved }: {
   deal: Deal;
   dealType?: string;
   category?: string;
+  rentalDay: string;
   onClose: () => void;
   onEdit?: (d: Deal) => void;
   onAssign: () => void;
   onComplete?: (d: Deal) => void;
+  onRentalSaved?: (dates: Pick<Deal, "rental_start_date" | "rental_end_date" | "rental_released_at">) => void;
 }) {
   useEscapeKey(onClose);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
@@ -122,6 +125,10 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, onCl
                 <ListTodo className="w-4 h-4 mr-1" />Назначить задачу
               </Button>
               {onEdit && <Button variant="outline" size="sm" onClick={() => onEdit({ ...viewDeal })}><Edit3 className="w-4 h-4 mr-1" />Редактировать</Button>}
+              {onEdit && onComplete && !isClosedDeal(viewDeal.completed) &&
+                <Button variant="blue" size="sm" onClick={() => onComplete(viewDeal)}>
+                  {viewDeal.category === "arenda" ? "Оформить аренду" : "Завершить сделку"}
+                </Button>}
               <Button variant="ghost" size="icon" onClick={() => onClose()}><X className="w-4 h-4" /></Button>
             </div>
           </div>
@@ -196,17 +203,22 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, onCl
               {isPomescheniya && <DetailItem icon={Home} label="Тип арендатора" value={viewDeal.renter_type} />}
               {isPomescheniya && <DetailItem icon={Home} label="Способ оплаты" value={viewDeal.payment} />}
               {!isPomescheniya && !isZemlya && <DetailItem icon={Briefcase} label="Меблировка" value={viewDeal.furniture} />}
-              {!isPomescheniya && !isZemlya && <DetailItem icon={CalendarDays} label="Срок аренды" value={viewDeal.rental_period} />}
             </CardSection>
+            {viewDeal.category === "arenda" && isClosedDeal(viewDeal.completed) && (
+              <DealRentalPeriod key={viewDeal.id} deal={viewDeal} dealType={dealType || "kvartiry"}
+                today={rentalDay} editable={!!onEdit && !!viewDeal.object_ref} onSaved={onRentalSaved} />
+            )}
             <CardSection title="Договор и бюджет">
               <DetailItem icon={FileText} label="Номер договора" value={viewDeal.contract} />
               {viewDeal.contract_kind && <DetailItem icon={FileText} label="Вид договора" value={viewDeal.contract_kind} />}
               <DetailItem icon={Banknote} label="Сумма сделки" value={viewDeal.amount ? formatMoney(viewDeal.amount) : null} />
               <DetailItem icon={Banknote} label="Комиссия агентства" value={viewDeal.commission ? formatMoney(viewDeal.commission) : null} />
               <DetailItem icon={Banknote} label="Расходы по сделке" value={viewDeal.expenses == null ? null : formatMoney(viewDeal.expenses)} />
-              <DetailItem icon={Home} label="Стадия" value={viewDeal.stage} />
+              {!(viewDeal.category === "arenda" && isClosedDeal(viewDeal.completed)) &&
+                <DetailItem icon={Home} label="Стадия" value={viewDeal.stage} />}
               <DetailItem icon={CalendarDays} label="Дата обращения" value={viewDeal.date ? formatDateOnly(viewDeal.date) : null} />
-              <DetailItem icon={CalendarDays} label="Дата завершения" value={viewDeal.completion_date ? formatDateOnly(viewDeal.completion_date) : null} />
+              <DetailItem icon={CalendarDays} label={viewDeal.category === "arenda" ? "Дата оформления" : "Дата завершения"}
+                value={viewDeal.completion_date ? formatDateOnly(viewDeal.completion_date) : null} />
               {isPomescheniya && <DetailItem icon={Briefcase} label="Меблировка" value={viewDeal.furniture} />}
             </CardSection>
             <CardSection title="Контакт">

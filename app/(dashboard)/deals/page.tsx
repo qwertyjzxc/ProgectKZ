@@ -12,7 +12,7 @@ import Combobox from "@/components/Combobox";
 import DatePicker from "@/components/DatePicker";
 import { SHYMKENT_DISTRICTS, SHYMKENT_JK } from "@/lib/shymkent";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, MoreHorizontal, Trash2, Edit3, Filter, X, Loader2, Banknote, CalendarDays, Square, CheckSquare, ArrowLeft, History, ListTodo, Upload, FileText, CheckCircle2, Home, MapPin, Ruler, Briefcase, Phone, User, Users, Building2, Eye } from "lucide-react";
+import { MoreHorizontal, Trash2, Edit3, Filter, X, Loader2, Banknote, CalendarDays, Square, CheckSquare, ArrowLeft, History, ListTodo, Upload, FileText, CheckCircle2, Home, MapPin, Ruler, Briefcase, Phone, User, Users, Building2, Eye } from "lucide-react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import DealCategorySelector from "@/components/DealCategorySelector";
 import DealTypeSelector, { DEAL_CATEGORY_LABELS } from "@/components/DealTypeSelector";
@@ -23,7 +23,8 @@ const AssignTaskModalDyn = dynamic(() => import("@/components/AssignTaskModal"),
 const CompleteDealModalForDealDyn = dynamic(() => import("@/components/CompleteDealModalForDeal"), { ssr: false });
 import MoneyInput from "@/components/MoneyInput";
 import { TableBroker, TableContact, TableWhatsApp } from "@/components/ui/table-people";
-import { formatMoney, formatDateOnly } from "@/lib/format";
+import { formatDateOnly, todayRuAlmaty, toISODate } from "@/lib/format";
+import { isRentalEndingSoon, rentalStatus, RENTAL_STATUS_LABELS } from "@/lib/rental-period";
 import { type Deal, type DealFormValues, DEAL_TABLE_MAP, normalizeDealCategory, defaultAreaUnit, isClosedDeal } from "@/lib/deal-types";
 import { useProfile } from "@/lib/profile-context";
 import { getReference } from "@/lib/ref-cache";
@@ -34,6 +35,8 @@ const TYPE_LABELS: Record<string, string> = {
   pomescheniya: "Помещения",
   zemlya: "Земля",
 };
+
+const RENTAL_END_WINDOW_DAYS = 7;
 
 function getDealTypeLabel(id: string, category?: string): string {
   return id === "zemlya" && category === "arenda" ? "Дома" : TYPE_LABELS[id] || id;
@@ -78,13 +81,17 @@ function smartMatch(field: string | undefined | null, query: string): boolean {
 // ====== FORM MODAL (вынесена в DealFormModal) ======
 
 function DealsContent({ dealType, category, onBack }: { dealType?: string; category?: string; onBack?: () => void }) {
+  const [rentalDay, setRentalDay] = useState(() => toISODate(todayRuAlmaty()));
+  useEffect(() => {
+    const timer = window.setInterval(() => setRentalDay(toISODate(todayRuAlmaty())), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const canManage = useProfile().currentProfile?.role === "admin";
   const isPomescheniya = dealType === "pomescheniya";
   const isZemlya = dealType === "zemlya";
   const [deals, setDeals] = useState<Deal[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showAdd, setShowAdd] = useState(false);
   const [editDeal, setEditDeal] = useState<Deal | null>(null);
   const [viewDeal, setViewDeal] = useState<Deal | null>(null);
 
@@ -131,6 +138,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   const [filterAmountMax, setFilterAmountMax] = useState("");
   const [filterDateFrom, setFilterDateFrom] = useState("");
   const [filterDateTo, setFilterDateTo] = useState("");
+  const [filterRentalEndingSoon, setFilterRentalEndingSoon] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [districtOptions, setDistrictOptions] = useState<string[]>(SHYMKENT_DISTRICTS);
   const [jkOptions, setJkOptions] = useState<string[]>(SHYMKENT_JK);
@@ -157,7 +165,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   const totalCols = 9 + detailColumns.length + (deleteMode ? 1 : 0);
   const clientSticky = deleteMode ? "left-24" : "left-14";
   const contactSticky = deleteMode ? "left-10" : "left-0";
-  const columnWeights = [18, ...detailColumns.map(column => column.width), 14, 9, 12, 12, 7, 10];
+  const columnWeights = [18, ...detailColumns.map(column => column.width), 14, 9, 12, 12, 7, category === "arenda" ? 17 : 10];
   const totalWeight = columnWeights.reduce((sum, weight) => sum + weight, 0);
   const fixedWidth = deleteMode ? 144 : 104;
   const tableMinWidth = isPomescheniya ? 1560 : 1220;
@@ -225,6 +233,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     setFilterAmountMax("");
     setFilterDateFrom("");
     setFilterDateTo("");
+    setFilterRentalEndingSoon(false);
   };
 
   const fetchDeals = useCallback(() => {
@@ -281,21 +290,11 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     return result;
   }, [deals, searchQuery, filterClient, filterDistrict, filterRooms, filterAreaMin, filterAreaMax, filterAddress, filterJk, filterBroker, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo]);
 
-  // Статусов у сделок нет: все записи — закрытые сделки
-  const filtered = stageBase;
-
-  const handleAdd = async (data: DealFormValues) => {
-    setSaveError(null);
-    const res = await fetch("/api/deals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-    if (res.ok) {
-      const newDeal = await res.json();
-      setDeals(prev => [newDeal, ...prev]);
-      setShowAdd(false);
-    } else {
-      const err = await res.json().catch(() => ({}));
-      setSaveError(err.error || "Ошибка сохранения");
-    }
-  };
+  const filtered = useMemo(() => filterRentalEndingSoon
+    ? stageBase.filter(deal => deal.category === "arenda" && isClosedDeal(deal.completed)
+      && isRentalEndingSoon(deal, rentalDay, RENTAL_END_WINDOW_DAYS))
+      .sort((a, b) => (a.rental_end_date ?? "").localeCompare(b.rental_end_date ?? ""))
+    : stageBase, [filterRentalEndingSoon, stageBase, rentalDay]);
 
   const handleEdit = async (data: DealFormValues) => {
     if (!editDeal) return;
@@ -379,6 +378,12 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
           <Input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Поиск по имени, телефону, району, брокеру..." className="pl-10 h-9 text-sm bg-white" />
           <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
         </div>
+        {category === "arenda" && (
+          <Button type="button" variant={filterRentalEndingSoon ? "blue" : "outline"} size="sm"
+            aria-pressed={filterRentalEndingSoon} onClick={() => setFilterRentalEndingSoon(active => !active)}>
+            <CalendarDays className="w-4 h-4" /> Аренда заканчивается (7 дней)
+          </Button>
+        )}
         <Button variant={showFilters || hasActiveFilters ? "default" : "outline"} size="sm" onClick={() => setShowFilters(!showFilters)} className="gap-1"><Filter className="w-4 h-4" />Фильтры{hasActiveFilters && <span className="ml-1 w-2 h-2 rounded-full bg-blue-500" />}</Button>
         {canManage && (!deleteMode ? (
           <Button variant="outline" size="sm" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} className="gap-1 text-red-600 hover:text-red-700">
@@ -488,7 +493,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
         <TableFrame className="[container-type:inline-size]" footer={
             <div className="border-t bg-gray-50/50 px-4 py-2.5 text-xs text-gray-400 flex items-center justify-between rounded-b-xl">
             <span>Показано: {filtered.length} из {deals.length} сделок</span>
-            {hasActiveFilters && (
+            {(hasActiveFilters || filterRentalEndingSoon) && (
               <button onClick={resetAllFilters} className="text-blue-500 hover:text-blue-600">Сбросить всё</button>
             )}
           </div>
@@ -512,21 +517,28 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                 <th className={contactSticky + " z-20 px-2"} aria-label="WhatsApp" />
                 <th className={clientSticky + " z-20"}>Клиент</th>
                 {detailColumns.map(column => <th key={column.label}>{column.label}</th>)}
-                <th>Брокер</th><th>Комиссия, ₸</th><th>Дата обращения</th><th>Дата завершения</th><th>Договор</th><th>Статус</th>
+                <th>Брокер</th><th>Комиссия, ₸</th><th>Дата обращения</th><th>{category === "arenda" ? "Дата оформления" : "Дата завершения"}</th><th>Договор</th><th>Статус</th>
                 <th aria-label="Действия" />
               </tr></thead>
               <tbody>
                 {filtered.length === 0 && (
                   <tr>
                     <td colSpan={totalCols} className="px-6 py-16 text-center text-gray-400">
-                      <p className="text-lg">Нет сделок</p>
-                      <p className="text-sm mt-1">{deals.length === 0 ? "Нажмите «Новая сделка»" : "Попробуйте изменить фильтры"}</p>
-                      {deals.length > 0 && <button onClick={resetAllFilters} className="mt-2 text-blue-500 hover:text-blue-600 text-sm">Сбросить фильтры</button>}
+                      <p className="text-lg">{filterRentalEndingSoon ? "Нет аренд с ближайшим окончанием" : "Нет сделок"}</p>
+                      <p className="text-sm mt-1">{filterRentalEndingSoon || deals.length > 0 ? "Попробуйте изменить фильтры" : "Завершите сделку в карточке клиента"}</p>
+                      {(filterRentalEndingSoon || deals.length > 0) && <button onClick={resetAllFilters} className="mt-2 text-blue-500 hover:text-blue-600 text-sm">Сбросить фильтры</button>}
                     </td>
                   </tr>
                 )}
                 {filtered.map(d => {
                   const isSelected = selectedIds.has(d.id);
+                  const closed = isClosedDeal(d.completed);
+                  const rent = d.category === "arenda" && closed ? rentalStatus(d, rentalDay) : null;
+                  const statusLabel = rent ? RENTAL_STATUS_LABELS[rent] : closed ? "Завершена" : d.completed;
+                  const statusStyle = rent === "active" || rent === "scheduled" ? "bg-blue-50 text-blue-700"
+                    : rent === "undated" ? "bg-amber-50 text-amber-700"
+                      : closed ? "bg-green-50 text-green-700"
+                        : d.completed === "Отказ" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700";
                   return (
                   <tr
                     key={d.id}
@@ -573,11 +585,13 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                     <td className="whitespace-nowrap text-[13px] tabular-nums text-gray-500">{d.date ? formatDateOnly(d.date) : "—"}</td>
                     <td className="whitespace-nowrap text-[13px] tabular-nums text-gray-500">{d.completion_date ? formatDateOnly(d.completion_date) : "—"}</td>
                     <td className="truncate text-[13px] text-gray-600" title={d.contract}>{d.contract || "—"}</td>
-                    <td className="whitespace-nowrap">
-                      {d.completed ? <span className={"inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium " +
-                        (isClosedDeal(d.completed) ? "bg-green-50 text-green-700" : d.completed === "Отказ" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700")}>
-                        <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />{isClosedDeal(d.completed) ? "Завершена" : d.completed}
+                    <td>
+                      {statusLabel ? <span className={"inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium " + statusStyle}>
+                        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />{statusLabel}
                       </span> : <span className="text-gray-400">—</span>}
+                      {(rent === "active" || rent === "scheduled") && d.rental_end_date && (
+                        <p className="mt-0.5 pl-2 text-xs tabular-nums text-muted-foreground">До {formatDateOnly(d.rental_end_date)}</p>
+                      )}
                     </td>
                     <td className="text-center" onClick={e => e.stopPropagation()}>
                       {!deleteMode && (
@@ -610,18 +624,19 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
         </TableFrame>
       )}
 
-      {showAdd && <DealFormModal onClose={() => setShowAdd(false)} onSave={handleAdd} dealType={dealType} category={category} />}
-      {editDeal && <DealFormModal deal={editDeal} onClose={() => setEditDeal(null)} onSave={handleEdit} dealType={dealType} category={category} />}
+      {editDeal && <DealFormModal deal={editDeal} onClose={() => setEditDeal(null)} onSave={handleEdit} dealType={dealType || "kvartiry"} />}
 
       {viewDeal && (
         <DealViewModal
           deal={viewDeal}
           dealType={dealType}
           category={category}
+          rentalDay={rentalDay}
           onClose={closeViewDeal}
           onEdit={canManage ? d => { closeViewDeal(); setEditDeal({ ...d }); } : undefined}
           onAssign={() => setShowTask(true)}
           onComplete={d => setCompleteDealTarget(d)}
+          onRentalSaved={dates => setDeals(rows => rows.map(deal => deal.id === viewDeal.id ? { ...deal, ...dates } : deal))}
         />
       )}
       {/* ====== OLD VIEW BODY REMOVED (see DealViewModal) ====== */}

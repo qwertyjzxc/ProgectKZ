@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
-import { updateWithColumnFallback } from "@/lib/supabase-column-fallback";
 import { logActivity, buildChanges, buildUpdateMessage, DEAL_LABELS } from "@/lib/activity";
 import { notifyAll, getActorUserId } from "@/lib/notify";
 import { dealListLink } from "@/lib/notify-links";
 import { requireAdmin } from "@/lib/route-auth";
-import { isClosedDeal, normalizeDealCategory } from "@/lib/deal-types";
+import { isClosedDeal } from "@/lib/deal-types";
 import { cleanParticipants, validateParticipants, computeSplit, parseSplit } from "@/lib/deal-split";
 import { brokerProfile } from "@/lib/crm-access";
+import { catalogDirection, parseDealObjectRef } from "@/lib/deal-object-catalog";
+import { readRentalPeriod } from "@/lib/rental-period";
 
 const TABLE_MAP: Record<string, string> = {
   kvartiry: "deals_kvartiry",
@@ -32,24 +33,33 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   // это «Квартира/Дома/Помещение», по нему таблица не определить.
   const table = getTable(body.dealType || body.type);
 
-  const { data: existing } = await supabase.from(table).select("*").eq("id", id).maybeSingle();
+  const { data: existing, error: readError } = await supabase.from(table).select("*").eq("id", id).maybeSingle();
+  if (readError) return NextResponse.json({ error: "Не удалось загрузить сделку" }, { status: 500 });
+  if (!existing) return NextResponse.json({ error: "Сделка не найдена" }, { status: 404 });
+  const closing = isClosedDeal(body.completed) && !isClosedDeal(existing.completed);
+  if (isClosedDeal(existing.completed) && body.completed !== undefined && !isClosedDeal(body.completed)) {
+    return NextResponse.json({ error: "Завершённая сделка хранится в истории" }, { status: 409 });
+  }
+  const object = parseDealObjectRef(body.object?.source, body.object?.id);
+  if (closing && !object) return NextResponse.json({ error: "Выберите объект сделки из каталога" }, { status: 400 });
+  const closingRental = closing && catalogDirection(existing.category) === "arenda";
+  const rental = closingRental ? readRentalPeriod(body.rentalStart, body.rentalEnd) : null;
+  if (closingRental && !rental) {
+    return NextResponse.json({ error: "Укажите корректные даты начала и окончания аренды" }, { status: 400 });
+  }
 
   const updateRow: Record<string, unknown> = {
+    ...rental,
     name: body.name,
     client: body.client,
     amount: body.amount,
     stage: body.stage,
     date: body.date,
-    category: body.category === undefined ? undefined : normalizeDealCategory(body.category),
-    type: body.type,
-    area: body.area,
-    address: body.address,
-    jk: body.jk,
+    ...(closing && object ? { object_ref: object.id,
+      object_source: object.source === "ours" ? "INTERNAL" : "KRISHA_MARKET" } : {}),
     contract: body.contract,
     contract_kind: body.contract_kind,
     phone: body.phone,
-    district: body.district,
-    rooms: body.rooms,
     furniture: body.furniture,
     rental_period: body.rental_period,
     who_lives: body.who_lives,
@@ -62,18 +72,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     payment: body.payment,
     commission: body.commission,
     expenses: body.expenses,
-    owner_name: body.owner_name,
-    finishing: body.finishing,
-    premise_type: body.premise_type,
-    plot_type: body.plot_type,
-    purpose: body.purpose,
-    communications: body.communications,
-    area_unit: body.area_unit,
-    access: body.access,
-    plot_shape: body.plot_shape,
-    relief: body.relief,
     documents: body.documents,
-    restrictions: body.restrictions,
     completion_date: body.completion_date,
   };
   // Разбивка комиссии: явная правка — проверяем и пересчитываем; а если поменялась
@@ -96,13 +95,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const saved = parseSplit(existing.commission_split);
     if (saved) updateRow.commission_split = computeSplit(commissionNow, saved.participants);
   }
-  const { data, error } = await updateWithColumnFallback(
-    supabase as unknown as { from: (table: string) => unknown },
-    table,
-    updateRow,
-    id
-  );
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  let update = supabase.from(table).update(updateRow).eq("id", id);
+  if (closing) update = existing.completed == null ? update.is("completed", null) : update.eq("completed", existing.completed);
+  const { data, error } = await update.select("*").maybeSingle();
+  if (error) return NextResponse.json({ error: error.message }, { status: error.code === "P0001" ? 409 : 500 });
+  if (!data) return NextResponse.json({ error: "Сделка уже изменилась. Откройте её заново." }, { status: 409 });
 
   const changes = buildChanges(existing || {}, data || {}, DEAL_LABELS);
   if (changes.length > 0) {

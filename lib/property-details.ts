@@ -2,6 +2,11 @@ import { serviceClient } from "@/lib/supabase/service";
 
 export async function propertyDetails(form: FormData, admin: boolean) {
   const fields: Record<string, unknown> = {};
+  if (form.has("area_unit")) {
+    const value = form.get("area_unit")?.toString() || "";
+    if (!["м²", "сот", "га"].includes(value)) throw new Error("Выберите единицу площади");
+    fields.area_unit = value;
+  }
   if (form.has("deal_type")) {
     const value = form.get("deal_type")?.toString() || "";
     if (!["", "arenda", "pokupka"].includes(value)) throw new Error("Выберите направление сделки");

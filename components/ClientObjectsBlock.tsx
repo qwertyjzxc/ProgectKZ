@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, Home, Loader2, Star, Trash2, X } from "lucide-react";
+import { ExternalLink, Home, Loader2, Plus, Star, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import ClientObjectEditor from "@/components/ClientObjectEditor";
 import KrishaLinkForm from "@/components/dashboard/KrishaLinkForm";
+import RecordPicker from "@/components/RecordPicker";
+import { DEAL_OBJECT_CATEGORIES } from "@/lib/deal-object-catalog";
 import { useEscapeKey } from "@/lib/use-escape";
 import { formatMoney } from "@/lib/format";
 import { taskListLink } from "@/lib/notify-links";
@@ -64,13 +66,9 @@ export default function ClientObjectsBlock({ clientTable, clientId, open, onOpen
       ) : (
         <>
           <p className="text-sm font-medium text-gray-900 tabular-nums">{summaryLine(countStatuses(items))}</p>
-          <button
-            type="button"
-            onClick={() => onOpenChange(true)}
-            className="mt-2 text-sm text-blue-600 hover:underline"
-          >
-            Открыть объекты клиента
-          </button>
+          <Button size="sm" variant="blue" className="mt-3" onClick={() => onOpenChange(true)}>
+            <Plus className="size-4" /> Предложить объект
+          </Button>
         </>
       )}
       {open && <ClientObjectsModal items={items} loading={loading} loadError={loadError}
@@ -88,12 +86,25 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
   const [error, setError] = useState("");
   const [removeTarget, setRemoveTarget] = useState<ClientObjectItem | null>(null);
   const [editor, setEditor] = useState<{ id: number; status: ClientObjectStatus } | null>(null);
+  const [addSource, setAddSource] = useState<"ours" | "krisha">("ours");
+  const [adding, setAdding] = useState(false);
   const close = () => {
-    if (busyId !== null) return;
+    if (busyId !== null || adding) return;
     if (editor) setEditor(null);
     else onClose();
   };
   useEscapeKey(close, !removeTarget);
+
+  const add = async (object: { source: "ours"; property_id: string } | { source: "krisha"; krisha_url: string }) => {
+    const response = await fetch("/api/client-objects", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_table: clientTable, client_id: clientId, ...object }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Не удалось добавить объект");
+    await onChanged();
+  };
+  const [showPicker, setShowPicker] = useState(false);
 
   const save = async (it: ClientObjectItem, patch: Record<string, unknown>, closeEditor = false) => {
     if (busyId !== null) return;
@@ -142,22 +153,37 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
           <button type="button" aria-label="Закрыть" onClick={close} disabled={busyId !== null} className="text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
         </div>
         <div className="overflow-y-auto p-4 space-y-3">
-          <KrishaLinkForm buttonLabel="Добавить в подборку" disabled={busyId !== null} onAdd={async url => {
-            const response = await fetch("/api/client-objects", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ client_table: clientTable, client_id: clientId, source: "krisha", krisha_url: url }),
-            });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.error || "Не удалось добавить объявление");
-            await onChanged();
-          }} />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant={showPicker && addSource === "ours" ? "blue" : "outline"} disabled={adding || busyId !== null}
+              onClick={() => { setShowPicker(true); setAddSource("ours"); setError(""); }}>Из наших объектов</Button>
+            <Button size="sm" variant={showPicker && addSource === "krisha" ? "blue" : "outline"} disabled={adding || busyId !== null}
+              onClick={() => { setShowPicker(true); setAddSource("krisha"); setError(""); }}>По ссылке с Крыши</Button>
+          </div>
+          {showPicker && (addSource === "krisha" ? <KrishaLinkForm buttonLabel="Добавить в подборку"
+            disabled={busyId !== null} onAdd={url => add({ source: "krisha", krisha_url: url })} /> : (
+            <RecordPicker endpoint={"/api/client-objects?" + new URLSearchParams({
+              client_table: clientTable, client_id: String(clientId), section: "object-options",
+            })} categories={DEAL_OBJECT_CATEGORIES.slice(0, 1)} categoryLabel="Источник объекта"
+              busy={adding} confirmLabel="Добавить в подборку" onCancel={() => setShowPicker(false)}
+              onConfirm={async record => {
+                setAdding(true);
+                setError("");
+                try {
+                  await add({ source: "ours", property_id: record.id });
+                  setShowPicker(false);
+                } catch (error) {
+                  setError(error instanceof Error ? error.message : "Не удалось добавить объект");
+                } finally {
+                  setAdding(false);
+                }
+              }} />
+          ))}
           {error && !editor && <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</p>}
           {loadError ? <p role="alert" className="text-sm text-red-600">{loadError}</p> : loading ? (
             <p className="text-sm text-gray-500">Загрузка…</p>
           ) : items.length === 0 ? (
             <p className="text-sm text-gray-400 text-center py-8">
-              Пока нет объектов. Вставьте ссылку выше или добавьте объект из раздела «Наши объекты».
+              Пока нет предложенных объектов.
             </p>
           ) : items.map(it => (
             <div key={it.id} className="flex gap-3 border border-gray-200 rounded-xl p-3">

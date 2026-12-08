@@ -1,9 +1,12 @@
 import { serviceClient } from "@/lib/supabase/service";
 
 const text = (value: unknown, max: number) => String(value ?? "").slice(0, max);
+type SavedListing = { title: string; owner_id: number | null; is_active?: boolean; crm_deal_status?: string };
 
-export async function resolveKrishaReference(id: number, listing: unknown) {
-  const current = await serviceClient.from("objects").select("title,owner_id").eq("krisha_id", id).order("id").limit(1);
+export async function resolveKrishaReference(id: number, listing: unknown): Promise<{
+  object: SavedListing | null | undefined; error: { message: string } | null;
+}> {
+  const current = await serviceClient.from("objects").select("title,owner_id,is_active,crm_deal_status").eq("krisha_id", id).order("id").limit(1);
   if (current.error || !listing || typeof listing !== "object") {
     return { object: current.data?.[0], error: current.error };
   }
@@ -24,5 +27,5 @@ export async function resolveKrishaReference(id: number, listing: unknown) {
       published_at: published || null,
     },
   });
-  return { object: data as { title: string; owner_id: number | null } | null, error };
+  return { object: data ? { ...current.data?.[0], ...data as SavedListing } : null, error };
 }

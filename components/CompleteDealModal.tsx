@@ -1,5 +1,6 @@
 "use client";
 import DatePicker from "@/components/DatePicker";
+import RentalPeriodFields from "@/components/RentalPeriodFields";
 import { Select, SelectOption } from "@/components/ui/select";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -8,11 +9,14 @@ import { X, Loader2, CheckCircle2, Plus, Trash2 } from "lucide-react";
 import MoneyInput from "@/components/MoneyInput";
 import Combobox from "@/components/Combobox";
 import FileUploader, { type AttachmentFile } from "@/components/FileUploader";
-import DealCatalogLookup, { type DealCatalogHit } from "@/components/DealCatalogLookup";
+import DealObjectSelection, { useDealObjectPreview } from "@/components/DealObjectSelection";
+import type { DealObjectRef } from "@/lib/deal-object-catalog";
+import { ownerListLink } from "@/lib/notify-links";
 import type { ClientObjectItem } from "@/lib/client-objects";
 import type { Client } from "@/lib/client-types";
 import { useEscapeKey } from "@/lib/use-escape";
-import { todayLocalISO, formatMoney } from "@/lib/format";
+import { todayLocalISO, todayRuAlmaty, toISODate, formatMoney } from "@/lib/format";
+import { readRentalPeriod } from "@/lib/rental-period";
 import { useProfile, profileName } from "@/lib/profile-context";
 import { PARTICIPANT_ROLES, cleanParticipants, validateParticipants, type ParticipantKind } from "@/lib/deal-split";
 
@@ -22,53 +26,45 @@ const pctOf = (v: string) => { const n = parseFloat(String(v).replace(",", "."))
 
 const PAYMENT_OPTIONS = ["Наличные", "Перечисление", "QR", "Удаленка"];
 
-function normalizeObjectType(type?: string, propertyType?: string): string {
-  if (propertyType === "houses") return "Дом";
-  if (propertyType === "premises") return "Помещение";
-  if (propertyType === "apartments") return "Квартира";
-  if (type === "Дома" || type === "Дом") return "Дом";
-  if (type === "Земля" || type === "Участок") return "Участок";
-  if (type === "Помещения" || type === "Помещение") return "Помещение";
-  if (type === "Квартиры" || type === "Квартира") return "Квартира";
-  return "Квартира";
-}
-
 export default function CompleteDealModal({
   client,
   category,
-  propertyType,
   onClose,
   onDone,
 }: {
   client: Client;
   category: string;
-  propertyType?: string;
   onClose: () => void;
   onDone: () => void;
 }) {
   useEscapeKey(onClose);
-  const [objectType, setObjectType] = useState(() => normalizeObjectType(client.type, propertyType));
-  const [mode, setMode] = useState<"linked" | "catalog" | "manual">("manual");
   const [linkedObjects, setLinkedObjects] = useState<ClientObjectItem[]>();
   const [loadingObjectsError, setLoadingObjectsError] = useState(false);
-  const [linkedId, setLinkedId] = useState("");
-  const [catalogObject, setCatalogObject] = useState<DealCatalogHit>();
-  const [manual, setManual] = useState({ address: "", district: "", jk: "", rooms: "", area: "", area_unit: "сот" });
-  const setManualField = (field: keyof typeof manual, value: string) => setManual(prev => ({ ...prev, [field]: value }));
-  const [amount, setAmount] = useState(client.amount ? String(client.amount) : "");
+  const [linkedId, setLinkedId] = useState<string>();
+  const [catalogObject, setCatalogObject] = useState<DealObjectRef>();
+  const [suggestedId, setSuggestedId] = useState("");
+  const selectedId = linkedId ?? suggestedId;
+  const linked = linkedObjects?.find(item => String(item.id) === selectedId && item.is_active);
+  const linkedRef = linked?.source === "krisha" ? linked.krisha_id : linked?.property_id;
+  const object: DealObjectRef | undefined = catalogObject ||
+    (linkedRef && linked ? { source: linked.source, id: String(linkedRef) } : undefined);
+  const preview = useDealObjectPreview(object, category);
+  const [amount, setAmount] = useState("");
   const [commission, setCommission] = useState("");
   const [expenses, setExpenses] = useState("");
   const [contract, setContract] = useState("");
   const [contractDate, setContractDate] = useState("");
   const [contractStatus, setContractStatus] = useState("");
   const [payment, setPayment] = useState("");
-  const [ownerName, setOwnerName] = useState("");
-  const [owner, setOwner] = useState<DealCatalogHit>();
   const [brokerId, setBrokerId] = useState("");
   const [notes, setNotes] = useState("");
   const [documents, setDocuments] = useState<AttachmentFile[]>([]);
   const [uploadingDocuments, setUploadingDocuments] = useState(false);
   const [completionDate, setCompletionDate] = useState(todayLocalISO());
+  const [rentalStart, setRentalStart] = useState(() => toISODate(todayRuAlmaty()));
+  const [rentalEnd, setRentalEnd] = useState("");
+  const isRental = category === "arenda";
+  const completionLabel = isRental ? "Дата оформления" : "Дата завершения";
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const operationKey = useRef<string | null>(null);
@@ -78,6 +74,7 @@ export default function CompleteDealModal({
     const params = new URLSearchParams({
       client_table: category === "prodaja" ? "clients_prodaja" : "clients_arenda",
       client_id: String(client.id),
+      section: "deal-selection",
     });
     fetch("/api/client-objects?" + params, { signal: controller.signal })
       .then(async res => {
@@ -85,7 +82,10 @@ export default function CompleteDealModal({
         const data = await res.json();
         if (data.migrationMissing) throw new Error("Миграция подборки не применена");
         const items = data.items as ClientObjectItem[];
-        if (!controller.signal.aborted) setLinkedObjects(items);
+        if (!controller.signal.aborted) {
+          setLinkedObjects(items);
+          setSuggestedId(typeof data.suggestedDealObjectId === "number" ? String(data.suggestedDealObjectId) : "");
+        }
       })
       .catch(() => { if (!controller.signal.aborted) setLoadingObjectsError(true); });
     return () => controller.abort();
@@ -119,17 +119,12 @@ export default function CompleteDealModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading || uploadingDocuments) return;
-    if (!completionDate) return setError("Укажите дату завершения сделки");
+    if (!completionDate) return setError(isRental ? "Укажите дату оформления аренды" : "Укажите дату завершения сделки");
+    if (isRental && !readRentalPeriod(rentalStart, rentalEnd)) return setError("Проверьте даты начала и окончания аренды");
     if (!amount) return setError("Укажите сумму сделки");
     if (!commission.trim()) return setError("Укажите сумму комиссии агентства");
     if (!effectiveBroker) return setError("Выберите ответственного брокера");
-    const linked = linkedObjects?.find(item => String(item.id) === linkedId);
-    const linkedRef = linked?.source === "krisha" ? linked.krisha_id : linked?.property_id;
-    const object = mode === "manual"
-      ? { source: "manual", type: objectType, ...manual }
-      : mode === "catalog" ? catalogObject?.ref
-      : linkedRef && linked && { source: linked.source, id: String(linkedRef) };
-    if (!object) return setError("Выберите объект сделки или укажите адрес вручную");
+    if (!object || !preview?.data) return setError("Выберите доступный объект со связанным собственником");
     if (joint) {
       if (parts.some(r => !r.name.trim() && r.percent.trim())) return setError("Укажите имя участника или удалите строку");
       const splitError = validateParticipants(cleanParticipants(parts));
@@ -149,8 +144,8 @@ export default function CompleteDealModal({
           clientId: client.id,
           clientCategory: category,
           object,
-          owner: owner?.ref,
-          ownerName,
+          ...(isRental ? { rentalStart, rentalEnd } : {}),
+          expectedOwnerId: preview.data.owner.id,
           brokerId: effectiveBroker,
           amount: Number(amount),
           commission: Number(commission),
@@ -182,7 +177,7 @@ export default function CompleteDealModal({
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg border max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b">
-          <h2 className="text-lg font-bold">Завершить сделку</h2>
+          <h2 className="text-lg font-bold">{isRental ? "Оформить аренду" : "Завершить сделку"}</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
         </div>
         <form onSubmit={handleSubmit} className="p-4 space-y-4">
@@ -190,51 +185,28 @@ export default function CompleteDealModal({
             Клиент: <span className="font-medium text-gray-800">{client.name || "Без имени"}</span>
           </p>
 
-          <div className="space-y-2">
-            <label htmlFor="deal-object-source" className="text-xs text-gray-500 block">Объект сделки *</label>
-            <Select id="deal-object-source" value={mode} onChange={next => setMode(next as typeof mode)}
->
-              <SelectOption value="linked">Из подборки клиента</SelectOption>
-              <SelectOption value="catalog">Найти в каталоге</SelectOption>
-              <SelectOption value="manual">Ввести сведения вручную</SelectOption>
+          <div className="space-y-3 rounded-xl border p-3">
+            <label htmlFor="deal-object-source" className="block text-sm font-medium">Объект сделки</label>
+            <Select id="deal-object-source" value={selectedId} disabled={loading}
+              onChange={value => { setLinkedId(value); setCatalogObject(undefined); }}>
+              <SelectOption value="">{loadingObjectsError ? "Не удалось загрузить подборку" : !linkedObjects
+                ? "Загрузка подборки…" : linkedObjects.some(item => item.is_active)
+                  ? "Выбрать из подборки клиента" : "В подборке нет доступных объектов"}</SelectOption>
+              {linkedObjects?.filter(item => item.is_active).map(item => (
+                <SelectOption key={item.id} value={item.id}>{[item.title, item.address].filter(Boolean).join(" · ")}</SelectOption>
+              ))}
             </Select>
-            {mode === "linked" && (
-              <Select aria-label="Объект из подборки" value={linkedId} onChange={setLinkedId}
->
-                <SelectOption value="">{loadingObjectsError ? "Не удалось загрузить подборку" : !linkedObjects
-                  ? "Загрузка…" : linkedObjects.length ? "Выберите объект" : "В подборке пока нет объектов"}</SelectOption>
-                {linkedObjects?.map(item => (
-                  <SelectOption key={item.id} value={item.id}>{[item.title, item.address].filter(Boolean).join(" · ")}</SelectOption>
-                ))}
-              </Select>
-            )}
-            {mode === "catalog" && (
-              <>
-                <DealCatalogLookup onSelect={setCatalogObject} />
-                {catalogObject && <p className="text-sm">{catalogObject.title} · {catalogObject.subtitle}</p>}
-              </>
-            )}
-            {mode === "manual" && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Input aria-label="Адрес объекта" value={manual.address} onChange={e => setManualField("address", e.target.value)} placeholder="Адрес объекта" />
-                <Select aria-label="Тип недвижимости" value={objectType} onChange={setObjectType}>
-                  <SelectOption>Квартира</SelectOption>
-                  <SelectOption>Помещение</SelectOption>
-                  <SelectOption>Дом</SelectOption>
-                  <SelectOption>Участок</SelectOption>
-                </Select>
-                <Input aria-label="Район" value={manual.district} onChange={e => setManualField("district", e.target.value)} placeholder="Район" />
-                {objectType !== "Участок" && <Input aria-label="Жилой комплекс" value={manual.jk} onChange={e => setManualField("jk", e.target.value)} placeholder="Жилой комплекс" />}
-                {["Квартира", "Дом"].includes(objectType) && <Input aria-label="Количество комнат" value={manual.rooms} onChange={e => setManualField("rooms", e.target.value)} placeholder="Комнат" />}
-                <div className="flex items-center gap-2">
-                  <Input aria-label="Площадь" value={manual.area} onChange={e => setManualField("area", e.target.value)} placeholder={objectType === "Участок" ? "Площадь участка" : "Площадь, м²"} />
-                  {objectType === "Участок" && <Select aria-label="Единица площади" value={manual.area_unit} onChange={value => setManualField("area_unit", value)} className="w-auto shrink-0">
-                    <SelectOption>сот</SelectOption><SelectOption>га</SelectOption>
-                  </Select>}
-                </div>
-              </div>
-            )}
+            <DealObjectSelection category={category} disabled={loading} onSelect={ref => { setCatalogObject(ref); setLinkedId(""); }} />
+            {object && !preview && <p role="status" className="text-sm text-muted-foreground">Проверяем объект и собственника…</p>}
+            {preview?.error && <p role="alert" className="text-sm text-red-600">{preview.error}</p>}
+            {preview?.data && <div className="rounded-lg bg-blue-50 px-3 py-2 text-sm">
+              <p className="font-semibold">{preview.data.title}</p>
+              {preview.data.address && <p className="text-muted-foreground">{preview.data.address}</p>}
+              <p className="mt-1">Собственник <a className="font-medium text-blue-700 hover:underline"
+                href={ownerListLink("owners", preview.data.owner.id)}>{preview.data.owner.name}</a></p>
+            </div>}
           </div>
+          {isRental && <RentalPeriodFields start={rentalStart} end={rentalEnd} onStart={setRentalStart} onEnd={setRentalEnd} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Тип сделки</label>
@@ -288,24 +260,9 @@ export default function CompleteDealModal({
               </Select>
             </div>
             <div>
-              <label className="text-xs text-gray-500 mb-1 block">Дата завершения *</label>
-              <DatePicker aria-label="Дата завершения сделки" value={completionDate} onChange={setCompletionDate} />
+              <label className="text-xs text-gray-500 mb-1 block">{completionLabel} *</label>
+              <DatePicker aria-label={completionLabel} value={completionDate} onChange={setCompletionDate} />
             </div>
-          </div>
-          <div className="space-y-2">
-            <label className="text-xs text-gray-500 block">Собственник</label>
-            <p className="text-xs text-gray-500">Если у объекта уже есть собственник в CRM, он подставится автоматически.</p>
-            {owner ? (
-              <div className="flex items-center gap-2 text-sm">
-                <span>{owner.title}</span>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setOwner(undefined)}>Сбросить выбор</Button>
-              </div>
-            ) : (
-              <>
-                <DealCatalogLookup owners onSelect={setOwner} />
-                <Input value={ownerName} onChange={e => setOwnerName(e.target.value)} placeholder="Имя, если карточки собственника нет" className="text-sm" />
-              </>
-            )}
           </div>
           <div>
             <label htmlFor="deal-completion-notes" className="text-xs text-gray-500 mb-1 block">Комментарий</label>
@@ -371,9 +328,9 @@ export default function CompleteDealModal({
 
           <div className="flex justify-end gap-2 pt-2 border-t">
             <Button variant="outline" type="button" onClick={onClose} size="sm">Отмена</Button>
-            <Button type="submit" size="sm" className="bg-green-600 hover:bg-green-700 gap-2" disabled={loading || uploadingDocuments}>
+            <Button type="submit" size="sm" variant="blue" disabled={loading || uploadingDocuments || !preview?.data}>
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-              {loading ? "Завершение..." : "Подтвердить"}
+              {loading ? "Сохраняем…" : isRental ? "Оформить аренду" : "Подтвердить"}
             </Button>
           </div>
         </form>

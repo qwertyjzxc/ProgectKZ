@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { recordOptionKey, type RecordOption } from "@/lib/crm-record-picker";
 
 type Category = { value: string; label: string; placeholder: string };
-type Result = { requestKey: string; items: RecordOption[]; hasNext: boolean; error?: string };
+type Result = { requestKey: string; items: RecordOption[]; hasNext: boolean; total?: number; error?: string };
 
 export default function RecordPicker({ endpoint, categories, categoryLabel, confirmLabel, busy, blocked, onConfirm, onCancel }: {
   endpoint: string;
@@ -43,7 +43,8 @@ export default function RecordPicker({ endpoint, categories, categoryLabel, conf
         const response = await fetch(url, { signal: controller.signal });
         const data = await response.json();
         if (!response.ok || !Array.isArray(data.items)) throw new Error(data.error || "Не удалось загрузить список");
-        if (!controller.signal.aborted) setResult({ requestKey, items: data.items, hasNext: data.hasNext });
+        if (!controller.signal.aborted) setResult({ requestKey, items: data.items, hasNext: data.hasNext,
+          total: typeof data.total === "number" ? data.total : undefined });
       } catch (error) {
         if (!controller.signal.aborted) setResult({ requestKey, items: [], hasNext: false,
           error: error instanceof Error ? error.message : "Не удалось загрузить список" });
@@ -55,10 +56,10 @@ export default function RecordPicker({ endpoint, categories, categoryLabel, conf
   return (
     <div className="overflow-hidden rounded-xl border bg-card">
       <div className="flex flex-col gap-2 border-b p-3 sm:flex-row">
-        <Select aria-label={categoryLabel} value={category.value} disabled={busy} className="w-full sm:w-56"
+        {categories.length > 1 && <Select aria-label={categoryLabel} value={category.value} disabled={busy} className="w-full sm:w-56"
           onChange={value => { setCategory(value); setQuery(""); setPage(1); setSelected(""); }}>
           {categories.map(item => <SelectOption key={item.value} value={item.value}>{item.label}</SelectOption>)}
-        </Select>
+        </Select>}
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input aria-label="Фильтр списка" placeholder={category.placeholder} value={query} maxLength={120}
@@ -95,6 +96,7 @@ export default function RecordPicker({ endpoint, categories, categoryLabel, conf
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t p-3">
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
+          {current?.total !== undefined && <span className="mr-2 tabular-nums">{term ? "Найдено" : "Доступно"} {current.total}</span>}
           {(page > 1 || current?.hasNext) && <>
             <Button variant="outline" size="icon-sm" aria-label="Предыдущая страница" disabled={busy || page === 1}
               onClick={() => { setPage(page - 1); setSelected(""); }}><ChevronLeft className="size-4" /></Button>

@@ -2,7 +2,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/route-auth";
 import { serviceClient } from "@/lib/supabase/service";
 import { ownerActivityChanges, ownerFields } from "@/lib/crm-owner-server";
-import { OWNER_STATUS_LABELS, OWNER_OBJECT_TYPES } from "@/lib/crm-owners";
+import { OWNER_DIRECTION_STATUS_LABELS, OWNER_OBJECT_TYPES } from "@/lib/crm-owners";
 import { logActivity } from "@/lib/activity";
 import { notifyAll } from "@/lib/notify";
 import { ownerListLink } from "@/lib/notify-links";
@@ -15,17 +15,20 @@ export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const status = params.get("status") || "";
   const kind = params.get("type") || "";
-  if ((status && !Object.hasOwn(OWNER_STATUS_LABELS, status)) ||
+  const direction = params.get("direction") || "";
+  if ((status && !Object.hasOwn(OWNER_DIRECTION_STATUS_LABELS, status)) ||
+      (direction && direction !== "arenda" && direction !== "pokupka") ||
       (kind && !OWNER_OBJECT_TYPES.some(value => value === kind))) {
     return NextResponse.json({ error: "Некорректный фильтр" }, { status: 400 });
   }
   const limit = Math.min(200, Math.max(1, parseInt(params.get("limit") || "100", 10) || 100));
   const offset = Math.max(0, parseInt(params.get("offset") || "0", 10) || 0);
-  const { data, error } = await gate.supabase.rpc("list_crm_owners", {
-    p_query: (params.get("q") || "").trim().slice(0, 100), p_kind: kind, p_status: status, p_limit: limit, p_offset: offset,
+  const { data, error } = await gate.supabase.rpc("list_catalog_owners", {
+    p_query: (params.get("q") || "").trim().slice(0, 100), p_kind: kind, p_status: status,
+    p_direction: direction, p_limit: limit, p_offset: offset,
   });
   if (error) return NextResponse.json({ error: error.code === "PGRST202"
-    ? "Выполните миграцию supabase-crm-upgrade.sql" : "Не удалось загрузить собственников" }, { status: 500 });
+    ? "Выполните миграцию supabase-crm-linked-deals.sql" : "Не удалось загрузить собственников" }, { status: 500 });
   return NextResponse.json(data);
 }
 

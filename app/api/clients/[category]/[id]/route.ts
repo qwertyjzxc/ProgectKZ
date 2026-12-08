@@ -6,7 +6,8 @@ import { serviceClient } from "@/lib/supabase/service";
 import { logActivity, buildChanges, buildUpdateMessage, fetchNextActions } from "@/lib/activity";
 import { updateWithColumnFallback } from "@/lib/supabase-column-fallback";
 import { notifyAll, getActorUserId, maybeCreateResumeTask } from "@/lib/notify";
-import { clientListLink } from "@/lib/notify-links";
+import { clientListLink, dealListLink } from "@/lib/notify-links";
+import { CLOSED_DEAL_STATUSES, DEAL_TABLE_MAP } from "@/lib/deal-types";
 import { requireUser, requireAdmin, forbidden } from "@/lib/route-auth";
 import { brokerProfile, canAccessRecord, crmRole } from "@/lib/crm-access";
 import { clientStatusReasonError, DEAL_DONE_STATUS } from "@/lib/client-status";
@@ -18,7 +19,7 @@ const TABLE_MAP: Record<string, string> = {
 
 // Одна карточка для диплинка ?view=<id> (открытие без выгрузки всего списка)
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ category: string; id: string }> }
 ) {
   try {
@@ -28,6 +29,24 @@ export async function GET(
     const gate = await requireUser();
     if (gate.denied) return gate.denied;
     if (!await canAccessRecord(gate.supabase, table, id)) return forbidden();
+    if (request.nextUrl.searchParams.get("section") === "linked-deal") {
+      const matches = await Promise.all(Object.entries(DEAL_TABLE_MAP).map(async ([type, dealTable]) => {
+        const { data, error } = await gate.supabase.from(dealTable)
+          .select("id,category,created_at,rental_start_date,rental_end_date,rental_released_at")
+          .eq("client_table", table).eq("client_id", id).in("completed", CLOSED_DEAL_STATUSES)
+          .order("created_at", { ascending: false, nullsFirst: false }).order("id", { ascending: false })
+          .limit(1).maybeSingle();
+        if (error) throw new Error("Не удалось загрузить связанную сделку");
+        return data ? { ...data, href: dealListLink(type, data.category, data.id) } : null;
+      }));
+      const latest = matches.filter(match => match !== null)
+        .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))[0];
+      const deal = latest ? {
+        href: latest.href, rental_start_date: latest.rental_start_date, rental_end_date: latest.rental_end_date,
+        rental_released_at: latest.rental_released_at,
+      } : null;
+      return NextResponse.json({ deal });
+    }
     const { data, error } = await serviceClient.from(table).select("*").eq("id", id).maybeSingle();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     if (!data) return NextResponse.json({ error: "Не найден" }, { status: 404 });

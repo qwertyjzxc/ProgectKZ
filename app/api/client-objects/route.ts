@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase/service";
-import { requireUser, forbidden } from "@/lib/route-auth";
+import { requireAdmin, requireUser, forbidden } from "@/lib/route-auth";
 import { canAccessRecord } from "@/lib/crm-access";
 import { logActivity } from "@/lib/activity";
 import { countStatuses, type ClientObjectItem, type ClientObjectSource } from "@/lib/client-objects";
@@ -8,6 +8,8 @@ import { OWN_KRISHA_PROFILE_ID } from "@/lib/krisha-filters";
 import { resolveKrishaReference } from "@/lib/krisha-reference";
 import { krishaListingUrl, parseKrishaListingLink } from "@/lib/krisha-links";
 import { krishaCatalogueStatus } from "@/lib/krisha-catalogue";
+import { listRecordOptions } from "@/lib/crm-record-options";
+import { catalogDirection, parseDealObjectRef } from "@/lib/deal-object-catalog";
 
 // Связь «клиент ↔ объект» (ТЗ п.15.12 и п.16): подборка объектов клиента.
 // Это не отдельный модуль, а связь между существующими «Клиентами» и «Объектами».
@@ -27,15 +29,24 @@ async function actorProfile(userId: string) {
 const str = (v: unknown, max = 500) => String(v ?? "").slice(0, max);
 
 export async function GET(request: NextRequest) {
-  const gate = await requireUser();
-  if (gate.denied) return gate.denied;
   const sp = request.nextUrl.searchParams;
+  const forDeal = sp.get("section") === "deal-selection";
+  const gate = await (forDeal ? requireAdmin() : requireUser());
+  if (gate.denied) return gate.denied;
   const clientTable = sp.get("client_table") || "";
   const clientId = Number(sp.get("client_id") || 0);
   if (!CLIENT_TABLES.includes(clientTable) || !Number.isSafeInteger(clientId) || clientId <= 0) {
     return NextResponse.json({ error: "Не указан клиент" }, { status: 400 });
   }
   if (!await canAccessRecord(gate.supabase, clientTable, clientId)) return forbidden();
+  if (sp.get("section") === "object-options") {
+    try {
+      return NextResponse.json(await listRecordOptions(gate.supabase, "properties", sp, false, true));
+    } catch (error) {
+      console.error("[client-objects] object options", error);
+      return NextResponse.json({ error: "Не удалось загрузить наши объекты" }, { status: 500 });
+    }
+  }
 
   const { data: links, error } = await serviceClient
     .from("client_objects")
@@ -58,7 +69,7 @@ export async function GET(request: NextRequest) {
   const propIds = rows.filter(r => r.source === "ours").map(r => String(r.property_id));
   const [objRes, propRes] = await Promise.all([
     krishaIds.length ? serviceClient.from("objects").select("*").in("krisha_id", krishaIds) : Promise.resolve({ data: [] as Row[], error: null }),
-    propIds.length ? gate.supabase.from("properties").select("id,title,price,address,image_url,image_urls,rooms,area,complex_name,district,status").in("id", propIds) : Promise.resolve({ data: [] as Row[], error: null }),
+    propIds.length ? gate.supabase.from("properties").select("id,title,price,address,image_url,image_urls,rooms,area,area_unit,complex_name,district,status").in("id", propIds) : Promise.resolve({ data: [] as Row[], error: null }),
   ]);
   if (objRes.error || propRes.error) {
     console.error("[client-objects] load object details", objRes.error || propRes.error);
@@ -100,7 +111,7 @@ export async function GET(request: NextRequest) {
         address: str(o?.address), district: str(o?.district), complex_name: str(o?.complex_name),
         image_url: "",
         url: krishaListingUrl(String(r.krisha_id)),
-        is_active: catalogueStatus !== "inactive",
+        is_active: catalogueStatus === "saved" && (o?.crm_deal_status ?? "available") === "available",
         krisha_catalogue_status: catalogueStatus,
       };
     }
@@ -112,7 +123,7 @@ export async function GET(request: NextRequest) {
       title: str(p?.title) || "Объект из базы",
       price: Number(p?.price) || 0,
       price_text: "",
-      rooms: p?.rooms ? p.rooms + "-комн." : "", area: p?.area ? p.area + " м²" : "", floor: "",
+      rooms: p?.rooms ? p.rooms + "-комн." : "", area: p?.area ? p.area + " " + (p.area_unit || "м²") : "", floor: "",
       address: str(p?.address), district: str(p?.district), complex_name: str(p?.complex_name),
       image_url: str(p?.image_url || imgs[0], 1000),
       url: p ? "/dashboard/ours?view=" + r.property_id : "",
@@ -120,7 +131,30 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  return NextResponse.json({ items, counts: countStatuses(items) });
+  const result = { items, counts: countStatuses(items) };
+  if (!forDeal) return NextResponse.json(result);
+
+  const category = catalogDirection(clientTable === "clients_arenda" ? "arenda" : "prodaja");
+  const candidates = items.filter(item => item.is_active && item.status !== "rejected");
+  let suggestedDealObjectId: number | null = null;
+  for (let offset = 0; offset < candidates.length; offset += 8) {
+    const checked = await Promise.all(candidates.slice(offset, offset + 8).map(async item => {
+      const ref = parseDealObjectRef(item.source, String(item.source === "krisha" ? item.krisha_id : item.property_id));
+      if (!ref) return null;
+      const { error } = await serviceClient.rpc("crm_catalog_deal_object", {
+        p_source: ref.source, p_ref: ref.id, p_category: category, p_lock: false,
+      });
+      if (error && error.code !== "P0001") throw error;
+      return error ? null : item.id;
+    })).catch(() => null);
+    if (!checked) return NextResponse.json({ ...result, suggestedDealObjectId: null });
+    const eligible = checked.filter(id => id !== null);
+    if (eligible.length > 1 || (eligible.length && suggestedDealObjectId !== null)) {
+      return NextResponse.json({ ...result, suggestedDealObjectId: null });
+    }
+    if (eligible.length) suggestedDealObjectId = eligible[0];
+  }
+  return NextResponse.json({ ...result, suggestedDealObjectId });
 }
 
 // Добавить объект в подборку клиента («Отправить клиенту» в карточке Krisha).
@@ -162,6 +196,9 @@ export async function POST(request: NextRequest) {
         : body.listing);
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       if (!object) return NextResponse.json({ error: "Объект не найден — обновите страницу" }, { status: 404 });
+      if (object.is_active === false || (object.crm_deal_status && object.crm_deal_status !== "available")) {
+        return NextResponse.json({ error: "Это объявление сейчас недоступно" }, { status: 409 });
+      }
       link.object_source = Number(object.owner_id) === OWN_KRISHA_PROFILE_ID ? "KRISHA_OWN" : "KRISHA_MARKET";
     } else {
       link.object_source = "INTERNAL";
@@ -171,8 +208,9 @@ export async function POST(request: NextRequest) {
       }
       link.property_id = propertyId;
       if (!await canAccessRecord(gate.supabase, "properties", propertyId)) return forbidden();
-      const { data: prop } = await serviceClient.from("properties").select("id,title").eq("id", propertyId).limit(1);
+      const { data: prop } = await serviceClient.from("properties").select("id,title,status").eq("id", propertyId).limit(1);
       if (!prop?.[0]) return NextResponse.json({ error: "Объект не найден" }, { status: 404 });
+      if (prop[0].status !== "Активно") return NextResponse.json({ error: "Этот объект сейчас недоступен" }, { status: 409 });
       label = "«" + (str(prop[0].title) || "объект") + "»";
     }
 

@@ -24,6 +24,9 @@ export interface Deal {
   rooms?: string;
   furniture?: string;
   rental_period?: string;
+  rental_start_date?: string | null;
+  rental_end_date?: string | null;
+  rental_released_at?: string | null;
   who_lives?: string;
   people_count?: number;
   notes?: string;

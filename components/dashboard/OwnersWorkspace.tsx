@@ -10,8 +10,6 @@ import { Input } from "@/components/ui/input";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import ContextTasks from "@/components/ContextTasks";
 import RecordPicker from "@/components/RecordPicker";
-import DatePicker from "@/components/DatePicker";
-import MoneyInput from "@/components/MoneyInput";
 import FileUploader, { type AttachmentFile } from "@/components/FileUploader";
 import PhoneInput, { formatPhone, phoneToWa } from "@/components/PhoneInput";
 import { useEscapeKey } from "@/lib/use-escape";
@@ -19,17 +17,36 @@ import { useProfile, profileName } from "@/lib/profile-context";
 import { OWNER_OBJECT_SOURCES } from "@/lib/crm-record-picker";
 import { dealListLink, ownerListLink, propertyListLink } from "@/lib/notify-links";
 import { fileViewHref } from "@/lib/file-links";
-import { formatMoney, formatDateOnly, toISODate } from "@/lib/format";
-import { OWNER_OBJECT_FIELDS, OWNER_OBJECT_TYPES, OWNER_PARTY_TYPES, OWNER_STATUS_LABELS, readOwnerObjectDetails, type CrmOwner, type OwnerDeal, type OwnerObject, type OwnerObjectField } from "@/lib/crm-owners";
-import { CONDITIONS, CONTRACT_KINDS, FINISHING_TYPES, LOCATION_LINES, PREMISE_TYPES } from "@/lib/owner-types";
+import { formatMoney, formatDateOnly } from "@/lib/format";
+import { OWNER_OBJECT_FIELDS, OWNER_OBJECT_TYPES, OWNER_PARTY_TYPES, OWNER_DIRECTION_STATUS_LABELS, readOwnerObjectDetails, type CrmOwner, type OwnerDeal, type OwnerObject, type OwnerObjectField } from "@/lib/crm-owners";
 import { getInitials } from "@/lib/client-types";
 import type { ActivityEntry } from "@/lib/activity";
 
-const STATUS_STYLE: Record<CrmOwner["status"], string> = {
+const STATUS_STYLE: Record<keyof typeof OWNER_DIRECTION_STATUS_LABELS, string> = {
   active: "bg-green-50 text-green-700",
   paused: "bg-amber-50 text-amber-700",
   archived: "bg-muted text-muted-foreground",
+  completed: "bg-blue-50 text-blue-700",
 };
+
+function OwnerStatus({ owner, direction = "" }: { owner: CrmOwner; direction?: string }) {
+  const badges: Array<{ label: string; status: keyof typeof OWNER_DIRECTION_STATUS_LABELS }> = [];
+  if (owner.status !== "archived") {
+    if (direction !== "pokupka" && owner.rental_status) badges.push({ label: "Аренда", status: owner.rental_status });
+    if (direction !== "arenda" && owner.sale_status) badges.push({ label: "Продажа", status: owner.sale_status });
+  }
+  if (!badges.length) badges.push({ label: "", status: owner.status });
+  return (
+    <div className="flex flex-wrap gap-1">
+      {badges.map(({ label, status }) => (
+        <span key={label} className={"inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium " + STATUS_STYLE[status]}>
+          <span className="size-1.5 rounded-full bg-current" />
+          {label && label + " · "}{OWNER_DIRECTION_STATUS_LABELS[status]}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 function ownerDocuments(raw: string | null): AttachmentFile[] {
   if (!raw) return [];
@@ -57,39 +74,14 @@ function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onCl
   const [phone, setPhone] = useState(owner?.phone ?? "");
   const [partyType, setPartyType] = useState(owner?.party_type ?? "");
   const [source, setSource] = useState(owner?.source ?? "");
-  const [status, setStatus] = useState(owner?.status ?? "active");
   const [broker, setBroker] = useState(owner?.broker_id ? String(owner.broker_id) : "");
   const [notes, setNotes] = useState(owner?.notes ?? "");
-  const [objectDetails, setObjectDetails] = useState(() => readOwnerObjectDetails(owner));
-  const [detailsChanged, setDetailsChanged] = useState(false);
   const [documents, setDocuments] = useState(() => ownerDocuments(owner?.documents ?? null));
   const [documentsChanged, setDocumentsChanged] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEscapeKey(() => { if (!busy && !uploading) onClose(); });
-
-  const setDetail = (field: OwnerObjectField, value: string) => {
-    setObjectDetails(prev => ({ ...prev, [field]: value }));
-    setDetailsChanged(true);
-  };
-  const detailInput = (field: OwnerObjectField) => (
-    <label className="grid gap-1 text-sm">{OWNER_OBJECT_FIELDS[field]}
-      <Input value={objectDetails[field] ?? ""} onChange={e => setDetail(field, e.target.value)} />
-    </label>
-  );
-  const detailSelect = (field: OwnerObjectField, choices: readonly string[]) => {
-    const current = objectDetails[field] ?? "";
-    const options = current && !choices.includes(current) ? [...choices, current] : choices;
-    return (
-      <label className="grid gap-1 text-sm">{OWNER_OBJECT_FIELDS[field]}
-        <Select aria-label={OWNER_OBJECT_FIELDS[field]} value={current} onChange={value => setDetail(field, value)}>
-          <SelectOption value="">Не указано</SelectOption>
-          {options.map(value => <SelectOption key={value}>{value}</SelectOption>)}
-        </Select>
-      </label>
-    );
-  };
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -98,10 +90,9 @@ function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onCl
     setError("");
     try {
       const body = {
-        name, phone, party_type: partyType, source, status, notes,
+        name, phone, party_type: partyType, source, notes,
         ...(broker !== String(owner?.broker_id ?? "") ? { broker_id: broker ? Number(broker) : null, clear_broker: !broker } : {}),
         ...(documentsChanged ? { documents } : {}),
-        ...(detailsChanged ? { object_details: objectDetails } : {}),
       };
       const data: CrmOwner = await requestJson(owner ? "/api/owners/" + owner.id : "/api/owners", {
         method: owner ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -131,11 +122,6 @@ function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onCl
               <SelectOption value="">Не указан</SelectOption>{OWNER_PARTY_TYPES.map(value => <SelectOption key={value}>{value}</SelectOption>)}
             </Select>
           </label>
-          <label className="grid gap-1 text-sm">Статус
-            <Select aria-label="Статус" value={status} onChange={next => setStatus(next as CrmOwner["status"])}>
-              {Object.entries(OWNER_STATUS_LABELS).map(([value, label]) => <SelectOption key={value} value={value}>{label}</SelectOption>)}
-            </Select>
-          </label>
           <label className="block text-sm">Источник<Input value={source} onChange={e => setSource(e.target.value)} /></label>
           <label className="grid gap-1 text-sm">Брокер
             <Select aria-label="Брокер" value={broker} onChange={setBroker}>
@@ -146,32 +132,6 @@ function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | null; onCl
             </Select>
           </label>
         </div>
-        <fieldset className="space-y-2 rounded-xl border p-3">
-          <legend className="px-1 font-medium">Сведения об объекте</legend>
-          <p className="text-xs text-muted-foreground">Эти поля сохраняются в карточке собственника. Привязка к каталогу по желанию.</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {detailSelect("type", OWNER_OBJECT_TYPES)}
-            {detailInput("address")}
-            {detailInput("district")}
-            {objectDetails.type !== "Участок" && detailInput("jk")}
-            {(!objectDetails.type || objectDetails.type === "Квартира" || objectDetails.type === "Дом") && detailInput("rooms")}
-            {objectDetails.type === "Дом" ? <>{detailInput("house_area")}{detailInput("land_area")}</> : detailInput("area")}
-            {objectDetails.type === "Участок" && detailSelect("area_unit", ["сот", "га"])}
-            {objectDetails.type === "Помещение" && <>
-              {detailSelect("premise_type", PREMISE_TYPES)}
-              {detailSelect("finishing", FINISHING_TYPES)}
-            </>}
-            {(objectDetails.type === "Помещение" || Boolean(objectDetails.location_line)) &&
-              detailSelect("location_line", LOCATION_LINES)}
-            {detailSelect("condition", CONDITIONS)}
-            <label className="grid gap-1 text-sm">Цена, ₸<MoneyInput value={objectDetails.price ?? ""} onChange={value => setDetail("price", value)} /></label>
-            <label className="grid gap-1 text-sm">Дата обращения
-              <DatePicker aria-label="Дата обращения" value={toISODate(objectDetails.date ?? "") ?? ""} onChange={value => setDetail("date", value)} />
-            </label>
-            {detailInput("contract_type")}
-            {detailSelect("contract_kind", CONTRACT_KINDS)}
-          </div>
-        </fieldset>
         <label className="block text-sm">Рабочая информация
           <textarea rows={3} className="w-full rounded-lg border p-2" value={notes} onChange={e => setNotes(e.target.value)} />
         </label>
@@ -228,13 +188,13 @@ function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged }: {
     return () => ctrl.abort();
   }, [owner.id, revision]);
 
-  const changeLink = async (action: "link" | "unlink", source: string, objectId: string) => {
+  const changeLink = async (action: "link" | "unlink" | "direction" | "reopen", source: string, objectId: string, direction?: string) => {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
       await requestJson("/api/owners/" + owner.id, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source, objectId, action }),
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source, objectId, action, direction }),
       });
       setLinking(false);
       setUnlink(null);
@@ -251,7 +211,8 @@ function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged }: {
         <header className="sticky top-0 z-10 flex flex-wrap items-start justify-between gap-2 border-b bg-white p-4">
           <div>
             <h2 className="text-xl font-semibold">{owner.name || "Без имени"}</h2>
-            <p className="text-sm text-gray-500">{[OWNER_STATUS_LABELS[owner.status], owner.party_type, owner.source, owner.broker].filter(Boolean).join(" · ")}</p>
+            <p className="text-sm text-gray-500">{[owner.party_type, owner.source, owner.broker].filter(Boolean).join(" · ")}</p>
+            <div className="my-1"><OwnerStatus owner={owner} /></div>
             {owner.phone && <a className="text-sm text-green-700 hover:underline" href={"https://wa.me/" + phoneToWa(owner.phone)} target="_blank" rel="noreferrer">{owner.phone} · WhatsApp</a>}
           </div>
           <div className="flex gap-2">
@@ -262,7 +223,7 @@ function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged }: {
         <div className="space-y-4 p-4">
           {owner.notes && <p className="whitespace-pre-wrap text-sm">{owner.notes}</p>}
           {(details.length > 0 || previousStatus) && <section className="space-y-2 rounded-xl border p-3">
-            <h3 className="font-semibold">Сведения об объекте</h3>
+            <h3 className="font-semibold">Сведения из прежней карточки</h3>
             <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
               {details.map(([key, value]) => (
                 <div key={key} className="min-w-0 break-words">
@@ -293,9 +254,24 @@ function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged }: {
               <div key={object.source + object.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-sm">
                 <div>
                   <a className="text-blue-700 hover:underline" href={object.source === "ours" ? propertyListLink(object.id) : "/dashboard/krisha?object=" + object.id}>{object.title || object.address || object.id}</a>
-                  <p className="text-xs text-gray-500">{[object.type, object.address, object.active ? "Активен" : "Неактивен"].filter(Boolean).join(" · ")}</p>
+                  <p className="text-xs text-gray-500">{[object.type, object.address, object.direction === "arenda" ? "Аренда" : object.direction === "pokupka" ? "Продажа" : "", object.status, object.archived && "Архив CRM"].filter(Boolean).join(" · ")}</p>
                 </div>
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => setUnlink(object)}>Отвязать</Button>
+                {(object.source === "ours" || role === "admin" || role === "manager") && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!object.archived && object.status === "Активно" && !object.direction && (
+                      <Select aria-label="Направление объекта" value="" disabled={busy}
+                        onChange={value => void changeLink("direction", object.source, object.id, value)}>
+                        <SelectOption value="">Указать направление</SelectOption>
+                        <SelectOption value="arenda">Аренда</SelectOption>
+                        <SelectOption value="pokupka">Продажа</SelectOption>
+                      </Select>
+                    )}
+                    {!object.archived && object.status === "Сдано" &&
+                      <Button size="sm" variant="outline" disabled={busy}
+                        onClick={() => void changeLink("reopen", object.source, object.id)}>Объект освободился</Button>}
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setUnlink(object)}>Отвязать</Button>
+                  </div>
+                )}
               </div>
             ))}
           </section>
@@ -339,14 +315,15 @@ export default function OwnersWorkspace() {
   const oldCategory = params.get("cat") || "";
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("");
-  const [status, setStatus] = useState("active");
+  const [status, setStatus] = useState("");
+  const [direction, setDirection] = useState("");
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
   const [list, setList] = useState<CrmOwner[]>();
   const [listError, setListError] = useState("");
   const [detail, setDetail] = useState<{ key: string; owner?: CrmOwner; error?: string }>();
   const [editor, setEditor] = useState<false | null | CrmOwner>(false);
-  const listQuery = new URLSearchParams({ q: query, type: kind, status, limit: "50", offset: String(offset) }).toString();
+  const listQuery = new URLSearchParams({ q: query, type: kind, status, direction, limit: "50", offset: String(offset) }).toString();
   const detailPath = view ? "/api/owners/" + encodeURIComponent(view) : "";
   const detailQuery = new URLSearchParams({ section: "profile", ...(oldCategory ? { category: oldCategory } : {}) });
   const detailKey = detailPath ? detailPath + "?" + detailQuery.toString() : "";
@@ -374,7 +351,7 @@ export default function OwnersWorkspace() {
     return () => ctrl.abort();
   }, [detailKey, currentOwner]);
 
-  const refresh = () => setRevision(rev => rev + 1);
+  const refresh = () => { setDetail(undefined); setRevision(rev => rev + 1); };
   const openOwner = (id: number) => window.history.replaceState(null, "", ownerListLink("owners", id));
   const closeOwner = () => {
     setDetail(undefined);
@@ -389,9 +366,14 @@ export default function OwnersWorkspace() {
       <div className="flex flex-wrap gap-2">
         <Input aria-label="Поиск собственника" placeholder="ФИО, телефон или адрес" className="max-w-xs"
           value={query} onChange={e => { setOffset(0); setQuery(e.target.value); }} />
+        <Select aria-label="Направление сделки" value={direction} onChange={next => { setOffset(0); setDirection(next); }}>
+          <SelectOption value="">Все направления</SelectOption>
+          <SelectOption value="arenda">Аренда</SelectOption>
+          <SelectOption value="pokupka">Продажа</SelectOption>
+        </Select>
         <Select className="w-full sm:w-auto" aria-label="Статус собственника" value={status} onChange={next => { setOffset(0); setStatus(next); }}>
           <SelectOption value="">Все статусы</SelectOption>
-          {Object.entries(OWNER_STATUS_LABELS).map(([value, label]) => <SelectOption key={value} value={value}>{label}</SelectOption>)}
+          {Object.entries(OWNER_DIRECTION_STATUS_LABELS).map(([value, label]) => <SelectOption key={value} value={value}>{label}</SelectOption>)}
         </Select>
         <Select className="w-full sm:w-auto" aria-label="Тип объекта" value={kind} onChange={next => { setOffset(0); setKind(next); }}>
           <SelectOption value="">Все типы объектов</SelectOption>
@@ -430,9 +412,7 @@ export default function OwnersWorkspace() {
                   <td className="whitespace-nowrap text-gray-600">{owner.phone ? formatPhone(owner.phone) : "—"}</td>
                   <td className="text-gray-600"><span className="block max-w-72 truncate" title={location || undefined}>{location || "—"}</span></td>
                   <td className="text-gray-600">{owner.broker || "—"}</td>
-                  <td><span className={"inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium " + STATUS_STYLE[owner.status]}>
-                    <span className="size-1.5 rounded-full bg-current" />{OWNER_STATUS_LABELS[owner.status]}
-                  </span></td>
+                  <td><OwnerStatus owner={owner} direction={direction} /></td>
                 </tr>;
               })}
               {!list?.length && <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-500">{list ? "Собственники не найдены" : "Загрузка…"}</td></tr>}

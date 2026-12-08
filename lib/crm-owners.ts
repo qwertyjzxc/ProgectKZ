@@ -1,4 +1,5 @@
 export const OWNER_STATUS_LABELS = { active: "Активный", paused: "Приостановлен", archived: "Архив" } as const;
+export const OWNER_DIRECTION_STATUS_LABELS = { ...OWNER_STATUS_LABELS, completed: "Завершён" } as const;
 export const OWNER_PARTY_TYPES = ["Физическое лицо", "Юридическое лицо"] as const;
 export const LEGACY_OWNER_CATEGORIES = ["kvartiry", "pomescheniya", "doma", "zemlya"] as const;
 export const OWNER_OBJECT_TYPES = ["Квартира", "Дом", "Помещение", "Участок"] as const;
@@ -23,6 +24,8 @@ export interface CrmOwner {
   broker_id: number | null;
   broker: string | null;
   status: keyof typeof OWNER_STATUS_LABELS;
+  rental_status?: "active" | "paused" | null;
+  sale_status?: "active" | "completed" | null;
   notes: string | null;
   documents: string | null;
   legacy_table: string | null;
@@ -55,7 +58,9 @@ export interface OwnerObject {
   title: string;
   address: string;
   type: string;
-  active: boolean;
+  direction: "arenda" | "pokupka" | null;
+  status: string;
+  archived: boolean;
 }
 
 export interface OwnerDeal {

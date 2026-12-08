@@ -8,7 +8,6 @@ import { assertAttachmentLinks } from "@/lib/attachment-access";
 import { notifyAll } from "@/lib/notify";
 import { propertyListLink } from "@/lib/notify-links";
 import { toWebp } from "@/lib/image-convert";
-import { updateWithColumnFallback } from "@/lib/supabase-column-fallback";
 import { logActivity, buildChanges, buildUpdateMessage } from "@/lib/activity";
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -43,6 +42,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const ceilingHeight = parseFloat(formData.get("ceiling_height")?.toString() || "0") || null;
   const description = formData.get("description")?.toString() || "";
   const status = formData.get("status")?.toString() || "Активно";
+  const previousStatus = formData.get("previous_status")?.toString();
+  if (previousStatus !== undefined && previousStatus !== (existing.status || "")) {
+    return NextResponse.json({ error: "Статус объекта изменился. Откройте карточку заново." }, { status: 409 });
+  }
   if (!isAdmin && status !== existing.status && (status === "Неактивно" || existing.status === "Неактивно")) return forbidden();
   const contractNumber = formData.get("contract_number")?.toString() || "";
   const paymentMethod = formData.get("payment_method")?.toString() || "";
@@ -63,9 +66,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const updateData: Record<string, unknown> = { title, price, property_type: propertyType, rooms, address, district, city, building_type: buildingType, complex_name: complexName, year_built: yearBuilt, area, bathroom, ceiling_height: ceilingHeight, description, status, contract_number: contractNumber, payment_method: paymentMethod, contacts };
   Object.assign(updateData, details);
   if (newUrls.length > 0) { updateData.image_url = newUrls[0]; updateData.image_urls = newUrls; }
-  // updateWithColumnFallback: пока миграция properties-district не применена, поле сбросится, а не сломает сохранение
-  const { data, error } = await updateWithColumnFallback(serviceClient as unknown as { from: (table: string) => unknown }, "properties", updateData, id);
+  let update = serviceClient.from("properties").update(updateData).eq("id", id);
+  update = existing.status == null ? update.is("status", null) : update.eq("status", existing.status);
+  const { data, error } = await update.select("*").maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data) return NextResponse.json({ error: "Статус объекта изменился. Откройте карточку заново." }, { status: 409 });
   const updated = data;
   const link = propertyListLink(data.id);
   const changes = buildChanges(

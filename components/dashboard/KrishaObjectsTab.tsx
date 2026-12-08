@@ -8,7 +8,7 @@ import {
   Loader2, Plus, RotateCcw, Search, Trash2, X,
 } from "lucide-react";
 import FilterPanel from "@/components/dashboard/FilterPanel";
-import KrishaObjectModal, { formatRemovedDate, type KrishaObject } from "@/components/dashboard/KrishaObjectModal";
+import KrishaObjectModal, { formatRemovedDate, krishaDealStatus, type KrishaObject } from "@/components/dashboard/KrishaObjectModal";
 import KrishaLinkForm from "@/components/dashboard/KrishaLinkForm";
 import SendToClientModal from "@/components/dashboard/SendToClientModal";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -70,6 +70,7 @@ function ListingRow({ item, onOpen, onPick, manage }: {
   const place = [item.address, item.district].filter(Boolean).join(" · ");
   const price = item.price ? formatMoney(item.price) + (item.deal_type === "Аренда" ? "/мес" : "") : item.price_text;
   const status = krishaCatalogueStatus(item.is_active);
+  const dealStatus = krishaDealStatus(item);
   const statusDate = formatRemovedDate(item.removed_at || item.last_seen_at);
 
   return (
@@ -89,6 +90,7 @@ function ListingRow({ item, onOpen, onPick, manage }: {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <span>№ {item.krisha_id}</span>
             {item.deal_type && <Badge variant="secondary">{item.deal_type}</Badge>}
+            {dealStatus && <Badge variant="secondary">{dealStatus} в CRM</Badge>}
             {status === "inactive" && <Badge variant="secondary">{statusDate ? "В архиве с " + statusDate : "В архиве"}</Badge>}
           </div>
         </div>
@@ -98,10 +100,10 @@ function ListingRow({ item, onOpen, onPick, manage }: {
         {item.listing_updated && <p className="mt-0.5 text-xs text-muted-foreground">{item.listing_updated}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-        <Button onClick={onPick} variant="outline" size="sm"
+        {status === "saved" && !dealStatus && <Button onClick={onPick} variant="outline" size="sm"
           aria-label={"В подборку: " + title} className="text-blue-600 hover:text-blue-700">
           <Plus className="size-4" /> В подборку
-        </Button>
+        </Button>}
         <a href={krishaListingUrl(item.krisha_id)} target="_blank" rel="noreferrer"
           aria-label={"На Krisha.kz: " + title + " (новая вкладка)"}
           className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-blue-600 hover:bg-blue-50 hover:underline">

@@ -15,6 +15,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import { TableContact, TableWhatsApp } from "@/components/ui/table-people";
 import PillSettingsGear, { usePillVisibility } from "@/components/PillSettingsGear";
 import { formatMoney } from "@/lib/format";
+import { DEAL_DONE_STATUS } from "@/lib/client-status";
 import { formatBudgetRange } from "@/lib/budget-range";
 import { parseBudgetRange } from "@/lib/budget-range";
 import { useProfile, profileName } from "@/lib/profile-context";
@@ -1009,7 +1010,11 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       {viewClient && <ViewClientModal client={viewClient} category={category} isAdmin={isAdmin} onClose={closeViewClient} onEdit={() => { setEditClient(viewClient); closeViewClient(); }} onAssign={() => setAssignClient(viewClient)} onComplete={() => setCompleteClient(viewClient)} />}
       {assignClient && <AssignTaskModal clientName={assignClient.name || ""} clientId={assignClient.id} clientTable={"clients_" + category} onClose={() => setAssignClient(null)} />}
       {linkError && <p role="alert" className="text-sm text-red-600">{linkError}</p>}
-      {completeClient && <CompleteDealModal client={completeClient} propertyType={propertyType} category={category} onClose={() => setCompleteClient(null)} onDone={() => { setCompleteClient(null); closeViewClient(); loadAll(true, 0); }} />}
+      {completeClient && <CompleteDealModal client={completeClient} category={category} onClose={() => setCompleteClient(null)} onDone={() => {
+        setCompleteClient(null);
+        setViewClient(current => current?.id === completeClient.id ? { ...current, completed: DEAL_DONE_STATUS } : current);
+        loadAll(true, 0);
+      }} />}
 
       <ConfirmDialog
         open={confirmDelete}

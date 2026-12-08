@@ -1,14 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
-import { logActivity, buildChanges, DEAL_LABELS } from "@/lib/activity";
-import { insertWithColumnFallback } from "@/lib/supabase-column-fallback";
-import { notifyAll, getActorUserId } from "@/lib/notify";
+import { logActivity } from "@/lib/activity";
 import { dealListLink } from "@/lib/notify-links";
-import { formatMoney, todayRuAlmaty, toISODate } from "@/lib/format";
+import { getActorUserId, notifyAll } from "@/lib/notify";
 import { requireAdmin, requireUser } from "@/lib/route-auth";
-import { normalizeDealCategory, defaultAreaUnit, CLOSED_DEAL_STATUSES } from "@/lib/deal-types";
-import { cleanParticipants, validateParticipants, computeSplit } from "@/lib/deal-split";
-import { brokerProfile } from "@/lib/crm-access";
+import { normalizeDealCategory, CLOSED_DEAL_STATUSES } from "@/lib/deal-types";
 
 const TABLE_MAP: Record<string, string> = {
   kvartiry: "deals_kvartiry",
@@ -39,107 +35,6 @@ export async function GET(request: NextRequest) {
   const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);
-}
-
-export async function POST(request: NextRequest) {
-  const gate = await requireAdmin();
-  if (gate.denied) return gate.denied;
-  const { supabase } = gate;
-  const body = await request.json();
-  if (body.expenses != null && (typeof body.expenses !== "number" || !Number.isFinite(body.expenses) || body.expenses < 0)) {
-    return NextResponse.json({ error: "Проверьте сумму расходов" }, { status: 400 });
-  }
-  const table = getTable(body.dealType || body.type);
-  const broker = typeof body.broker === "string" ? body.broker.trim() : "";
-  const row: Record<string, unknown> = {
-    name: body.name,
-    client: body.client || body.name,
-    amount: body.amount,
-    commission: body.commission || 0,
-    expenses: body.expenses,
-    owner_name: body.owner_name || "",
-    stage: body.stage || "Первичный контакт",
-    // toLocaleDateString("ru-RU") на сервере (Vercel=UTC) писал вчерашний день
-    // до 05:00 по Алматы — дефолт считаем явно в Asia/Almaty.
-    date: body.date || todayRuAlmaty(),
-    category: normalizeDealCategory(body.category),
-    type: body.type || "",
-    area: body.area || "",
-    address: body.address || "",
-    jk: body.jk || "",
-    contract: body.contract || "",
-    contract_kind: body.contract_kind || "",
-    phone: body.phone || "",
-    district: body.district || "",
-    rooms: body.rooms || "",
-    furniture: body.furniture || "",
-    rental_period: body.rental_period || "",
-    who_lives: body.who_lives || "",
-    people_count: body.people_count || 1,
-    notes: body.notes || "",
-    completed: body.completed || "В процессе",
-    broker,
-    broker_id: broker ? await brokerProfile(broker) : null,
-    layout: body.layout || "",
-    renter_type: body.renter_type || "",
-    payment: body.payment || "",
-    finishing: body.finishing || "",
-    premise_type: body.premise_type || "",
-    plot_type: body.plot_type || "",
-    purpose: body.purpose || "",
-    communications: body.communications || "",
-    area_unit: body.area_unit || defaultAreaUnit(body.dealType || body.type, body.category),
-    access: body.access || "",
-    plot_shape: body.plot_shape || "",
-    relief: body.relief || "",
-    documents: body.documents || "",
-    restrictions: body.restrictions || "",
-    completion_date: toISODate(body.completion_date) || "",
-    // Договор с клиентом из формы «Завершить сделку» (ТЗ)
-    contract_date: toISODate(body.contract_date) || "",
-    contract_status: body.contract_status || "",
-  };
-  // Совместная сделка: суммы и долю компании считаем здесь, из процентов участников
-  let wantSplit = false;
-  if (body.commission_split) {
-    const rows = cleanParticipants(body.commission_split.participants);
-    const splitError = validateParticipants(rows);
-    if (splitError) return NextResponse.json({ error: splitError }, { status: 400 });
-    row.commission_split = computeSplit(Number(row.commission) || 0, rows);
-    wantSplit = true;
-  }
-  const { data, error } = await insertWithColumnFallback(supabase as unknown as { from: (table: string) => unknown }, table, row);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  // Колонки commission_split нет в БД: вставка её молча отбросила бы. Не оставляем
-  // сделку без долей — откатываем и просим применить миграцию.
-  if (wantSplit && data && !("commission_split" in data)) {
-    await supabase.from(table).delete().eq("id", data.id);
-    return NextResponse.json({ error: "В базе нет колонки commission_split. Выполните supabase-crm-upgrade.sql в Supabase SQL Editor." }, { status: 500 });
-  }
-  // Журнал и уведомления — после ответа
-  const created = data;
-  const dealLink = dealListLink(body.dealType || body.type, body.category, data.id);
-  after(async () => {
-    const actorUserId = await getActorUserId(supabase);
-    await Promise.all([
-      logActivity({
-        client_table: table,
-        client_id: created.id,
-        client_name: created.name || "",
-        action: "create",
-        message: "Добавил сделку",
-        changes: buildChanges({}, created, DEAL_LABELS),
-      }),
-      notifyAll({
-        key: "deals_create",
-        message: "Новая сделка: «" + (created.name || "") + "»" + (created.amount ? " — " + formatMoney(created.amount) : ""),
-        related_to: dealLink,
-        related_id: created.id,
-        actorUserId,
-      }),
-    ]);
-  });
-  return NextResponse.json(data, { status: 201 });
 }
 
 export async function DELETE(request: NextRequest) {

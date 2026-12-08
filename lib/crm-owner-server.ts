@@ -1,5 +1,5 @@
 import { serviceClient } from "@/lib/supabase/service";
-import { LEGACY_OWNER_CATEGORIES, OWNER_OBJECT_FIELDS, OWNER_OBJECT_TYPES, OWNER_PARTY_TYPES, OWNER_STATUS_LABELS, readOwnerObjectDetails, type CrmOwner, type OwnerObjectDetails, type OwnerObjectField } from "@/lib/crm-owners";
+import { LEGACY_OWNER_CATEGORIES, OWNER_OBJECT_FIELDS, OWNER_OBJECT_TYPES, OWNER_PARTY_TYPES, readOwnerObjectDetails, type CrmOwner, type OwnerObjectDetails, type OwnerObjectField } from "@/lib/crm-owners";
 import { buildChanges } from "@/lib/activity";
 
 export function ownerActivityChanges(before: CrmOwner | null, after: CrmOwner) {
@@ -25,14 +25,13 @@ export async function ownerFields(body: unknown, creating: boolean) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Некорректная карточка");
   const input = body as Record<string, unknown>;
   const row: Record<string, unknown> = {};
-  for (const key of ["name", "phone", "party_type", "source", "notes", "status"] as const) {
+  for (const key of ["name", "phone", "party_type", "source", "notes"] as const) {
     if (input[key] === undefined) continue;
     if (typeof input[key] !== "string") throw new Error("Некорректное поле " + key);
     row[key] = input[key].trim();
   }
   if ((creating || "name" in row) && !row.name) throw new Error("Введите имя или название компании");
   if (row.party_type && !OWNER_PARTY_TYPES.some(value => value === row.party_type)) throw new Error("Выберите тип собственника");
-  if ("status" in row && !Object.hasOwn(OWNER_STATUS_LABELS, String(row.status))) throw new Error("Выберите статус собственника");
   if ("object_details" in input) {
     const details = input.object_details;
     if (!details || typeof details !== "object" || Array.isArray(details)) throw new Error("Проверьте данные объекта");

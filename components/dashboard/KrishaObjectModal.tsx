@@ -9,6 +9,7 @@ import { useEscapeKey } from "@/lib/use-escape";
 import { krishaListingUrl } from "@/lib/krisha-links";
 import { krishaCatalogueStatus } from "@/lib/krisha-catalogue";
 import { formatMoney } from "@/lib/format";
+import { ownerListLink } from "@/lib/notify-links";
 
 export interface KrishaObject {
   krisha_id: number;
@@ -31,8 +32,15 @@ export interface KrishaObject {
   published_at?: string | null;
   // только для объектов из базы
   is_active?: boolean | null;
+  crm_deal_status?: "available" | "rented" | "sold";
+  crm_owner_table?: string | null;
+  crm_owner_id?: number | null;
   removed_at?: string | null;
   last_seen_at?: string | null;
+}
+
+export function krishaDealStatus(item: KrishaObject) {
+  return item.crm_deal_status === "rented" ? "Сдано" : item.crm_deal_status === "sold" ? "Продано" : "";
 }
 
 // Дата в формате «24.10.2026» по Алматы; ISO и «12 окт.» из Krisha — как есть
@@ -70,6 +78,7 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
 }) {
   useEscapeKey(onClose, !overlayOpen);
   const status = krishaCatalogueStatus(item.is_active);
+  const dealStatus = krishaDealStatus(item);
   const statusDate = formatRemovedDate(item.removed_at || item.last_seen_at);
   const price = item.price ? formatMoney(item.price) + (item.deal_type === "Аренда" ? "/мес" : "") : item.price_text;
 
@@ -82,6 +91,7 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
             <div className="flex flex-wrap items-center gap-2 mb-1">
               {item.prop_type && <Badge variant="secondary">{item.prop_type}</Badge>}
               {item.deal_type && <Badge variant="secondary">{item.deal_type}</Badge>}
+              {dealStatus && <Badge variant="secondary">{dealStatus} в CRM</Badge>}
               <span className="text-xs text-gray-400">Krisha №{item.krisha_id}</span>
             </div>
             <h2 id="krisha-object-title" className="text-lg font-semibold text-foreground">{item.title || "Объявление Krisha №" + item.krisha_id}</h2>
@@ -117,6 +127,11 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
             <Fact label="Дата публикации" value={prettyDate(item.published_at || "")} />
             <Fact label="Обновлено в архиве" value={prettyDate(item.listing_updated || "")} />
           </div>
+          {item.crm_owner_table === "owners" && item.crm_owner_id && (
+            <a href={ownerListLink("owners", item.crm_owner_id)} className="text-sm font-medium text-blue-700 hover:underline">
+              Карточка собственника
+            </a>
+          )}
           {item.description && <section className="space-y-1.5"><h3 className="text-sm font-semibold">Описание</h3><p className="whitespace-pre-wrap text-sm">{item.description}</p></section>}
           <ContextTasks context={{ table: "objects", id: String(item.krisha_id) }}
             name={item.title || "Объект Krisha №" + item.krisha_id} canAssign={false} />
@@ -125,7 +140,8 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
         <div className="flex flex-wrap items-center justify-end gap-2 rounded-b-2xl border-t bg-gray-50/60 px-5 py-4">
           {manage}
           <Button variant="outline" onClick={() => onCreateTask(item)}><ListTodo className="size-4" />Создать задачу</Button>
-          <Button variant="blue" onClick={() => onSendToClient(item)}><Plus className="size-4" />В подборку</Button>
+          {status === "saved" && !dealStatus &&
+            <Button variant="blue" onClick={() => onSendToClient(item)}><Plus className="size-4" />В подборку</Button>}
         </div>
       </div>
     </div>

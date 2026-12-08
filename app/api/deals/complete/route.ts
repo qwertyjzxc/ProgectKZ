@@ -7,6 +7,9 @@ import { notifyAll } from "@/lib/notify";
 import { formatMoney, toISODate } from "@/lib/format";
 import { OWN_KRISHA_PROFILE_ID } from "@/lib/krisha-filters";
 import { isOwnedStorageName } from "@/lib/upload-guard";
+import { listRecordOptions } from "@/lib/crm-record-options";
+import { catalogDirection, parseDealObjectRef } from "@/lib/deal-object-catalog";
+import { readRentalPeriod } from "@/lib/rental-period";
 
 const typeKeys: Record<string, string> = { deals_kvartiry: "kvartiry", deals_pomescheniya: "pomescheniya", deals_zemlya: "zemlya" };
 
@@ -30,6 +33,32 @@ function isDealDocument(url: unknown, userId: string) {
   }
 }
 
+export async function GET(request: NextRequest) {
+  const gate = await requireAdmin();
+  if (gate.denied) return gate.denied;
+  const search = request.nextUrl.searchParams;
+  const table = search.get("catalogue");
+  if (table === "properties" || table === "objects") {
+    try {
+      return NextResponse.json(await listRecordOptions(gate.supabase, table, search, false, true));
+    } catch (error) {
+      console.error("[deals/complete] catalogue", error);
+      return NextResponse.json({ error: "Не удалось загрузить каталог" }, { status: 500 });
+    }
+  }
+  const ref = parseDealObjectRef(search.get("source"), search.get("id"));
+  const category = catalogDirection(search.get("category"));
+  if (!ref || !category) return NextResponse.json({ error: "Выберите объект сделки" }, { status: 400 });
+  const { data, error } = await serviceClient.rpc("crm_catalog_deal_object", {
+    p_source: ref.source, p_ref: ref.id, p_category: category, p_lock: false,
+  });
+  if (error) return NextResponse.json({ error: error.code === "P0001" ? error.message : "Не удалось загрузить объект сделки" },
+    { status: error.code === "P0001" ? 409 : 500 });
+  return NextResponse.json({
+    title: data.title, address: data.address, owner: { id: data.crm_owner_id, name: data.owner_name },
+  });
+}
+
 export async function POST(request: NextRequest) {
   const gate = await requireAdmin();
   if (gate.denied) return gate.denied;
@@ -49,13 +78,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Укажите дату завершения, сумму сделки и комиссию" }, { status: 400 });
   }
   if (body.expenses != null && expenses === null) return NextResponse.json({ error: "Проверьте сумму расходов" }, { status: 400 });
-  const object = body.object;
-  if (!object || !["ours", "krisha", "manual"].includes(object.source)) {
+  const object = parseDealObjectRef(body.object?.source, body.object?.id);
+  if (!object) {
     return NextResponse.json({ error: "Выберите объект сделки" }, { status: 400 });
   }
-  const ownerId = body.owner ? Number(body.owner.id) : null;
-  if (body.owner && (!Number.isSafeInteger(ownerId) || Number(ownerId) < 1)) {
-    return NextResponse.json({ error: "Выберите собственника из базы" }, { status: 400 });
+  const rental = body.clientCategory === "arenda" ? readRentalPeriod(body.rentalStart, body.rentalEnd) : null;
+  if (body.clientCategory === "arenda" && !rental) {
+    return NextResponse.json({ error: "Укажите корректные даты начала и окончания аренды" }, { status: 400 });
   }
   let split = null;
   if (body.participants !== undefined) {
@@ -68,20 +97,16 @@ export async function POST(request: NextRequest) {
   if (documents.some(file => !file || !isDealDocument(file.url, gate.user.id))) {
     return NextResponse.json({ error: "Проверьте вложения сделки" }, { status: 400 });
   }
-  const { data, error } = await serviceClient.rpc("complete_client_deal", {
+  const { data, error } = await serviceClient.rpc("crm_complete_deal_with_rental", {
     p_client_table: body.clientCategory === "prodaja" ? "clients_prodaja" : "clients_arenda",
     p_client_id: body.clientId,
     p_key: body.key,
     p_actor: gate.user.id,
     p_own_krisha_profile: OWN_KRISHA_PROFILE_ID,
     p_input: {
-      object: {
-        source: object.source, id: trim(object.id, 64), type: trim(object.type, 50),
-        address: trim(object.address, 500), district: trim(object.district, 150), jk: trim(object.jk, 150),
-        area: trim(object.area, 60), rooms: trim(object.rooms, 40), area_unit: trim(object.area_unit, 10),
-      },
-      owner: body.owner ? { table: trim(body.owner.table, 50), id: ownerId } : null,
-      owner_name: trim(body.ownerName, 250),
+      object,
+      ...rental,
+      expected_owner_id: Number.isSafeInteger(body.expectedOwnerId) ? body.expectedOwnerId : null,
       broker_id: Number.isSafeInteger(body.brokerId) ? body.brokerId : null,
       amount,
       commission,
@@ -102,7 +127,7 @@ export async function POST(request: NextRequest) {
     }
     console.error("[deals/complete]", error);
     const message = error.code === "PGRST202"
-      ? "Выполните миграцию supabase-owner-manual-object-details.sql в Supabase SQL Editor"
+      ? "Выполните миграцию supabase-crm-rental-periods.sql в Supabase SQL Editor"
       : "Не удалось завершить сделку";
     return NextResponse.json({ error: message }, { status: 500 });
   }

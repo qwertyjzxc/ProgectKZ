@@ -2,19 +2,20 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useEscapeKey } from "@/lib/use-escape";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { formatBudgetRange } from "@/lib/budget-range";
-import { formatDateOnly } from "@/lib/format";
+import { formatDateOnly, todayRuAlmaty, toISODate } from "@/lib/format";
 import { formatPhone, phoneToWa } from "@/components/PhoneInput";
-import { parseTags } from "@/lib/client-status";
+import { DEAL_DONE_STATUS, parseTags } from "@/lib/client-status";
+import { rentalStatus, RENTAL_STATUS_LABELS } from "@/lib/rental-period";
 import { fileViewHref } from "@/lib/file-links";
 import { type Client, completedColors, getInitials } from "@/lib/client-types";
 import ClientObjectsBlock from "@/components/ClientObjectsBlock";
 import ContextTasks from "@/components/ContextTasks";
 import type { ActivityEntry } from "@/lib/activity";
-import { type LucideIcon, CalendarDays, CheckCircle2, ListTodo, Edit3, X, History, Loader2, Trash2, Home, MapPin, Building, Ruler, FileText, Banknote, Briefcase, Phone, User, Users, Paperclip, Eye, ListChecks, PawPrint, ArrowRightCircle } from "lucide-react";
+import { type LucideIcon, CalendarDays, CheckCircle2, ListTodo, Edit3, X, History, Loader2, Trash2, Home, MapPin, Building, Ruler, FileText, Banknote, Briefcase, Phone, User, Users, Paperclip, ListChecks, PawPrint, ArrowRightCircle } from "lucide-react";
 
 function CardSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -89,6 +90,31 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
   const nextAction = latestNextAction?.id === client.id ? latestNextAction.action : client.next_action;
   const clientTable = "clients_" + category;
   const isArenda = category !== "prodaja";
+  const closed = client.completed === DEAL_DONE_STATUS;
+  const [dealResult, setDealResult] = useState<{
+    key: string; deal?: ({ href: string } & Parameters<typeof rentalStatus>[0]) | null; error?: boolean;
+  }>();
+  const dealKey = category + "/" + client.id;
+  const linkedDeal = closed && dealResult?.key === dealKey ? dealResult.deal : null;
+  const [rentalDay, setRentalDay] = useState(() => toISODate(todayRuAlmaty()));
+  const rent = isArenda && linkedDeal ? rentalStatus(linkedDeal, rentalDay) : null;
+  useEffect(() => {
+    if (!closed) return;
+    const controller = new AbortController();
+    const refresh = () => {
+      setRentalDay(toISODate(todayRuAlmaty()));
+      fetch("/api/clients/" + dealKey + "?section=linked-deal", { signal: controller.signal })
+        .then(async res => {
+          if (!res.ok) throw new Error("Не удалось загрузить связанную сделку");
+          const { deal } = await res.json();
+          if (!controller.signal.aborted) setDealResult({ key: dealKey, deal });
+        })
+        .catch(() => { if (!controller.signal.aborted) setDealResult({ key: dealKey, error: true }); });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [closed, dealKey]);
   const phoneVisible = !client.phone_masked && !!client.phone;
 
   const loadActivity = useCallback(() => {
@@ -169,9 +195,16 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
             <div className="min-w-0">
               <h2 className="text-xl font-bold text-gray-900 truncate">{client.name || "Без имени"}</h2>
               <div className="flex items-center gap-3 mt-2 flex-wrap">
-                <Badge className={"text-sm px-3 py-1 " + (completedColors[client.completed] || "bg-gray-100 text-gray-700")}>
-                  {client.completed || "Без статуса"}
+                <Badge className={"text-sm px-3 py-1 " + (rent === "active" || rent === "scheduled"
+                  ? "bg-blue-100 text-blue-800" : completedColors[client.completed] || "bg-gray-100 text-gray-700")}>
+                  {rent ? RENTAL_STATUS_LABELS[rent] : closed && isArenda && dealResult?.key !== dealKey ? "Проверяем статус аренды…" : client.completed || "Без статуса"}
                 </Badge>
+                {(rent === "active" || rent === "scheduled") && linkedDeal?.rental_end_date && (
+                  <span className="text-sm text-muted-foreground">До {formatDateOnly(linkedDeal.rental_end_date)} включительно</span>
+                )}
+                {closed && dealResult?.key === dealKey && dealResult.error && (
+                  <span className="text-xs text-muted-foreground">Не удалось загрузить статус договора</span>
+                )}
                 {client.client_category && (
                   <Badge className="text-sm px-3 py-1 bg-violet-100 text-violet-800">{client.client_category}</Badge>
                 )}
@@ -184,9 +217,10 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
               </div>
             </div>
             <div className="flex gap-2 shrink-0">
-              {isAdmin && (
-                <Button className="bg-green-600 hover:bg-green-700" size="sm" onClick={onComplete}>
-                  <CheckCircle2 className="w-4 h-4 mr-1" />Завершить сделку
+              {linkedDeal && <a className={buttonVariants({ variant: "blue", size: "sm" })} href={linkedDeal.href}>Открыть сделку</a>}
+              {isAdmin && !closed && (
+                <Button variant="blue" size="sm" onClick={onComplete}>
+                  <CheckCircle2 className="w-4 h-4 mr-1" />{isArenda ? "Оформить аренду" : "Завершить сделку"}
                 </Button>
               )}
               <Button className="bg-blue-600 hover:bg-blue-700" size="sm" onClick={onAssign}>
@@ -202,10 +236,6 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
           <div className="w-[320px] shrink-0 border-r bg-gray-50/80 flex flex-col">
             <div className="px-4 py-3 border-b shrink-0">
               <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5"><History className="w-3.5 h-3.5" />Журнал действий</h3>
-              <button type="button" onClick={() => setObjectsOpen(true)}
-                className="mt-2 flex items-center gap-1 rounded-lg border bg-white px-2 py-1 text-[11px] text-gray-600 hover:border-blue-300 hover:text-blue-700">
-                <Eye className="w-3 h-3" />Подборка и просмотры
-              </button>
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
               {activityLoading ? (
