@@ -18,7 +18,7 @@ import { OWNER_OBJECT_SOURCES } from "@/lib/crm-record-picker";
 import { dealListLink, ownerListLink, propertyListLink } from "@/lib/notify-links";
 import { fileViewHref } from "@/lib/file-links";
 import { formatMoney, formatDateOnly } from "@/lib/format";
-import { OWNER_OBJECT_FIELDS, OWNER_OBJECT_TYPES, OWNER_PARTY_TYPES, OWNER_DIRECTION_STATUS_LABELS, readOwnerObjectDetails, type CrmOwner, type OwnerDeal, type OwnerObject, type OwnerObjectField } from "@/lib/crm-owners";
+import { OWNER_OBJECT_TYPES, OWNER_PARTY_TYPES, OWNER_DIRECTION_STATUS_LABELS, readOwnerObjectDetails, type CrmOwner, type OwnerDeal, type OwnerObject } from "@/lib/crm-owners";
 import { getInitials } from "@/lib/client-types";
 import type { ActivityEntry } from "@/lib/activity";
 
@@ -163,9 +163,6 @@ function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged }: {
   const role = useProfile().currentProfile?.role;
   const sources = role === "admin" || role === "manager" ? OWNER_OBJECT_SOURCES : OWNER_OBJECT_SOURCES.slice(0, 1);
   const documents = ownerDocuments(owner.documents);
-  const details = Object.entries(readOwnerObjectDetails(owner)).filter(([, value]) => value.trim());
-  const legacyStatus = owner.legacy_data?.status;
-  const previousStatus = typeof legacyStatus === "string" ? legacyStatus.trim() : "";
   useEscapeKey(() => {
     if (busy) return;
     if (linking) { setLinking(false); setError(""); }
@@ -222,21 +219,6 @@ function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged }: {
         </header>
         <div className="space-y-4 p-4">
           {owner.notes && <p className="whitespace-pre-wrap text-sm">{owner.notes}</p>}
-          {(details.length > 0 || previousStatus) && <section className="space-y-2 rounded-xl border p-3">
-            <h3 className="font-semibold">Сведения из прежней карточки</h3>
-            <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
-              {details.map(([key, value]) => (
-                <div key={key} className="min-w-0 break-words">
-                  <dt className="text-gray-500">{OWNER_OBJECT_FIELDS[key as OwnerObjectField]}</dt>
-                  <dd>{key === "date" ? formatDateOnly(value) : value}</dd>
-                </div>
-              ))}
-              {previousStatus && <div>
-                <dt className="text-gray-500">Статус из прежней карточки</dt>
-                <dd>{previousStatus}</dd>
-              </div>}
-            </dl>
-          </section>}
           <section className="space-y-2 rounded-xl border p-3">
             <div className="flex justify-between gap-2"><h3 className="font-semibold">Связанные объекты</h3>
               {!linking && <Button size="sm" variant="blue" disabled={busy} onClick={() => { setLinking(true); setError(""); }}>
