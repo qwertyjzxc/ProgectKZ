@@ -4,6 +4,13 @@ export const DEAL_OBJECT_CATEGORIES = [
 ] as const;
 
 export type DealObjectRef = { source: "ours" | "krisha"; id: string };
+export type DealObjectPreview = { title: string; address: string; owner: { id: number; name: string } };
+
+export function dealObjectPreview(row: {
+  title?: string | null; address?: string | null; crm_owner_id: number; owner_name: string;
+}): DealObjectPreview {
+  return { title: row.title ?? "", address: row.address ?? "", owner: { id: row.crm_owner_id, name: row.owner_name } };
+}
 
 export function parseDealObjectRef(source: unknown, id: unknown): DealObjectRef | null {
   if (typeof id !== "string") return null;

@@ -50,8 +50,11 @@ function columns(table: PickerTable) {
 export async function listRecordOptions(db: SupabaseClient, table: PickerTable, params: URLSearchParams, unlinked = false, available = false) {
   const page = Math.max(1, Math.min(100_000, Number.parseInt(params.get("page") || "1", 10) || 1));
   const start = (page - 1) * PAGE_SIZE;
+  const input = (params.get("q") || "").slice(0, 120).replace(/[%_*,()"\\]/g, " ");
+  const term = Array.from(input, char => char.charCodeAt(0) < 32 ? " " : char).join("").trim();
   const direction = available ? catalogDirection(params.get("category")) : null;
-  let query = db.from(table).select(columns(table), direction ? { count: "exact" } : undefined);
+  const countSmallCatalogue = table === "properties" && direction && !term && page === 1;
+  let query = db.from(table).select(columns(table), countSmallCatalogue ? { count: "exact" } : undefined);
   if (unlinked) query = query.is("crm_owner_id", null);
   if (table === "objects") query = query.not("is_active", "is", null);
   if (available && table === "properties") query = query.eq("status", "Активно");
@@ -60,8 +63,6 @@ export async function listRecordOptions(db: SupabaseClient, table: PickerTable, 
     const aliases = direction === "arenda" ? "arenda,Аренда" : "pokupka,prodaja,Продажа";
     query = query.or("deal_type.is.null,deal_type.eq.,deal_type.in.(" + aliases + ")");
   }
-  const input = (params.get("q") || "").slice(0, 120).replace(/[%_*,()"\\]/g, " ");
-  const term = Array.from(input, char => char.charCodeAt(0) < 32 ? " " : char).join("").trim();
   if (term) query = query.or(FIELDS[table].search.map(field => field + '.ilike."%' + term + '%"').join(","));
   const { data, error, count } = await query.order("created_at", { ascending: false, nullsFirst: false })
     .order("id", { ascending: false }).range(start, start + PAGE_SIZE);

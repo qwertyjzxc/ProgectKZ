@@ -3,15 +3,13 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import RecordPicker from "@/components/RecordPicker";
-import { catalogDirection, DEAL_OBJECT_CATEGORIES, type DealObjectRef } from "@/lib/deal-object-catalog";
+import { catalogDirection, DEAL_OBJECT_CATEGORIES, type DealObjectRef, type DealObjectPreview } from "@/lib/deal-object-catalog";
 
-export type DealObjectPreview = { title: string; address: string; owner: { id: number; name: string } };
-
-export function useDealObjectPreview(ref: DealObjectRef | undefined, category: string) {
+export function useDealObjectPreview(ref: DealObjectRef | undefined, category: string, preloaded?: DealObjectPreview) {
   const key = ref ? new URLSearchParams({ source: ref.source, id: ref.id, category }).toString() : "";
   const [result, setResult] = useState<{ key: string; data?: DealObjectPreview; error?: string }>();
   useEffect(() => {
-    if (!key) return;
+    if (!key || preloaded) return;
     const controller = new AbortController();
     fetch("/api/deals/complete?" + key, { signal: controller.signal })
       .then(async res => {
@@ -23,8 +21,8 @@ export function useDealObjectPreview(ref: DealObjectRef | undefined, category: s
         if (!controller.signal.aborted) setResult({ key, error: error.message });
       });
     return () => controller.abort();
-  }, [key]);
-  return result?.key === key ? result : undefined;
+  }, [key, preloaded]);
+  return key && preloaded ? { key, data: preloaded, error: undefined } : result?.key === key ? result : undefined;
 }
 
 export default function DealObjectSelection({ onSelect, disabled, category }: {

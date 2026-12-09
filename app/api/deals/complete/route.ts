@@ -8,7 +8,7 @@ import { formatMoney, toISODate } from "@/lib/format";
 import { OWN_KRISHA_PROFILE_ID } from "@/lib/krisha-filters";
 import { isOwnedStorageName } from "@/lib/upload-guard";
 import { listRecordOptions } from "@/lib/crm-record-options";
-import { catalogDirection, parseDealObjectRef } from "@/lib/deal-object-catalog";
+import { catalogDirection, dealObjectPreview, parseDealObjectRef } from "@/lib/deal-object-catalog";
 import { readRentalPeriod } from "@/lib/rental-period";
 
 const typeKeys: Record<string, string> = { deals_kvartiry: "kvartiry", deals_pomescheniya: "pomescheniya", deals_zemlya: "zemlya" };
@@ -54,9 +54,7 @@ export async function GET(request: NextRequest) {
   });
   if (error) return NextResponse.json({ error: error.code === "P0001" ? error.message : "Не удалось загрузить объект сделки" },
     { status: error.code === "P0001" ? 409 : 500 });
-  return NextResponse.json({
-    title: data.title, address: data.address, owner: { id: data.crm_owner_id, name: data.owner_name },
-  });
+  return NextResponse.json(dealObjectPreview(data));
 }
 
 export async function POST(request: NextRequest) {

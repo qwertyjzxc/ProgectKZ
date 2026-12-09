@@ -10,7 +10,7 @@ import MoneyInput from "@/components/MoneyInput";
 import Combobox from "@/components/Combobox";
 import FileUploader, { type AttachmentFile } from "@/components/FileUploader";
 import DealObjectSelection, { useDealObjectPreview } from "@/components/DealObjectSelection";
-import type { DealObjectRef } from "@/lib/deal-object-catalog";
+import type { DealObjectRef, DealObjectPreview } from "@/lib/deal-object-catalog";
 import { ownerListLink } from "@/lib/notify-links";
 import type { ClientObjectItem } from "@/lib/client-objects";
 import type { Client } from "@/lib/client-types";
@@ -43,12 +43,13 @@ export default function CompleteDealModal({
   const [linkedId, setLinkedId] = useState<string>();
   const [catalogObject, setCatalogObject] = useState<DealObjectRef>();
   const [suggestedId, setSuggestedId] = useState("");
+  const [suggestedPreview, setSuggestedPreview] = useState<DealObjectPreview>();
   const selectedId = linkedId ?? suggestedId;
   const linked = linkedObjects?.find(item => String(item.id) === selectedId && item.is_active);
   const linkedRef = linked?.source === "krisha" ? linked.krisha_id : linked?.property_id;
   const object: DealObjectRef | undefined = catalogObject ||
     (linkedRef && linked ? { source: linked.source, id: String(linkedRef) } : undefined);
-  const preview = useDealObjectPreview(object, category);
+  const preview = useDealObjectPreview(object, category, !catalogObject && selectedId === suggestedId ? suggestedPreview : undefined);
   const [amount, setAmount] = useState("");
   const [commission, setCommission] = useState("");
   const [expenses, setExpenses] = useState("");
@@ -85,6 +86,7 @@ export default function CompleteDealModal({
         if (!controller.signal.aborted) {
           setLinkedObjects(items);
           setSuggestedId(typeof data.suggestedDealObjectId === "number" ? String(data.suggestedDealObjectId) : "");
+          setSuggestedPreview(data.suggestedDealObjectPreview);
         }
       })
       .catch(() => { if (!controller.signal.aborted) setLoadingObjectsError(true); });

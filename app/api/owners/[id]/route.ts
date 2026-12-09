@@ -13,34 +13,45 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const gate = await requireUser();
   if (gate.denied) return gate.denied;
   const search = request.nextUrl.searchParams;
-  // SELECT uses the same owners access policy as the list.
-  const { data: owner, error } = await resolveOwner(Number((await params).id), search.get("category") || "", gate.supabase);
+  const id = Number((await params).id);
+  const legacyCategory = search.get("category") || "";
+  const section = search.get("section");
+  const catalogue = search.get("catalogue");
+  if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({ error: "Собственник не найден" }, { status: 404 });
+
+  // These reads run as the signed-in user. Owners RLS already checks crm_can_access.
+  const [resolved, role] = await Promise.all([
+    section === "profile" && !legacyCategory ? Promise.resolve(null)
+      : section === "object-options" && !legacyCategory
+        ? gate.supabase.from("owners").select("id").eq("id", id).maybeSingle()
+        : resolveOwner(id, legacyCategory, gate.supabase),
+    section === "object-options" && catalogue === "objects" ? crmRole(gate.user.id) : Promise.resolve(null),
+  ]);
+  const owner = resolved?.data;
+  const error = resolved?.error;
   if (error) return NextResponse.json({ error: "Не удалось загрузить собственника" }, { status: 500 });
-  if (!owner) return NextResponse.json({ error: "Собственник не найден" }, { status: 404 });
-  if (search.get("section") === "profile") {
+  if (resolved && !owner) return NextResponse.json({ error: "Собственник не найден" }, { status: 404 });
+  if (section === "profile") {
     const { data, error: statusError } = await gate.supabase.rpc("list_catalog_owners", {
-      p_query: "", p_kind: "", p_status: "", p_direction: "", p_limit: 1, p_offset: 0, p_owner_id: owner.id,
+      p_query: "", p_kind: "", p_status: "", p_direction: "", p_limit: 1, p_offset: 0, p_owner_id: owner?.id ?? id,
     });
     if (statusError) return NextResponse.json({ error: "Не удалось загрузить статусы собственника" }, { status: 500 });
-    return NextResponse.json({ owner: data?.[0] ?? owner });
+    const profile = data?.[0] ?? owner;
+    return profile ? NextResponse.json({ owner: profile }) : NextResponse.json({ error: "Собственник не найден" }, { status: 404 });
   }
-  if (search.get("section") === "object-options") {
-    if (!await canAccessRecord(gate.supabase, "owners", owner.id)) return forbidden();
-    const table = search.get("catalogue");
-    if (table !== "properties" && table !== "objects") {
+  if (section === "object-options") {
+    if (catalogue !== "properties" && catalogue !== "objects") {
       return NextResponse.json({ error: "Выберите источник объекта" }, { status: 400 });
     }
-    if (table === "objects") {
-      const role = await crmRole(gate.user.id);
-      if (role !== "admin" && role !== "manager") return forbidden();
-    }
+    if (catalogue === "objects" && role !== "admin" && role !== "manager") return forbidden();
     try {
-      return NextResponse.json(await listRecordOptions(gate.supabase, table, search, true));
+      return NextResponse.json(await listRecordOptions(gate.supabase, catalogue, search, true));
     } catch (error) {
       console.error("[owner object options]", error);
       return NextResponse.json({ error: "Не удалось загрузить объекты" }, { status: 500 });
     }
   }
+  if (!owner) return NextResponse.json({ error: "Собственник не найден" }, { status: 404 });
 
   const [properties, krisha, dealGroups] = await Promise.all([
     gate.supabase.from("properties").select("id,title,address,property_type,status,deal_type,crm_deal_status")

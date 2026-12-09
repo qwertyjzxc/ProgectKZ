@@ -9,7 +9,7 @@ import { resolveKrishaReference } from "@/lib/krisha-reference";
 import { krishaListingUrl, parseKrishaListingLink } from "@/lib/krisha-links";
 import { krishaCatalogueStatus } from "@/lib/krisha-catalogue";
 import { listRecordOptions } from "@/lib/crm-record-options";
-import { catalogDirection, parseDealObjectRef } from "@/lib/deal-object-catalog";
+import { catalogDirection, dealObjectPreview, parseDealObjectRef, type DealObjectPreview } from "@/lib/deal-object-catalog";
 
 // Связь «клиент ↔ объект» (ТЗ п.15.12 и п.16): подборка объектов клиента.
 // Это не отдельный модуль, а связь между существующими «Клиентами» и «Объектами».
@@ -68,7 +68,9 @@ export async function GET(request: NextRequest) {
   const krishaIds = rows.filter(r => r.source === "krisha").map(r => Number(r.krisha_id));
   const propIds = rows.filter(r => r.source === "ours").map(r => String(r.property_id));
   const [objRes, propRes] = await Promise.all([
-    krishaIds.length ? serviceClient.from("objects").select("*").in("krisha_id", krishaIds) : Promise.resolve({ data: [] as Row[], error: null }),
+    krishaIds.length ? serviceClient.from("objects")
+      .select("krisha_id,owner_id,title,price,price_text,rooms,area,floor,address,district,complex_name,is_active,crm_deal_status")
+      .in("krisha_id", krishaIds) : Promise.resolve({ data: [] as Row[], error: null }),
     propIds.length ? gate.supabase.from("properties").select("id,title,price,address,image_url,image_urls,rooms,area,area_unit,complex_name,district,status").in("id", propIds) : Promise.resolve({ data: [] as Row[], error: null }),
   ]);
   if (objRes.error || propRes.error) {
@@ -136,25 +138,25 @@ export async function GET(request: NextRequest) {
 
   const category = catalogDirection(clientTable === "clients_arenda" ? "arenda" : "prodaja");
   const candidates = items.filter(item => item.is_active && item.status !== "rejected");
-  let suggestedDealObjectId: number | null = null;
+  let suggested: { id: number; preview: DealObjectPreview } | undefined;
   for (let offset = 0; offset < candidates.length; offset += 8) {
     const checked = await Promise.all(candidates.slice(offset, offset + 8).map(async item => {
       const ref = parseDealObjectRef(item.source, String(item.source === "krisha" ? item.krisha_id : item.property_id));
       if (!ref) return null;
-      const { error } = await serviceClient.rpc("crm_catalog_deal_object", {
+      const { data, error } = await serviceClient.rpc("crm_catalog_deal_object", {
         p_source: ref.source, p_ref: ref.id, p_category: category, p_lock: false,
       });
       if (error && error.code !== "P0001") throw error;
-      return error ? null : item.id;
+      return error ? null : { id: item.id, preview: dealObjectPreview(data) };
     })).catch(() => null);
     if (!checked) return NextResponse.json({ ...result, suggestedDealObjectId: null });
     const eligible = checked.filter(id => id !== null);
-    if (eligible.length > 1 || (eligible.length && suggestedDealObjectId !== null)) {
+    if (eligible.length > 1 || (eligible.length && suggested)) {
       return NextResponse.json({ ...result, suggestedDealObjectId: null });
     }
-    if (eligible.length) suggestedDealObjectId = eligible[0];
+    if (eligible.length) suggested = eligible[0];
   }
-  return NextResponse.json({ ...result, suggestedDealObjectId });
+  return NextResponse.json({ ...result, suggestedDealObjectId: suggested?.id ?? null, suggestedDealObjectPreview: suggested?.preview });
 }
 
 // Добавить объект в подборку клиента («Отправить клиенту» в карточке Krisha).
