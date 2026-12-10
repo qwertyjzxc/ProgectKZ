@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireManager } from "@/lib/route-auth";
-import { isClosedDeal, normalizeDealCategory } from "@/lib/deal-types";
+import { isClosedDeal } from "@/lib/deal-types";
 import { creditShares } from "@/lib/deal-split";
-import { analyticsDayBound, dealReportingTime } from "@/lib/analytics-date";
+import { analyticsAlmatyCalendar, analyticsDayBound, dealReportingDirection, dealReportingTime } from "@/lib/analytics-date";
 
 const TABLES = [
   { key: "kvartiry", table: "deals_kvartiry", label: "Квартиры" },
@@ -17,6 +17,7 @@ interface RawDeal {
   commission: number | string | null;
   completed: string | null;
   category: string | null;
+  client_table?: string | null;
   completion_date?: string | null;
   type?: string | null;
   created_at: string | null;
@@ -36,26 +37,12 @@ function toNumber(v: number | string | null | undefined): number {
   return isNaN(n) ? 0 : n;
 }
 
-// Все границы дней/месяцев считаем по Алма-Ате (UTC+5), а не по часовому поясу
-// сервера: Vercel живёт в UTC, и без этого сделки с 00:00 до 05:00 первого числа
-// попадали в предыдущий месяц, а границы «от–до» сдвигались на 5 часов.
-const TZ_OFFSET_MS = 5 * 3600 * 1000;
-
-// Date, у которого getUTC*() отдают календарные поля по Алма-Ате.
-function almaty(ts: number): Date {
-  return new Date(ts + TZ_OFFSET_MS);
-}
-
 function monthKeyTs(ts: number): string {
-  const d = almaty(ts);
+  const d = analyticsAlmatyCalendar(ts);
   return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
 }
 
 // Начало месяца (y, m0) по Алма-Ате в UTC-миллисекундах. m0 может выходить за 0..11.
-function monthStartTs(y: number, m0: number): number {
-  return Date.UTC(y, m0, 1) - TZ_OFFSET_MS;
-}
-
 type Bucket = { key: string; label: string; revenue: number; count: number };
 
 function bucketAt(y: number, m0: number): Bucket {
@@ -100,8 +87,8 @@ function median(sorted: number[]): number {
 
 // Корзины покрывают тот же период, что и итоговые показатели.
 function rangeBuckets(fromTs: number, toTs: number): Bucket[] {
-  const a = almaty(fromTs);
-  const b = almaty(toTs);
+  const a = analyticsAlmatyCalendar(fromTs);
+  const b = analyticsAlmatyCalendar(toTs);
   const endIdx = b.getUTCFullYear() * 12 + b.getUTCMonth();
   const startIdx = a.getUTCFullYear() * 12 + a.getUTCMonth();
   const out: Bucket[] = [];
@@ -115,24 +102,43 @@ export async function GET(request: NextRequest) {
   const { supabase } = gate;
   const monthsParam = request.nextUrl.searchParams.get("months") || "12";
   const categoryParam = request.nextUrl.searchParams.get("category") || "";
+  const direction = dealReportingDirection(categoryParam, null);
+  if (categoryParam && !direction) return NextResponse.json({ error: "Некорректное направление" }, { status: 400 });
   const months = monthsParam === "all" ? null : Math.min(120, Math.max(1, parseInt(monthsParam, 10) || 12));
   // Свой период имеет приоритет над пресетом months
-  let fromTs = analyticsDayBound(request.nextUrl.searchParams.get("from") || "");
-  let toTs = analyticsDayBound(request.nextUrl.searchParams.get("to") || "", true);
+  const fromDay = request.nextUrl.searchParams.get("from") || "";
+  const toDay = request.nextUrl.searchParams.get("to") || "";
+  let fromTs = analyticsDayBound(fromDay);
+  let toTs = analyticsDayBound(toDay, true);
   if (fromTs !== null && toTs !== null && fromTs > toTs) {
-    const tmp = fromTs;
-    fromTs = toTs - 86399999;
-    toTs = tmp + 86399999;
+    fromTs = analyticsDayBound(toDay);
+    toTs = analyticsDayBound(fromDay, true);
   }
   const useCustom = fromTs !== null || toTs !== null;
+  const now = new Date();
+  const nowA = analyticsAlmatyCalendar(now.getTime());
+  const startTs = !useCustom && months !== null
+    ? analyticsDayBound(bucketAt(nowA.getUTCFullYear(), nowA.getUTCMonth() - (months - 1)).key + "-01")
+    : null;
+  const endTs = toTs ?? (months !== null || fromTs !== null ? now.getTime() : null);
+  const rangeStart = fromTs ?? startTs;
+  const insightsRequest = supabase.rpc("crm_insights", {
+    p_from: rangeStart == null ? null : new Date(rangeStart).toISOString(),
+    p_to: endTs == null ? null : new Date(endTs).toISOString(),
+    p_category: direction,
+  });
 
   const all: Array<RawDeal & { typeLabel: string; reportAt: number }> = [];
   // Параллельно: таблицы независимы, последовательные await-ы утраивали латентность
-  const perTable = await Promise.all(
+  const [perTable, insightResult] = await Promise.all([Promise.all(
     TABLES.map(async t => {
       // Колонки commission может не быть в старых БД — тогда откатываемся
       // на список без неё (комиссии посчитаются нулями, в логах будет warn).
-      let { data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,commission_split,completed,category,completion_date,created_at,broker");
+      let { data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,commission_split,completed,category,client_table,completion_date,created_at,broker");
+      if (error && /client_table/.test(error.message)) {
+        console.warn(`[schema-drift] ${t.table}: нет client_table, направление определяется по журналу сделок`);
+        ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,commission_split,completed,category,completion_date,created_at,broker"));
+      }
       if (error && /completion_date/.test(error.message)) {
         console.warn(`[schema-drift] ${t.table}: нет completion_date, применяется дата создания сделки`);
         ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,commission_split,completed,category,created_at,broker"));
@@ -155,7 +161,7 @@ export async function GET(request: NextRequest) {
       if (error) throw new Error(error.message);
       return { t, rows: (data || []) as RawDeal[] };
     })
-  ).catch((e: Error) => ({ error: e.message }));
+  ).catch((e: Error) => ({ error: e.message })), insightsRequest]);
   if ("error" in (perTable as object)) {
     return NextResponse.json({ error: (perTable as { error: string }).error }, { status: 500 });
   }
@@ -170,18 +176,11 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const filtered = categoryParam
-    ? all.filter(d => normalizeDealCategory(d.category) === normalizeDealCategory(categoryParam))
+  const filtered = direction
+    ? all.filter(d => dealReportingDirection(d.category, d.client_table) === direction)
     : all;
 
-  const now = new Date();
-  const nowA = almaty(now.getTime());
-  const startTs = !useCustom && months !== null
-    ? monthStartTs(nowA.getUTCFullYear(), nowA.getUTCMonth() - (months - 1))
-    : null;
-
   // Сделки без обеих пригодных дат нельзя отнести к месяцу.
-  const endTs = toTs ?? (months !== null || fromTs !== null ? now.getTime() : null);
   const inRange = filtered.filter(d => {
     const t = d.reportAt;
     if (!Number.isFinite(t)) return false;
@@ -236,7 +235,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Категория с нормализацией legacy (prodaja -> pokupka), пусто остаётся "—"
-  const normCat = (d: RawDeal): string => (d.category ? normalizeDealCategory(d.category) : "—");
+  const normCat = (d: RawDeal): string => dealReportingDirection(d.category, d.client_table) ?? "—";
 
   // По категориям
   const catMap = new Map<string, { revenue: number; count: number }>();
@@ -281,15 +280,11 @@ export async function GET(request: NextRequest) {
       };
     })
     .sort((a, b) => b.revenue - a.revenue);
-  const rangeStart = fromTs ?? startTs;
-  const { data: insights, error: insightsError } = await supabase.rpc("crm_insights", {
-    p_from: rangeStart == null ? null : new Date(rangeStart).toISOString(),
-    p_to: endTs == null ? null : new Date(endTs).toISOString(),
-    p_category: categoryParam ? normalizeDealCategory(categoryParam) : null,
-  });
+  const { data: rawInsights, error: insightsError } = insightResult;
   if (insightsError) console.error("[analytics] insights", insightsError.message);
-  const brokerBreakdown: typeof byBrokerCategory = Array.isArray(insights?.brokerBreakdown)
-    ? insights.brokerBreakdown
+  const insights = rawInsights?.reportVersion === 2 ? rawInsights : null;
+  const brokerBreakdown: typeof byBrokerCategory = Array.isArray(rawInsights?.brokerBreakdown)
+    ? rawInsights.brokerBreakdown
     : byBrokerCategory;
   const topBrokers = brokerBreakdown.filter(broker => broker.brokerKey !== "unassigned").slice(0, 8)
     .map(({ brokerKey, broker, revenue, count }) => ({ brokerKey, broker, revenue, count }));

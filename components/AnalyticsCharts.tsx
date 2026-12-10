@@ -131,7 +131,7 @@ export function RevenueChart({ points }: { points: MonthPoint[] }) {
         <div style={{ height }} />
       ) : !hasData ? (
         <div className="flex flex-col items-center justify-center text-gray-400" style={{ height }}>
-          <p className="text-sm">Нет закрытых сделок за этот период</p>
+          <p className="text-sm">Нет оформленных сделок за этот период</p>
         </div>
       ) : (
         <>

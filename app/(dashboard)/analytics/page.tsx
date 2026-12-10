@@ -101,6 +101,7 @@ function AnalyticsContent() {
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const selectedBroker = data?.byBrokerCategory.find(broker => broker.brokerKey === catBroker);
 
   useEffect(() => {
     if (profileLoading || !canView) return;
@@ -238,30 +239,30 @@ function AnalyticsContent() {
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-            <KpiCard icon={Wallet} label="Комиссия" value={formatMoney(data.kpi.revenue)} hint={`${data.kpi.closedCount} закрытых сделок`} />
+            <KpiCard icon={Wallet} label="Комиссия" value={formatMoney(data.kpi.revenue)} hint={`${data.kpi.closedCount} оформленных сделок`} />
             <KpiCard icon={Scale} label="Медиана комиссии" value={data.kpi.closedCount ? formatMoney(data.kpi.median) : "—"} hint="типичная комиссия без выбросов" />
-            <KpiCard icon={Calculator} label="Средняя комиссия" value={data.kpi.closedCount ? formatMoney(data.kpi.average) : "—"} hint="комиссия / закрытые" />
-            <KpiCard icon={CheckCircle2} label="Закрыто сделок" value={String(data.kpi.closedCount)} hint={`всего в периоде: ${data.kpi.totalCount}`} />
+            <KpiCard icon={Calculator} label="Средняя комиссия" value={data.kpi.closedCount ? formatMoney(data.kpi.average) : "—"} hint="на оформленную сделку" />
+            <KpiCard icon={CheckCircle2} label="Оформлено сделок" value={String(data.kpi.closedCount)} hint={`Записей в журнале за период · ${data.kpi.totalCount}`} />
             <KpiCard icon={Percent} label="Конверсия новых обращений"
               value={data.insights?.clients.new ? Math.round(data.insights.clients.converted / data.insights.clients.new * 1000) / 10 + " %" : "—"}
-              hint="клиенты из новых обращений периода, завершившие сделку" />
+              hint={data.insights ? `${data.insights.clients.converted} из ${data.insights.clients.new} новых клиентов со связанной сделкой за период` : undefined} />
           </div>
 
-          <Card icon={Wallet} title="Динамика комиссий" subtitle="Закрытые сделки по месяцам · комиссия в тенге">
+          <Card icon={Wallet} title="Динамика комиссий" subtitle="Оформленные сделки по месяцам · комиссия в тенге">
             <RevenueChart points={data.monthly} />
           </Card>
-          {data.insights ? <CrmInsights data={data.insights} /> :
+          {data.insights ? <CrmInsights data={data.insights} showRentals={category !== "pokupka"} /> :
             <p className="rounded-lg border bg-white p-3 text-sm text-gray-500">Дополнительные отчёты недоступны. Проверьте миграцию аналитики.</p>}
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <Card icon={Briefcase} title="Структура по типам" subtitle="Комиссия по типу недвижимости в закрытых сделках">
+            <Card icon={Briefcase} title="Структура по типам" subtitle="Комиссия по типу недвижимости в оформленных сделках">
               <Donut items={data.byType} valueKey="revenue" />
             </Card>
-            <Card icon={Calculator} title="Аренда vs покупка" subtitle="Закрытые сделки по категориям">
+            <Card icon={Calculator} title="Аренда и покупка" subtitle="Оформленные сделки по категориям">
               {data.byBrokerCategory.length> 0 && (
                 <div className="mb-3">
                   <Select
-                    value={catBroker}
+                    value={selectedBroker?.brokerKey ?? ""}
                     onChange={setCatBroker}
 
 >
@@ -273,17 +274,15 @@ function AnalyticsContent() {
                 </div>
               )}
               {(() => {
-                const rows = catBroker
-                  ? (data.byBrokerCategory.find(b => b.brokerKey === catBroker)?.rows || [])
-                  : data.byCategory;
-                if (rows.length === 0) return <p className="text-sm text-gray-400">Нет закрытых сделок за период</p>;
+                const rows = selectedBroker?.rows ?? data.byCategory;
+                if (rows.length === 0) return <p className="text-sm text-gray-400">Нет оформленных сделок за период</p>;
                 return (
                   <div className="space-y-4">
                     {rows.map(c => (
                       <div key={c.category} className="flex items-center justify-between text-sm border rounded-lg px-4 py-3">
                         <div>
                           <p className="font-medium text-gray-900">{CATEGORY_LABELS[c.category] || c.category}</p>
-                          <p className="text-xs text-gray-400">{c.count} закрытых</p>
+                          <p className="text-xs text-gray-400">{c.count} оформлено</p>
                         </div>
                         <div className="text-right">
                           <p className="font-bold text-gray-900">{formatMoney(c.revenue)}</p>
@@ -297,9 +296,9 @@ function AnalyticsContent() {
           </div>
 
           <div className="grid grid-cols-1 gap-4">
-            <Card icon={Users} title="Топ брокеров" subtitle="По закрытым комиссиям за период">
+            <Card icon={Users} title="Топ брокеров" subtitle="По комиссиям за период">
               {data.topBrokers.length === 0 ? (
-                <p className="text-sm text-gray-400">Нет закрытых сделок за период</p>
+                <p className="text-sm text-gray-400">Нет оформленных сделок за период</p>
               ) : (
                 <div className="space-y-2">
                   {data.topBrokers.map((b, i) => (

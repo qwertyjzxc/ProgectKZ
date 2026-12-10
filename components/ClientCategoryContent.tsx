@@ -338,7 +338,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     const label = RENT_TYPE_SINGULAR[propertyType];
     if (label === "Земля") return "Земля,Дома,Дом";
     if (label === "Помещение") return "Помещение,Помещения";
-    return label;
+    return "Квартира,Квартиры";
   }, [propertyType]);
 
   const isDefaultView = !showArchive && !searchQuery.trim() && !filterName.trim() && !filterCompleted && !filterDistrict && !filterBroker && !filterRooms.trim() && !filterJk && !filterAddress.trim() && !filterAreaMin.trim() && !filterAreaMax.trim() && !filterAmountMin.trim() && !filterAmountMax.trim() && !filterDateFrom.trim() && !filterDateTo.trim();
