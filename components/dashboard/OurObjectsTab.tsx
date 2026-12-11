@@ -103,7 +103,7 @@ function PropertyPreview({ p, onClose, onEdit, onAdd, notice }: {
               <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
               {p.status && <span className={`text-xs px-2 py-0.5 rounded-full shrink-0 ${statusColors[p.status] || "bg-gray-100 text-gray-500"}`}>{p.status}</span>}
             </div>
-            <p className="text-2xl font-bold text-blue-600">{formatMoney(p.price)}</p>
+            <p className="text-2xl font-bold not-dark:text-blue-600 dark:text-price">{formatMoney(p.price)}</p>
             {p.address && <p className="text-sm text-gray-600">{p.address}</p>}
             {p.crm_owner_table === "owners" && p.crm_owner_id && (
               <a href={ownerListLink("owners", p.crm_owner_id)} className="inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:underline">
@@ -452,12 +452,12 @@ export default function OurObjectsTab() {
                 {p.status && <span className={"absolute top-3 left-3 rounded-full px-2.5 py-1 text-xs font-medium " + (statusColors[p.status] || statusColors["Неактивно"])}>{p.status}</span>}
               </div>
               <div className="flex flex-1 flex-col gap-2 p-4">
-                <p className="text-xs font-medium text-slate-600">{[directionLabel, p.property_type].filter(Boolean).join(" · ")}</p>
-                <h3 className="text-base leading-snug font-semibold text-slate-900">
+                <p className="text-xs font-medium text-slate-600 dark:text-muted-foreground">{[directionLabel, p.property_type].filter(Boolean).join(" · ")}</p>
+                <h3 className="text-base leading-snug font-semibold text-slate-900 dark:text-foreground">
                   {deleteMode ? title : <button type="button" onClick={() => setPreviewProp(p)}
                     className="text-left after:absolute after:inset-0 hover:text-blue-700 focus-visible:underline">{title}</button>}
                 </h3>
-                <p className="text-xl font-semibold tracking-tight text-slate-950">{p.price ? formatMoney(p.price) : "Цена не указана"}</p>
+                <p className="text-xl font-semibold tracking-tight text-slate-950 dark:text-price">{p.price ? formatMoney(p.price) : "Цена не указана"}</p>
                 {p.address && !title.endsWith(" · " + p.address.trim()) && <p className="flex gap-1.5 text-sm text-muted-foreground">
                   <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span className="line-clamp-2">{p.address}</span>
                 </p>}

@@ -920,8 +920,8 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                   <td className="text-center text-sm text-gray-800 whitespace-nowrap" onClick={e => e.stopPropagation()} title={formatBudgetRange(c.amount_min ?? null, c.amount ?? null)}>
                     {budgetCompact(c.amount_min, c.amount) ? (
                       <>
-                        <span className="font-medium tabular-nums">{budgetCompact(c.amount_min, c.amount)}</span>
-                        <span className="text-[11px] text-gray-400 ml-0.5">₸</span>
+                        <span className="font-medium tabular-nums dark:text-price">{budgetCompact(c.amount_min, c.amount)}</span>
+                        <span className="text-[11px] text-gray-400 ml-0.5 dark:text-price">₸</span>
                       </>
                     ) : EMPTY}
                     {c.archived_at && <span className="ml-1 rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-600">Архив</span>}

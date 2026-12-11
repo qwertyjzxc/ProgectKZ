@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import Combobox from "@/components/Combobox";
 import PhoneInput from "@/components/PhoneInput";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { propertyPhotoUrls } from "@/lib/property-photos";
 import { getReference } from "@/lib/ref-cache";
 import { SHYMKENT_DISTRICTS } from "@/lib/shymkent";
 import type { ActivityEntry } from "@/lib/activity";
@@ -84,8 +85,15 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
   });
   const [uploadingDocuments, setUploadingDocuments] = useState(false);
   const [propStatus, setPropStatus] = useState(property?.status || "Активно");
-  const [files, setFiles] = useState<File[]>([]);
-  const [previews, setPreviews] = useState<string[]>(property?.image_urls?.length ? property.image_urls : []);
+  const [photos, setPhotos] = useState<Array<{ url: string; file?: File }>>(() =>
+    propertyPhotoUrls(property?.image_url, property?.image_urls).map(url => ({ url }))
+  );
+  const [removePhoto, setRemovePhoto] = useState<string | null>(null);
+  const objectUrls = useRef(new Set<string>());
+  useEffect(() => {
+    const urls = objectUrls.current;
+    return () => { urls.forEach(url => URL.revokeObjectURL(url)); urls.clear(); };
+  }, []);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<"idle"|"success"|"error">("idle");
   const [msg, setMsg] = useState("");
@@ -131,10 +139,21 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
   };
 
   const addFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const sel = Array.from(e.target.files || []); if (!sel.length) return;
-    setFiles(p => [...p, ...sel]); setPreviews(p => [...p, ...sel.map(f => URL.createObjectURL(f))]);
+    const added = Array.from(e.currentTarget.files ?? [], file => {
+      const url = URL.createObjectURL(file);
+      objectUrls.current.add(url);
+      return { file, url };
+    });
+    e.currentTarget.value = "";
+    setPhotos(previous => [...previous, ...added]);
   };
-  const rmFile = (i: number) => { setFiles(p => p.filter((_,j)=>j!==i)); setPreviews(p => p.filter((_,j)=>j!==i)); };
+
+  const confirmRemovePhoto = () => {
+    if (!removePhoto) return;
+    if (objectUrls.current.delete(removePhoto)) URL.revokeObjectURL(removePhoto);
+    setPhotos(previous => previous.filter(photo => photo.url !== removePhoto));
+    setRemovePhoto(null);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); if (!title || !price) return;
@@ -151,13 +170,19 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
     fd.append("video_url", video.trim());
     fd.append("documents", JSON.stringify(documents));
     if (isAdmin) fd.append("broker_id", brokerId);
-    files.forEach(f=>fd.append("images",f));
+    const keptUrls = new Set(photos.map(photo => photo.url));
+    for (const url of propertyPhotoUrls(property?.image_url, property?.image_urls)) {
+      if (!keptUrls.has(url)) fd.append("removed_images", url);
+    }
+    for (const photo of photos) {
+      if (photo.file) fd.append("images", photo.file);
+    }
     const url = isEdit ? `/api/properties/${property.id}` : "/api/properties";
     try {
       const res = await fetch(url, { method: isEdit ? "PUT" : "POST", body: fd });
-      const data = await res.json();
-      if (res.ok) { setStatus("success"); setMsg(isEdit ? "Обновлено!" : "Добавлено!"); if (!isEdit) { setTitle(""); setPrice(""); setPropType(""); setRooms(""); setAddress(""); setDistrict(""); setCity(""); setBType(""); setComplex(""); setYear(""); setArea(""); setBath(""); setCeil(""); setContractNumber(""); setPaymentMethod(""); setContacts(""); setDesc(""); setFiles([]); setPreviews([]); if (fileRef.current) fileRef.current.value = ""; } onSuccess?.(); }
-      else { setStatus("error"); setMsg(data.error || "Ошибка"); }
+      const data = await res.json().catch(() => null);
+      if (res.ok) { setStatus("success"); setMsg(isEdit ? "Обновлено!" : "Добавлено!"); if (!isEdit) { setTitle(""); setPrice(""); setPropType(""); setRooms(""); setAddress(""); setDistrict(""); setCity(""); setBType(""); setComplex(""); setYear(""); setArea(""); setBath(""); setCeil(""); setContractNumber(""); setPaymentMethod(""); setContacts(""); setDesc(""); objectUrls.current.forEach(url => URL.revokeObjectURL(url)); objectUrls.current.clear(); setPhotos([]); if (fileRef.current) fileRef.current.value = ""; } onSuccess?.(); }
+      else { setStatus("error"); setMsg(data?.error || (res.status === 413 ? "Фотографии слишком большие. Выберите более лёгкие файлы." : "Не удалось сохранить объект.")); }
     } catch { setStatus("error"); setMsg("Сетевая ошибка"); }
     finally { setLoading(false); }
   };
@@ -263,18 +288,30 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
       <div>
         <label className="text-xs text-gray-500 mb-2 block">Фото</label>
         <div className="flex flex-wrap gap-3">
-          {previews.map((url,i)=>(
-            <div key={i} className="relative w-28 h-28 rounded-xl overflow-hidden border group"><img src={url} alt="" className="w-full h-full object-cover" /><button type="button" onClick={()=>rmFile(i)} className="absolute top-1 right-1 w-5 h-5 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 text-xs">✕</button></div>
+          {photos.map(({ url }, index) => (
+            <div key={url} className="relative h-28 w-28 overflow-hidden rounded-xl border">
+              <img src={url} alt={`Фото ${index + 1}`} className="h-full w-full object-cover" />
+              <button type="button" disabled={loading} onClick={() => setRemovePhoto(url)}
+                aria-label={`Удалить фото ${index + 1}`}
+                className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-red-600 text-xs text-white">✕</button>
+            </div>
           ))}
-          <label className="flex flex-col items-center justify-center w-28 h-28 border-2 border-dashed border-gray-300 rounded-xl cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors shrink-0"><ImagePlus className="w-6 h-6 text-gray-400" /><span className="text-xs text-gray-400 mt-1">{previews.length===0?"Добавить":"Ещё"}</span><input ref={fileRef} type="file" accept="image/*" multiple onChange={addFiles} className="hidden" /></label>
+          <label className="flex flex-col items-center justify-center w-28 h-28 border-2 border-dashed border-gray-300 rounded-xl cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors shrink-0"><ImagePlus className="w-6 h-6 text-gray-400" /><span className="text-xs text-gray-400 mt-1">{photos.length === 0 ? "Добавить" : "Ещё"}</span><input ref={fileRef} type="file" accept="image/*" multiple disabled={loading} onChange={addFiles} className="hidden" /></label>
         </div>
         <p className="text-xs text-gray-400 mt-2">JPG, PNG, WebP. Можно несколько</p>
       </div>
       {status==="success"&&<div className="flex items-center gap-2 bg-green-50 text-green-700 px-4 py-2 rounded-lg text-sm"><CheckCircle className="w-4 h-4"/>{msg}</div>}
       {status==="error"&&<div className="flex items-center gap-2 bg-red-50 text-red-700 px-4 py-2 rounded-lg text-sm"><AlertCircle className="w-4 h-4"/>{msg}</div>}
-      <div className="flex justify-end"><Button type="submit" disabled={loading || uploadingDocuments} className="bg-blue-600 hover:bg-blue-700 gap-2">{loading&&<><Loader2 className="w-4 h-4 animate-spin"/> </>}{btnText}</Button></div>
+      <div className="flex justify-end"><Button type="submit" variant="blue" disabled={loading || uploadingDocuments} className="gap-2 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/85">{loading&&<><Loader2 className="w-4 h-4 animate-spin"/> </>}{btnText}</Button></div>
       </form>
 
+      <ConfirmDialog
+        open={removePhoto !== null}
+        title="Удалить фотографию?"
+        message={isEdit ? "Фото исчезнет из карточки после сохранения." : "Фото будет убрано из формы."}
+        onConfirm={confirmRemovePhoto}
+        onCancel={() => setRemovePhoto(null)}
+      />
       <ConfirmDialog
         open={!!deleteTarget}
         title="Удаление записи"

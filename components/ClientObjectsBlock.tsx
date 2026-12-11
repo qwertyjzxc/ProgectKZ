@@ -198,7 +198,7 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
                   <p className="text-sm font-semibold text-gray-900 line-clamp-1">{it.title}</p>
                   <span className={"text-[11px] font-medium rounded-full px-2 py-0.5 shrink-0 " + STATUS_STYLES[it.status]}>{CLIENT_OBJECT_STATUS_LABELS[it.status]}</span>
                 </div>
-                <p className="text-sm font-bold text-blue-600">{it.price ? formatMoney(it.price) : it.price_text}</p>
+                <p className="text-sm font-bold not-dark:text-blue-600 dark:text-price">{it.price ? formatMoney(it.price) : it.price_text}</p>
                 <p className="text-xs text-gray-500">{CLIENT_OBJECT_SOURCE_LABELS[it.object_source]}</p>
                 <p className="text-xs text-gray-500 line-clamp-1">{[it.rooms, it.area, it.floor && it.floor + " эт.", it.complex_name, it.address].filter(Boolean).join(" · ")}</p>
                 {it.krisha_catalogue_status === "inactive" && <p className="mt-0.5 text-xs text-muted-foreground">В архиве CRM</p>}

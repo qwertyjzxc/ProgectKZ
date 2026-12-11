@@ -96,7 +96,7 @@ function ListingRow({ item, onOpen, onPick, manage }: {
         </div>
       </div>
       <div className="pl-[3.25rem] lg:pl-0">
-        <p className={cn("text-sm tabular-nums", price ? "font-semibold text-foreground" : "text-muted-foreground")}>{price || "Цена не указана"}</p>
+        <p className={cn("text-sm tabular-nums", price ? "font-semibold text-foreground dark:text-price" : "text-muted-foreground")}>{price || "Цена не указана"}</p>
         {item.listing_updated && <p className="mt-0.5 text-xs text-muted-foreground">{item.listing_updated}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2 lg:justify-end">

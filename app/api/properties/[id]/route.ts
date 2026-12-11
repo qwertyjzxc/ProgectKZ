@@ -7,7 +7,8 @@ import { propertyDetails } from "@/lib/property-details";
 import { assertAttachmentLinks } from "@/lib/attachment-access";
 import { notifyAll } from "@/lib/notify";
 import { propertyListLink } from "@/lib/notify-links";
-import { toWebp } from "@/lib/image-convert";
+import { uploadPropertyPhotos } from "@/lib/property-photo-upload";
+import { propertyPhotoUrls } from "@/lib/property-photos";
 import { logActivity, buildChanges, buildUpdateMessage } from "@/lib/activity";
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -50,27 +51,32 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const contractNumber = formData.get("contract_number")?.toString() || "";
   const paymentMethod = formData.get("payment_method")?.toString() || "";
   const contacts = formData.get("contacts")?.toString() || "";
-  const files = formData.getAll("images") as File[];
-  const newUrls: string[] = [];
-  for (const f of files) {
-    if (f && f.size > 0) {
-      const aBuf = await f.arrayBuffer();
-      // Фото жмём в WebP один раз здесь, а не при каждом просмотре
-      const converted = await toWebp(Buffer.from(aBuf));
-      const ext = converted.ext || f.name.split(".").pop() || "jpg";
-      const fileName = `${user.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
-      const { error: ue } = await supabase.storage.from("property-images").upload(fileName, converted.buffer, { contentType: converted.contentType || f.type, upsert: false });
-      if (!ue) { const { data: ud } = supabase.storage.from("property-images").getPublicUrl(fileName); newUrls.push(ud.publicUrl); }
-    }
-  }
+  const removed = new Set(formData.getAll("removed_images"));
+  const uploaded = await uploadPropertyPhotos(supabase, user.id, formData.getAll("images"));
+  if (uploaded.error) return NextResponse.json({ error: uploaded.error }, { status: uploaded.status });
+  const photosChanged = removed.size > 0 || uploaded.urls.length > 0;
   const updateData: Record<string, unknown> = { title, price, property_type: propertyType, rooms, address, district, city, building_type: buildingType, complex_name: complexName, year_built: yearBuilt, area, bathroom, ceiling_height: ceilingHeight, description, status, contract_number: contractNumber, payment_method: paymentMethod, contacts };
   Object.assign(updateData, details);
-  if (newUrls.length > 0) { updateData.image_url = newUrls[0]; updateData.image_urls = newUrls; }
+  if (photosChanged) {
+    const retained = propertyPhotoUrls(existing.image_url, existing.image_urls).filter(url => !removed.has(url));
+    const photos = [...retained, ...uploaded.urls];
+    updateData.image_url = photos[0] || "";
+    updateData.image_urls = photos;
+  }
   let update = serviceClient.from("properties").update(updateData).eq("id", id);
   update = existing.status == null ? update.is("status", null) : update.eq("status", existing.status);
+  if (photosChanged) {
+    update = existing.image_url == null ? update.is("image_url", null) : update.eq("image_url", existing.image_url);
+    update = existing.image_urls == null
+      ? update.is("image_urls", null)
+      : update.filter("image_urls", "eq", JSON.stringify(existing.image_urls));
+  }
   const { data, error } = await update.select("*").maybeSingle();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  if (!data) return NextResponse.json({ error: "Статус объекта изменился. Откройте карточку заново." }, { status: 409 });
+  if (error || !data) {
+    await uploaded.discard();
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "Карточка изменилась. Откройте её заново." }, { status: 409 });
+  }
   const updated = data;
   const link = propertyListLink(data.id);
   const changes = buildChanges(

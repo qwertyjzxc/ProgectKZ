@@ -110,7 +110,7 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/50 p-4">
             <div>
               <p className="text-xs text-muted-foreground">Цена в базе</p>
-              <p className="text-lg font-semibold tabular-nums">{price || "Не указана"}</p>
+              <p className="text-lg font-semibold tabular-nums dark:text-price">{price || "Не указана"}</p>
             </div>
             <a href={krishaListingUrl(item.krisha_id)} target="_blank" rel="noreferrer"
               className={buttonVariants({ variant: "outline", className: "text-blue-600 hover:text-blue-700" })}>

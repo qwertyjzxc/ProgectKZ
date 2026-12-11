@@ -40,7 +40,7 @@ export default async function PublicPropertyPage({ params }: { params: Promise<{
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-2 gap-8">
         <div className="space-y-5 order-2 lg:order-1">
           <h1 className="text-2xl sm:text-3xl font-semibold text-gray-900 leading-tight">{p.title}</h1>
-          <p className="text-3xl font-bold text-gray-900">{formatMoney(p.price)}</p>
+          <p className="text-3xl font-bold text-gray-900 dark:text-price">{formatMoney(p.price)}</p>
           <div className="space-y-2 text-base text-gray-700">
             {p.property_type && <p><span className="text-gray-400 w-36 inline-block">Тип объекта:</span> {p.property_type}</p>}
             {p.rooms != null && <p><span className="text-gray-400 w-36 inline-block">Кол-во комнат:</span> {p.rooms}</p>}
