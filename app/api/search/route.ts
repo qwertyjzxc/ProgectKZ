@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { propertyDisplayTitle } from "@/lib/property-title";
 import { createClient } from "@/lib/supabase/server";
 import { unauthorized } from "@/lib/route-auth";
 import { clientListLink, ownerListLink, propertyListLink, dealListLink, taskListLink } from "@/lib/notify-links";
@@ -122,11 +123,11 @@ export async function GET(request: NextRequest) {
   ];
 
   const propFilter: Filter = {
-    fields: ["title", "address", "complex_name", "contract_number"],
+    fields: ["address", "complex_name", "district", "city", "property_type", "contract_number"],
     exact: uuid ? [{ field: "id", value: uuid }] : [],
   };
   const krishaFilter: Filter = {
-    fields: ["title", "address"],
+    fields: ["address", "complex_name", "district", "prop_type"],
     exact: numericId ? [{ field: "krisha_id", value: numericId }] : [],
   };
 
@@ -167,16 +168,16 @@ export async function GET(request: NextRequest) {
       kind: "Задача", title: String(r.title || "—"), subtitle: String(r.client || ""), href: taskListLink(r.id as number),
       ref: { source: "task", id: String(r.id), table: "tasks" },
     })),
-    run(supabase, "properties", "id,title,address,price,complex_name,contract_number", buildOr(text, propFilter, false, ""), r => ({
+    run(supabase, "properties", "id,property_type,address,district,city,rooms,area,area_unit,price,rental_price,deal_type,complex_name,contract_number", buildOr(text, propFilter, false, ""), r => ({
       kind: "Объект",
-      title: String(r.title || r.address || "—"),
-      subtitle: [r.complex_name, r.address, r.contract_number ? "Договор " + r.contract_number : "", money(r.price)].filter(Boolean).join(" · "),
+      title: propertyDisplayTitle(r),
+      subtitle: [r.complex_name, r.address, r.contract_number ? "Договор " + r.contract_number : "", money(r.price), r.deal_type === "both" && r.rental_price ? "Аренда " + money(r.rental_price) + "/мес" : ""].filter(Boolean).join(" · "),
       href: propertyListLink(String(r.id)),
       ref: { source: "ours", id: String(r.id), table: "properties" },
     })),
-    run(supabase, "objects", "krisha_id,title,address,price,deal_type", buildOr(text, krishaFilter, false, ""), r => ({
+    run(supabase, "objects", "krisha_id,prop_type,address,district,complex_name,rooms,area,price,deal_type", buildOr(text, krishaFilter, false, ""), r => ({
       kind: "Krisha",
-      title: String(r.title || r.address || "Объявление"),
+      title: propertyDisplayTitle(r),
       subtitle: ["ID " + r.krisha_id, r.address, money(r.price), r.deal_type].filter(Boolean).join(" · "),
       href: "/dashboard/krisha?object=" + r.krisha_id,
       ref: { source: "krisha", id: String(r.krisha_id), table: "objects" },

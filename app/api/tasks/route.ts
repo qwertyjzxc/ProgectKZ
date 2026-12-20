@@ -7,6 +7,7 @@ import { serviceClient } from "@/lib/supabase/service";
 import { parseTaskContext, taskContextLabel } from "@/lib/task-context";
 import { canAccessRecord, crmRole } from "@/lib/crm-access";
 import { resolveKrishaReference } from "@/lib/krisha-reference";
+import { propertyDisplayTitle } from "@/lib/property-title";
 import { isTaskStatus } from "@/lib/task-status";
 
 export async function GET(request: NextRequest) {
@@ -83,14 +84,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Нет доступа к карточке" }, { status: 403 });
     }
     const isObject = taskContextLabel(context) === "Объект";
-    const column = isObject ? "title" : "name";
+    const column = isObject ? "property_type,address,complex_name,district,city,rooms,area,area_unit" : "name";
     const { data: rows, error: contextError } = context.table === "objects"
       ? await resolveKrishaReference(Number(context.id), body.krisha_listing)
         .then(({ object, error }) => ({ data: object ? [object] : [], error }))
       : await serviceClient.from(context.table).select(column).eq("id", context.id).limit(1);
     if (contextError) return NextResponse.json({ error: "Не удалось проверить связанную карточку" }, { status: 500 });
     if (!rows?.[0]) return NextResponse.json({ error: "Связанная карточка не найдена" }, { status: 404 });
-    contextName = (rows[0] as Record<string, string>)[column] || body.client || taskContextLabel(context);
+    const row = rows[0] as unknown as Record<string, unknown>;
+    contextName = isObject ? propertyDisplayTitle({ ...row, ...(context.table === "objects" ? { krisha_id: context.id } : {}) }) : String(row.name || body.client || taskContextLabel(context));
   }
   const taskRow: Record<string, unknown> = {
     title: body.title.trim(),
@@ -157,9 +159,9 @@ export async function DELETE(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
   const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).map(Number).filter((n: number) => Number.isFinite(n) && n > 0) : [];
   if (ids.length === 0) return NextResponse.json({ error: "Нет выбранных задач" }, { status: 400 });
-  const { data: existing } = await supabase.from("tasks").select("id,title").in("id", ids).neq("status", "Завершено");
-  if (existing?.length !== new Set(ids).size) return NextResponse.json({ error: "Нельзя удалить недоступные или выполненные задачи" }, { status: 403 });
-  const { error } = await serviceClient.from("tasks").delete().in("id", ids).neq("status", "Завершено");
+  const { data: existing } = await supabase.from("tasks").select("id,title").in("id", ids);
+  if (existing?.length !== new Set(ids).size) return NextResponse.json({ error: "Нельзя удалить недоступные задачи" }, { status: 403 });
+  const { error } = await serviceClient.from("tasks").delete().in("id", ids);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   // assignees висячих назначений чистятся следом, не задерживая ответ
   const goneIds = [...ids];

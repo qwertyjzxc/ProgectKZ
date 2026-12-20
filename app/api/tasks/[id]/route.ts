@@ -123,8 +123,8 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   const supabase = await createClient();
   const { id } = await params;
   const { data: existing } = await supabase.from("tasks").select("*").eq("id", id).maybeSingle();
-  if (!existing || existing.status === "Завершено") return NextResponse.json({ error: "Нельзя удалить недоступную или выполненную задачу" }, { status: 403 });
-  const { error } = await serviceClient.from("tasks").delete().eq("id", id).neq("status", "Завершено");
+  if (!existing) return NextResponse.json({ error: "Нельзя удалить недоступную задачу" }, { status: 403 });
+  const { error } = await serviceClient.from("tasks").delete().eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (existing) {
     const row = existing;

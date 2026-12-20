@@ -263,7 +263,7 @@ function ActivityContent() {
   return (
     <div className="max-w-4xl">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight text-gray-900 flex items-center gap-2">
           <History className="w-6 h-6 text-blue-600" />
           Журнал действий
         </h1>
@@ -277,9 +277,10 @@ function ActivityContent() {
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row gap-3 mb-4">
-        <div className="relative flex-1">
+      <div className="flex flex-wrap items-center gap-2 mb-4 rounded-xl border bg-card p-3">
+        <div className="relative min-w-0 basis-full sm:flex-1 sm:basis-0">
           <Input
+            aria-label="Поиск по журналу"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder="Поиск по клиенту, сотруднику, действию..."
@@ -292,6 +293,7 @@ function ActivityContent() {
             <button
               key={opt.value}
               onClick={() => setTableFilter(opt.value)}
+              aria-pressed={tableFilter === opt.value}
               className={
                 "px-3 py-1.5 rounded-lg text-xs font-medium border transition-all " +
                 (tableFilter === opt.value
@@ -305,7 +307,7 @@ function ActivityContent() {
         </div>
         {isAdmin && (
           !deleteMode ? (
-            <Button variant="outline" size="sm" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); setExpandedId(null); }} className="gap-1 text-red-600 hover:text-red-700 shrink-0">
+            <Button variant="outline" size="sm" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); setExpandedId(null); }} className="gap-1 text-gray-600 hover:text-red-700 shrink-0">
               <Trash2 className="w-4 h-4" />Удалить
             </Button>
           ) : (
@@ -333,7 +335,7 @@ function ActivityContent() {
       )}
 
       {loading && (
-        <div className="bg-white rounded-xl shadow-sm border p-12 text-center">
+        <div className="bg-card rounded-xl border p-12 text-center">
           <Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" />
           <p className="text-gray-500 mt-2">Загрузка журнала...</p>
         </div>
@@ -345,14 +347,14 @@ function ActivityContent() {
         </div>
       )}
       {!loading && !error && filtered.length === 0 && (
-        <div className="bg-white rounded-xl shadow-sm border p-12 text-center text-gray-400">
+        <div className="bg-card rounded-xl border p-12 text-center text-gray-400">
           <History className="w-8 h-8 mx-auto mb-2 opacity-30" />
           <p className="text-sm">Записей в журнале пока нет</p>
         </div>
       )}
 
       {!loading && !error && filtered.length > 0 && (
-        <div className="bg-white rounded-xl shadow-sm border divide-y divide-gray-100">
+        <div className="bg-card rounded-xl border divide-y divide-gray-100">
           {visibleEntries.map(e => {
             const initials = profileInitials(e.actor_name);
             const ActorIcon = e.action === "create" ? UserPlus : e.action === "delete" ? Trash2 : PencilLine;

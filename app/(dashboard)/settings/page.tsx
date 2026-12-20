@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import PhoneInput from "@/components/PhoneInput";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { invalidateReference } from "@/lib/ref-cache";
 import { useProfile, profileName, profileInitials, type Profile } from "@/lib/profile-context";
 import { updateMyProfile, changeMyPassword, updateNotificationSettings } from "./actions";
@@ -54,6 +55,7 @@ function ReferenceBooks() {
   const [complexes, setComplexes] = useState<{ id: number; name: string }[]>([]);
   const [newDistrict, setNewDistrict] = useState("");
   const [newComplex, setNewComplex] = useState("");
+  const [deleteReference, setDeleteReference] = useState<{ id: number; name: string; kind: "district" | "complex" } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -167,7 +169,7 @@ function ReferenceBooks() {
 
   if (loading) {
     return (
-      <div className="bg-white rounded-xl border shadow-sm overflow-hidden mt-6">
+      <div className="bg-card rounded-xl border overflow-hidden mt-6">
         <div className="p-6 border-b bg-gray-50/50">
           <div className="flex items-center gap-2">
             <MapPin className="w-5 h-5 text-gray-400" />
@@ -183,7 +185,7 @@ function ReferenceBooks() {
   }
 
   return (
-    <div className="bg-white rounded-xl border shadow-sm overflow-hidden mt-6">
+    <div className="bg-card rounded-xl border overflow-hidden mt-6">
       <div className="p-6 border-b bg-gray-50/50">
         <div className="flex items-center gap-2">
           <MapPin className="w-5 h-5 text-gray-400" />
@@ -208,7 +210,7 @@ function ReferenceBooks() {
               {districts.map(d => (
                 <div key={d.id} className="flex items-center justify-between px-3 py-2 hover:bg-gray-50">
                   <span className="text-sm text-gray-700">{d.name}</span>
-                  <button onClick={() => deleteDistrict(d.id)} className="text-gray-400 hover:text-red-500 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
+                  <button onClick={() => setDeleteReference({ id: d.id, name: d.name, kind: "district" })} className="text-gray-400 hover:text-red-500 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
                 </div>
               ))}
               {districts.length === 0 && <p className="px-3 py-4 text-sm text-gray-400 text-center">Пусто</p>}
@@ -226,7 +228,7 @@ function ReferenceBooks() {
               {complexes.map(c => (
                 <div key={c.id} className="flex items-center justify-between px-3 py-2 hover:bg-gray-50">
                   <span className="text-sm text-gray-700">{c.name}</span>
-                  <button onClick={() => deleteComplex(c.id)} className="text-gray-400 hover:text-red-500 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
+                  <button onClick={() => setDeleteReference({ id: c.id, name: c.name, kind: "complex" })} className="text-gray-400 hover:text-red-500 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
                 </div>
               ))}
               {complexes.length === 0 && <p className="px-3 py-4 text-sm text-gray-400 text-center">Пусто</p>}
@@ -234,6 +236,9 @@ function ReferenceBooks() {
           </div>
         </div>
       </div>
+      <ConfirmDialog open={!!deleteReference} title="Удалить из справочника?" message={deleteReference?.name || ""}
+        hint="Запись исчезнет из вариантов выбора в формах." onCancel={() => setDeleteReference(null)}
+        onConfirm={() => { if (deleteReference) void (deleteReference.kind === "district" ? deleteDistrict(deleteReference.id) : deleteComplex(deleteReference.id)); setDeleteReference(null); }} />
     </div>
   );
 }
@@ -346,13 +351,13 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
   return (
     <div className="max-w-[90rem]">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Настройки профиля</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Настройки профиля</h1>
         <p className="text-sm text-gray-500 mt-1">Ваши контактные данные в системе</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div>
-          <div className="bg-white rounded-xl border shadow-sm overflow-hidden">
+          <div className="bg-card rounded-xl border overflow-hidden">
         <div className="flex items-center gap-4 p-6 border-b bg-gray-50/50">
           <div className="w-14 h-14 rounded-full bg-gradient-to-br from-blue-500 to-blue-700 text-white flex items-center justify-center text-lg font-bold shrink-0">
             {initials}
@@ -441,7 +446,7 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
       </div>
         </div>
 
-        <div className="bg-white rounded-xl border shadow-sm overflow-hidden h-full">
+        <div className="bg-card rounded-xl border overflow-hidden h-full">
           <div className="p-6 border-b bg-gray-50/50">
             <div className="flex items-center gap-2">
               <Bell className="w-5 h-5 text-gray-400" />
@@ -502,7 +507,7 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border shadow-sm overflow-hidden mt-6">
+      <div className="bg-card rounded-xl border overflow-hidden mt-6">
         <div className="p-6 border-b bg-gray-50/50">
           <h2 className="font-semibold text-gray-900">Смена пароля</h2>
           <p className="text-sm text-gray-500 mt-1">Обновление пароля для входа в систему</p>
@@ -560,7 +565,7 @@ export default function SettingsPage() {
           <div className="w-56 h-7 bg-gray-200 rounded animate-pulse" />
           <div className="w-72 h-4 bg-gray-100 rounded mt-2 animate-pulse" />
         </div>
-        <div className="bg-white rounded-xl border shadow-sm overflow-hidden">
+        <div className="bg-card rounded-xl border overflow-hidden">
           <div className="flex items-center gap-4 p-6 border-b bg-gray-50/50">
             <div className="w-14 h-14 rounded-full bg-gray-200 animate-pulse" />
             <div className="space-y-2">
@@ -582,7 +587,7 @@ export default function SettingsPage() {
 
   if (!currentProfile) {
     return (
-      <div className="max-w-2xl bg-white rounded-xl border shadow-sm p-10 text-center text-gray-500">
+      <div className="max-w-2xl bg-card rounded-xl border p-10 text-center text-gray-500">
         Не удалось загрузить профиль. Обновите страницу.
       </div>
     );

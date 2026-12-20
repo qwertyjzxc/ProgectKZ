@@ -57,7 +57,7 @@ export interface Client {
   resume_date?: string;
   created_at: string;
   // Рантайм-поле (не в БД): ближайшая невыполненная задача клиента
-  next_action?: { title: string; due_date: string } | null;
+  next_action?: { id: number; title: string; due_date: string } | null;
 }
 
 export type ClientFormData = Omit<Client, "id" | "created_at" | "next_action">;

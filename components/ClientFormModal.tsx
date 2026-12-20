@@ -71,11 +71,11 @@ function MultiCombobox({ value, onChange, options, placeholder }: { value: strin
   );
 }
 
-function FormBlock({ title, children }: { title: string; children: React.ReactNode }) {
+function FormBlock({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
   return (
-    <section className="border border-gray-200 rounded-xl p-4 space-y-3">
-      <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">{title}</h3>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">{children}</div>
+    <section className={"min-w-0 rounded-xl border bg-card p-3 sm:p-4 space-y-3 " + className}>
+      <h3 className="text-sm font-semibold text-gray-800">{title}</h3>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{children}</div>
     </section>
   );
 }
@@ -213,6 +213,8 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const missing = [!name.trim() && "имя клиента", !type && "тип недвижимости"].filter(Boolean);
+    if (missing.length) { setFormError("Заполните: " + missing.join(", ")); return; }
     // ТЗ §5: причина обязательна для Приостановлен / Закрыт без сделки
     if (needsReason(completed) && !reason) {
       setFormError("Укажите причину: без неё сохранить статус «" + completed + "» нельзя");
@@ -281,20 +283,22 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col border" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-4 border-b shrink-0 bg-white rounded-t-2xl z-10">
-          <h2 className="text-lg font-bold">{client ? "Редактировать клиента" : "Новый клиент"}</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-6xl max-h-[100dvh] sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-4 py-3 sm:px-6 border-b shrink-0 bg-card sm:rounded-t-2xl z-10">
+          <h2 className="text-lg font-semibold tracking-tight">{client ? "Редактировать клиента" : "Новый клиент"}</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
         </div>
-        <form id="client-form" onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
-          <FormBlock title="Основное">
+        <form id="client-form" onSubmit={handleSubmit} className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-4">
+          <div className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
+            <div className="contents lg:block lg:space-y-3">
+          <FormBlock title="Основное" className="order-1">
             <div>
-              <label className="text-xs text-gray-500 mb-1 block">Тип недвижимости</label>
+              <label className="text-xs text-gray-500 mb-1 block">Тип недвижимости *</label>
               <Select label="Не указано" value={type} onChange={setType} options={["Земля", "Дом", "Помещение", "Квартира"]} />
             </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Дата обращения</label><DatePicker aria-label="Дата обращения" value={date} onChange={setDate} /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Имя</label><Input value={name} onChange={e => setName(e.target.value)} placeholder="Фамилия Имя" className="text-sm" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Имя *</label><Input aria-required="true" aria-invalid={!!formError && !name.trim()} value={name} onChange={e => setName(e.target.value)} placeholder="Фамилия Имя" className="text-sm" /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Телефон</label><PhoneInput value={phone} onChange={setPhone} /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Источник обращения</label><Input value={source} onChange={e => setSource(e.target.value)} placeholder="Например, рекомендация" /></div>
             <div>
@@ -329,19 +333,57 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
               </div>
             )}
           </FormBlock>
-
-          <FormBlock title="Что ищет клиент">
-            <div className="md:col-span-2">
+          <FormBlock title={isArenda ? "Условия аренды" : "Условия покупки"} className="order-3">
+            {isArenda && type !== "Земля" && (
+              <div>
+                <label className="text-xs text-gray-500 mb-1 block">Срок аренды</label>
+                <Select label="Не указано" value={rentalPeriod} onChange={setRentalPeriod} options={withLegacy(RENTAL_PERIOD_OPTIONS, rentalPeriod)} />
+              </div>
+            )}
+            <div><label className="text-xs text-gray-500 mb-1 block">Дата заезда</label><DatePicker aria-label="Дата заезда" value={moveInDate} onChange={setMoveInDate} /></div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Кто будет проживать</label>
+              <Select label="Не указано" value={whoLives} onChange={setWhoLives} options={withLegacy(WHO_LIVES_OPTIONS, whoLives)} />
+            </div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Количество человек</label><Input value={peopleCount} onChange={e => setPeopleCount(e.target.value)} type="number" placeholder="1" className="text-sm" /></div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Животные</label>
+              <Select label="Не указано" value={pets} onChange={setPets} options={withLegacy(PETS_OPTIONS, pets)} />
+            </div>
+          </FormBlock>
+          <FormBlock title="Договор с клиентом" className="order-4">
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Статус договора</label>
+              <Select label="Не указано" value={contractStatus} onChange={setContractStatus} options={withLegacy(CONTRACT_STATUS_OPTIONS, contractStatus)} />
+            </div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Вид договора</label>
+              <Select label="Не указано" value={contractType} onChange={setContractType} options={withLegacy(CONTRACT_TYPE_OPTIONS, contractType)} />
+            </div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contract} onChange={e => setContract(e.target.value)} placeholder="№ договора" className="text-sm" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Дата подписания</label><DatePicker aria-label="Дата подписания договора" value={contractDate} onChange={setContractDate} /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Срок действия (до)</label><DatePicker aria-label="Срок действия договора" value={contractValidUntil} onChange={setContractValidUntil} /></div>
+            <div className="sm:col-span-2">
+              <FileUploader title="Файл договора" files={contractFile} onChange={setContractFile} multiple={false} />
+              <label className="block pt-2 text-xs text-gray-500">Комментарий к договору
+                <Input value={contractComment} onChange={e => setContractComment(e.target.value)} />
+              </label>
+            </div>
+          </FormBlock>
+            </div>
+            <div className="contents lg:block lg:space-y-3">
+          <FormBlock title="Что ищет клиент" className="order-2">
+            <div className="sm:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Район (можно несколько)</label>
               <MultiCombobox value={districts} onChange={setDistricts} options={districtOptions} placeholder="Добавить район" />
             </div>
             {type !== "Земля" && (
-              <div className="md:col-span-2">
+              <div className="sm:col-span-2">
                 <label className="text-xs text-gray-500 mb-1 block">Жилой комплекс (можно несколько)</label>
                 <MultiCombobox value={jks} onChange={setJks} options={jkOptions} placeholder="Добавить жилой комплекс" />
               </div>
             )}
-            <div className="md:col-span-2">
+            <div className="sm:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Предпочтительный адрес / улица</label>
               <AddressAutocomplete value={address} onChange={setAddress} placeholder="г. Шымкент, ул., дом, кв." />
             </div>
@@ -404,7 +446,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
                   <label className="text-xs text-gray-500 mb-1 block">Назначение</label>
                   <Select label="Не указано" value={purpose} onChange={setPurpose} options={["ИЖС", "Коммерция", "Производство"]} />
                 </div>
-                <div className="md:col-span-2">
+                <div className="sm:col-span-2">
                   <label className="text-xs text-gray-500 mb-1 block">Коммуникации</label>
                   <div className="flex flex-wrap gap-1.5">
                     {["Свет", "Вода", "Газ", "Интернет"].map(opt => {
@@ -437,52 +479,12 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
               </>
             )}
           </FormBlock>
-
-          <FormBlock title={isArenda ? "Условия аренды" : "Условия покупки"}>
-            {isArenda && type !== "Земля" && (
-              <div>
-                <label className="text-xs text-gray-500 mb-1 block">Срок аренды</label>
-                <Select label="Не указано" value={rentalPeriod} onChange={setRentalPeriod} options={withLegacy(RENTAL_PERIOD_OPTIONS, rentalPeriod)} />
-              </div>
-            )}
-            <div><label className="text-xs text-gray-500 mb-1 block">Дата заезда</label><DatePicker aria-label="Дата заезда" value={moveInDate} onChange={setMoveInDate} /></div>
-            <div>
-              <label className="text-xs text-gray-500 mb-1 block">Кто будет проживать</label>
-              <Select label="Не указано" value={whoLives} onChange={setWhoLives} options={withLegacy(WHO_LIVES_OPTIONS, whoLives)} />
-            </div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Количество человек</label><Input value={peopleCount} onChange={e => setPeopleCount(e.target.value)} type="number" placeholder="1" className="text-sm" /></div>
-            <div>
-              <label className="text-xs text-gray-500 mb-1 block">Животные</label>
-              <Select label="Не указано" value={pets} onChange={setPets} options={withLegacy(PETS_OPTIONS, pets)} />
-            </div>
-          </FormBlock>
-
-          <FormBlock title="Договор с клиентом">
-            <div>
-              <label className="text-xs text-gray-500 mb-1 block">Статус договора</label>
-              <Select label="Не указано" value={contractStatus} onChange={setContractStatus} options={withLegacy(CONTRACT_STATUS_OPTIONS, contractStatus)} />
-            </div>
-            <div>
-              <label className="text-xs text-gray-500 mb-1 block">Вид договора</label>
-              <Select label="Не указано" value={contractType} onChange={setContractType} options={withLegacy(CONTRACT_TYPE_OPTIONS, contractType)} />
-            </div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contract} onChange={e => setContract(e.target.value)} placeholder="№ договора" className="text-sm" /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Дата подписания</label><DatePicker aria-label="Дата подписания договора" value={contractDate} onChange={setContractDate} /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Срок действия (до)</label><DatePicker aria-label="Срок действия договора" value={contractValidUntil} onChange={setContractValidUntil} /></div>
-            <div className="md:col-span-2">
-              <FileUploader title="Файл договора" files={contractFile} onChange={setContractFile} multiple={false} />
-              <label className="block pt-2 text-xs text-gray-500">Комментарий к договору
-                <Input value={contractComment} onChange={e => setContractComment(e.target.value)} />
-              </label>
-            </div>
-          </FormBlock>
-
-          <FormBlock title="Дополнительно">
+          <FormBlock title="Дополнительно" className="order-5">
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Категория клиента</label>
               <Select label="Не указано" value={clientCategory} onChange={setClientCategory} options={[...CLIENT_CATEGORIES]} />
             </div>
-            <div className="md:col-span-2">
+            <div className="sm:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Теги</label>
               <div className="flex flex-wrap gap-1.5">
                 {tagOptions.map(tag => {
@@ -500,24 +502,25 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
                 })}
               </div>
             </div>
-            <div className="md:col-span-2">
+            <div className="sm:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Предпочтения — что важно при подборе</label>
               <textarea value={preferences} onChange={e => setPreferences(e.target.value)} placeholder="Этаж, вид из окна, школа рядом..." rows={2} className="w-full rounded-lg border px-3 py-2 text-sm resize-y" />
             </div>
-            <div className="md:col-span-2">
+            <div className="sm:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Заметки — внутренняя информация брокера</label>
               <textarea value={notes} onChange={e => setNotes(e.target.value)} placeholder="Дополнительная информация..." rows={2} className="w-full rounded-lg border px-3 py-2 text-sm resize-y" />
             </div>
-            <div className="md:col-span-2">
+            <div className="sm:col-span-2">
               <FileUploader title="Документы" files={documents} onChange={setDocuments} />
             </div>
           </FormBlock>
-
-          {formError && <p className="text-sm text-red-600">{formError}</p>}
+            </div>
+          </div>
         </form>
-        <div className="shrink-0 flex items-center justify-end gap-2 p-4 border-t bg-white">
+        <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 px-4 py-3 sm:px-6 border-t bg-card">
+          {formError && <p role="alert" className="mr-auto rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
           <Button variant="outline" type="button" onClick={onClose} className="px-6">Отмена</Button>
-          <Button type="submit" form="client-form" className="bg-blue-600 px-8">{client ? "Сохранить" : "Добавить"}</Button>
+          <Button type="submit" form="client-form" variant="blue" className="px-8">{client ? "Сохранить" : "Добавить"}</Button>
         </div>
       </div>
     </div>

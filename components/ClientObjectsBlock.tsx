@@ -4,9 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, Home, Loader2, Plus, Star, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { LinkedRecordLink } from "@/components/LinkedCardNavigation";
+import { propertyListLink } from "@/lib/notify-links";
 import ClientObjectEditor from "@/components/ClientObjectEditor";
 import KrishaLinkForm from "@/components/dashboard/KrishaLinkForm";
 import RecordPicker from "@/components/RecordPicker";
+import PropertyWhatsAppButton from "@/components/PropertyWhatsAppButton";
 import { DEAL_OBJECT_CATEGORIES } from "@/lib/deal-object-catalog";
 import { useEscapeKey } from "@/lib/use-escape";
 import { formatMoney } from "@/lib/format";
@@ -25,8 +28,8 @@ const STATUS_STYLES: Record<ClientObjectStatus, string> = {
   rejected: "bg-red-100 text-red-800",
 };
 
-export default function ClientObjectsBlock({ clientTable, clientId, open, onOpenChange, onChanged }: {
-  clientTable: string; clientId: number; open: boolean; onOpenChange: (open: boolean) => void; onChanged?: () => void;
+export default function ClientObjectsBlock({ clientTable, clientId, clientPhone, open, onOpenChange, onChanged }: {
+  clientTable: string; clientId: number; clientPhone?: string | null; open: boolean; onOpenChange: (open: boolean) => void; onChanged?: () => void;
 }) {
   const [items, setItems] = useState<ClientObjectItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -72,15 +75,15 @@ export default function ClientObjectsBlock({ clientTable, clientId, open, onOpen
         </>
       )}
       {open && <ClientObjectsModal items={items} loading={loading} loadError={loadError}
-        clientTable={clientTable} clientId={clientId}
+        clientTable={clientTable} clientId={clientId} clientPhone={clientPhone}
         onClose={() => onOpenChange(false)} onChanged={changed} />}
     </div>
   );
 }
 
-function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, onClose, onChanged }: {
+function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, clientPhone, onClose, onChanged }: {
   items: ClientObjectItem[]; loading: boolean; loadError: string; onClose: () => void; onChanged: () => Promise<void>;
-  clientTable: string; clientId: number;
+  clientTable: string; clientId: number; clientPhone?: string | null;
 }) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -95,7 +98,7 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
   };
   useEscapeKey(close, !removeTarget);
 
-  const add = async (object: { source: "ours"; property_id: string } | { source: "krisha"; krisha_url: string }) => {
+  const add = async (object: { source: "ours"; property_id: string } | { source: "krisha"; krisha_url: string } | { source: "krisha"; krisha_id: number }) => {
     const response = await fetch("/api/client-objects", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ client_table: clientTable, client_id: clientId, ...object }),
@@ -143,33 +146,33 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={close}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-4 border-b">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-0 sm:p-4" onClick={close}>
+      <div role="dialog" aria-modal="true" aria-label="Предложенные объекты" className="flex h-dvh sm:h-auto sm:max-h-[92dvh] w-full max-w-5xl flex-col border bg-card sm:rounded-2xl shadow-xl" onClick={e => e.stopPropagation()}>
+        <div className="flex shrink-0 items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b">
           <div>
-            <h2 className="text-lg font-semibold text-gray-900">Предложенные объекты</h2>
+            <h2 className="text-xl font-semibold tracking-tight text-gray-900">Предложенные объекты</h2>
             <p className="text-xs text-gray-500 mt-0.5 tabular-nums">{summaryLine(countStatuses(items))}</p>
           </div>
           <button type="button" aria-label="Закрыть" onClick={close} disabled={busyId !== null} className="text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
         </div>
-        <div className="overflow-y-auto p-4 space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant={showPicker && addSource === "ours" ? "blue" : "outline"} disabled={adding || busyId !== null}
-              onClick={() => { setShowPicker(true); setAddSource("ours"); setError(""); }}>Из наших объектов</Button>
-            <Button size="sm" variant={showPicker && addSource === "krisha" ? "blue" : "outline"} disabled={adding || busyId !== null}
+        <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-5 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border bg-card p-3">
+            <Button variant={showPicker && addSource === "ours" ? "blue" : "outline"} aria-pressed={showPicker && addSource === "ours"} disabled={adding || busyId !== null}
+              onClick={() => { setShowPicker(true); setAddSource("ours"); setError(""); }}>Из каталога объектов</Button>
+            <Button variant={showPicker && addSource === "krisha" ? "blue" : "outline"} aria-pressed={showPicker && addSource === "krisha"} disabled={adding || busyId !== null}
               onClick={() => { setShowPicker(true); setAddSource("krisha"); setError(""); }}>По ссылке с Крыши</Button>
           </div>
           {showPicker && (addSource === "krisha" ? <KrishaLinkForm buttonLabel="Добавить в подборку"
             disabled={busyId !== null} onAdd={url => add({ source: "krisha", krisha_url: url })} /> : (
             <RecordPicker endpoint={"/api/client-objects?" + new URLSearchParams({
-              client_table: clientTable, client_id: String(clientId), section: "object-options",
-            })} categories={DEAL_OBJECT_CATEGORIES.slice(0, 1)} categoryLabel="Источник объекта"
-              busy={adding} confirmLabel="Добавить в подборку" onCancel={() => setShowPicker(false)}
+              client_table: clientTable, client_id: String(clientId), section: "object-options", category: clientTable === "clients_arenda" ? "arenda" : "pokupka",
+            })} categories={DEAL_OBJECT_CATEGORIES} categoryLabel="Источник объекта"
+              busy={adding} blocked={new Set(items.map(item => item.source === "ours" ? "properties:" + item.property_id : "objects:" + item.krisha_id))} blockedLabel="Уже в подборке" confirmLabel="Добавить в подборку" onCancel={() => setShowPicker(false)}
               onConfirm={async record => {
                 setAdding(true);
                 setError("");
                 try {
-                  await add({ source: "ours", property_id: record.id });
+                  await add(record.table === "objects" ? { source: "krisha", krisha_id: Number(record.id) } : { source: "ours", property_id: record.id });
                   setShowPicker(false);
                 } catch (error) {
                   setError(error instanceof Error ? error.message : "Не удалось добавить объект");
@@ -186,21 +189,21 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
               Пока нет предложенных объектов.
             </p>
           ) : items.map(it => (
-            <div key={it.id} className="flex gap-3 border border-gray-200 rounded-xl p-3">
-              <div className="w-24 h-20 rounded-lg bg-gray-100 overflow-hidden shrink-0">
+            <div key={it.id} className={"relative grid min-w-0 grid-cols-1 sm:grid-cols-[112px_minmax(0,1fr)] gap-3 border bg-card rounded-xl p-3 sm:p-4 transition-colors " + (it.url ? "cursor-pointer hover:border-blue-200" : "")}>
+              <div className="aspect-[16/10] w-full rounded-lg bg-muted overflow-hidden shrink-0">
                 {it.image_url ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={it.image_url} alt={it.title} className="w-full h-full object-cover" loading="lazy" />
                 ) : <div className="w-full h-full flex items-center justify-center text-gray-300"><Home className="w-6 h-6" /></div>}
               </div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-semibold text-gray-900 line-clamp-1">{it.title}</p>
-                  <span className={"text-[11px] font-medium rounded-full px-2 py-0.5 shrink-0 " + STATUS_STYLES[it.status]}>{CLIENT_OBJECT_STATUS_LABELS[it.status]}</span>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  {it.url ? <LinkedRecordLink href={it.source === "krisha" ? "/dashboard/krisha?object=" + it.krisha_id : propertyListLink(it.property_id)} className="text-sm font-semibold text-blue-700 break-words hover:underline after:absolute after:inset-0 after:z-[1] after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-blue-500" aria-label={"Открыть объект: " + it.title}>{it.address || it.complex_name || it.title}</LinkedRecordLink> : <p className="text-sm font-semibold break-words">{it.address || it.complex_name || it.title}</p>}
+                  <span className={"text-xs font-medium rounded-md px-2 py-1 shrink-0 " + STATUS_STYLES[it.status]}>{CLIENT_OBJECT_STATUS_LABELS[it.status]}</span>
                 </div>
-                <p className="text-sm font-bold not-dark:text-blue-600 dark:text-price">{it.price ? formatMoney(it.price) : it.price_text}</p>
+                <p className="mt-1 text-lg font-semibold tracking-tight tabular-nums text-gray-900 dark:text-price">{it.price ? formatMoney(it.price) : it.price_text}</p>
                 <p className="text-xs text-gray-500">{CLIENT_OBJECT_SOURCE_LABELS[it.object_source]}</p>
-                <p className="text-xs text-gray-500 line-clamp-1">{[it.rooms, it.area, it.floor && it.floor + " эт.", it.complex_name, it.address].filter(Boolean).join(" · ")}</p>
+                <p className="text-xs text-gray-500 break-words">{[it.rooms, it.area, it.floor && it.floor + " эт.", it.district, it.address && it.complex_name].filter(Boolean).join(" · ")}</p>
                 {it.krisha_catalogue_status === "inactive" && <p className="mt-0.5 text-xs text-muted-foreground">В архиве CRM</p>}
                 {it.source === "ours" && !it.is_active && <p className="mt-0.5 text-xs text-red-600">{it.url ? "Объект неактивен" : "Карточка объекта недоступна"}</p>}
                 <dl className="space-y-1 pt-2 text-xs text-gray-600">
@@ -213,7 +216,10 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
                     <div key={label} className="break-words"><dt className="inline font-medium">{label}</dt> · <dd className="inline whitespace-pre-wrap">{value}</dd></div>
                   ))}
                 </dl>
-                <div className="flex flex-wrap items-center gap-2 mt-2">
+                <div className="flex flex-wrap items-center gap-2 mt-3 border-t pt-3 [&>button]:relative [&>button]:z-10 [&>a]:relative [&>a]:z-10">
+                  {it.source === "ours" && it.is_active && it.property_id && (
+                    <PropertyWhatsAppButton propertyId={it.property_id} title={it.title} price={it.price} phone={clientPhone} />
+                  )}
                   {it.status === "picked" && <Button size="sm" variant="outline" disabled={busyId !== null} onClick={() => void save(it, { status: "sent" })}>Отметить отправленным</Button>}
                   <Button size="sm" variant="outline" disabled={busyId !== null} onClick={() => {
                     setError("");
@@ -221,10 +227,9 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
                   }}>{it.status === "viewing_scheduled" ? "Завершить просмотр" : "Назначить просмотр"}</Button>
                   <button type="button" disabled={busyId !== null} onClick={() => { setError(""); setEditor({ id: it.id, status: it.status }); }}
                     className="text-xs text-blue-600 hover:underline">Изменить</button>
-                  {it.viewing_task_id && <a href={taskListLink(it.viewing_task_id)} className="text-xs text-blue-600 hover:underline">Задача на просмотр</a>}
-                  {it.url && <a href={it.url} target={it.source === "krisha" ? "_blank" : undefined} rel="noreferrer" className="text-xs text-blue-600 hover:underline inline-flex items-center gap-1">
-                    {it.source === "krisha" ? "Открыть на Krisha" : "Открыть объект"}<ExternalLink className="w-3 h-3" />
-                  </a>}
+                  {it.viewing_task_id && <LinkedRecordLink href={taskListLink(it.viewing_task_id)} className="text-xs text-blue-600 hover:underline">Задача на просмотр</LinkedRecordLink>}
+                  {it.url && <LinkedRecordLink href={it.source === "krisha" ? "/dashboard/krisha?object=" + it.krisha_id : it.url} className="text-xs text-blue-600 hover:underline inline-flex items-center gap-1">Открыть объект</LinkedRecordLink>}
+                  {it.source === "krisha" && it.url && <a href={it.url} target="_blank" rel="noreferrer" className="text-xs text-gray-500 hover:underline inline-flex items-center gap-1">Krisha.kz<ExternalLink className="size-3" /></a>}
                   <button type="button" disabled={busyId !== null} onClick={() => void save(it, { favorite: !it.favorite })}
                     aria-pressed={it.favorite} aria-label={it.favorite ? "Убрать из избранного" : "В избранное"}
                     className="text-amber-600"><Star className={it.favorite ? "w-4 h-4 fill-amber-400" : "w-4 h-4"} /></button>
@@ -232,9 +237,11 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
                     className="ml-auto text-gray-400 hover:text-red-600" aria-label="Убрать из подборки"><Trash2 className="w-4 h-4" /></button>
                 </div>
                 {editor?.id === it.id && (
-                  <ClientObjectEditor key={it.id + ":" + editor.status} item={it} initialStatus={editor.status}
-                    busy={busyId !== null} error={error} onSave={patch => void save(it, patch, true)}
-                    onCancel={() => { setError(""); setEditor(null); }} />
+                  <div className="relative z-10 cursor-auto">
+                    <ClientObjectEditor key={it.id + ":" + editor.status} item={it} initialStatus={editor.status}
+                      busy={busyId !== null} error={error} onSave={patch => void save(it, patch, true)}
+                      onCancel={() => { setError(""); setEditor(null); }} />
+                  </div>
                 )}
               </div>
             </div>

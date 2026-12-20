@@ -1,17 +1,19 @@
 import { formatNumber } from "./format";
 
-type PropertyTitleFields = {
-  title?: string | null;
-  address?: string | null;
-  complex_name?: string | null;
-  district?: string | null;
-  city?: string | null;
-  property_type?: string | null;
-  origin_deal_table?: string | null;
-  origin_deal_id?: number | null;
-  rooms?: number | null;
-  area?: number | null;
-  area_unit?: string | null;
+export type PropertyTitleFields = {
+  title?: unknown;
+  address?: unknown;
+  complex_name?: unknown;
+  district?: unknown;
+  city?: unknown;
+  property_type?: unknown;
+  prop_type?: unknown;
+  origin_deal_table?: unknown;
+  origin_deal_id?: unknown;
+  rooms?: unknown;
+  area?: unknown;
+  area_unit?: unknown;
+  krisha_id?: unknown;
 };
 
 const dealTypes: Record<string, string> = {
@@ -20,24 +22,21 @@ const dealTypes: Record<string, string> = {
   deals_zemlya: "Участок",
 };
 
-function descriptive(value?: string | null): string {
-  const text = value?.trim() ?? "";
+function descriptive(value: unknown): string {
+  const text = typeof value === "string" ? value.trim() : "";
   return /[\p{L}]/u.test(text) ? text : "";
 }
 
+// The display label is made from property data; the stored legacy title is ignored.
 export function propertyDisplayTitle(property: PropertyTitleFields): string {
-  const title = property.title?.trim() ?? "";
-  const transferred = property.origin_deal_id != null;
-  const numberedTitle = /^объект из сделки\s*[№#]?\s*\d+$/iu.test(title) || /^[№#]?\s*\d+$/u.test(title);
-  if (title && !(transferred && numberedTitle)) return title;
-
-  const type = descriptive(property.property_type) || dealTypes[property.origin_deal_table ?? ""] || "Объект недвижимости";
-  const rooms = Number(property.rooms);
-  const name = /^квартир[аы]$/i.test(type) && Number.isInteger(rooms) && rooms > 0
-    ? `${rooms}-комнатная квартира` : type;
-  const location = descriptive(property.address) || descriptive(property.complex_name)
-    || descriptive(property.district) || descriptive(property.city);
+  const type = descriptive(property.property_type) || descriptive(property.prop_type) || dealTypes[String(property.origin_deal_table ?? "")] || "";
+  const rooms = Number.parseInt(String(property.rooms ?? ""), 10);
+  const apartment = /^квартир[аы]$/i.test(type);
+  const name = apartment && Number.isInteger(rooms) && rooms > 0 ? `${rooms}-комнатная квартира` : type;
+  const location = descriptive(property.address) || descriptive(property.complex_name) || descriptive(property.district) || descriptive(property.city);
   const area = Number(property.area);
-  const detail = location || (area > 0 ? `${formatNumber(area)} ${property.area_unit || "м²"}` : "");
-  return [name, detail].filter(Boolean).join(" · ");
+  const areaLabel = Number.isFinite(area) && area > 0 ? `${formatNumber(area)} ${descriptive(property.area_unit) || "м²"}` : descriptive(property.area);
+  const detail = location || areaLabel || (!apartment && rooms > 0 ? `${rooms} комн.` : "");
+  if (name || detail) return [name || "Объект недвижимости", detail].filter(Boolean).join(" · ");
+  return property.krisha_id ? "Krisha №" + property.krisha_id : "Объект недвижимости";
 }

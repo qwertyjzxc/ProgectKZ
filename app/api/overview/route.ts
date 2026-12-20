@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { propertyDisplayTitle } from "@/lib/property-title";
 import { requireUser } from "@/lib/route-auth";
 import { almatyDayBounds, parseDueMs, dueTime, dueDateLabel } from "@/lib/almaty";
 import { activityLine, type ActivityRowLike } from "@/lib/activity-sentence";
@@ -103,7 +104,7 @@ export async function GET(request: NextRequest) {
     // Кто из клиентов/собственников «трогался» за последние STALE_DAYS дней
     soft(supabase.from("client_activity").select("client_table,client_id,created_at")
       .gte("created_at", staleBefore).order("created_at", { ascending: false }).limit(3000)),
-    soft(supabase.from("properties").select("id,title,address,image_url,image_urls,price,broker_id").eq("status", "Активно").order("created_at", { ascending: false }).limit(500)),
+    soft(supabase.from("properties").select("id,property_type,address,complex_name,district,city,rooms,area,area_unit,image_url,image_urls,price,broker_id").eq("status", "Активно").order("created_at", { ascending: false }).limit(500)),
     soft(supabase.from("owners").select("id,name,status,documents,created_at")
       .eq("status", "active").order("created_at", { ascending: false }).limit(500)),
     Promise.all(DEAL_TABLES.map(t =>
@@ -231,7 +232,7 @@ export async function GET(request: NextRequest) {
   const attention: AttentionGroup[] = [
     group("open_deals", "Активные сделки", "blue", recentOpenDeals, activeDealCount ?? recentOpenDeals.length),
     group("objects_incomplete", "Объекты без адреса, цены или ответственного", "amber",
-      incompleteProperties.map(p => ({ title: String(p.title || "Объект"), sub: String(p.address || ""), href: propertyListLink(String(p.id)) })), incompleteProperties.length),
+      incompleteProperties.map(p => ({ title: propertyDisplayTitle(p), sub: String(p.address || ""), href: propertyListLink(String(p.id)) })), incompleteProperties.length),
     group("overdue", "Просроченные задачи", "red", overdue.map(taskLine), overdue.length),
     group("showings", "Просмотр сегодня", "blue", showingsToday.map(taskLine), showingsToday.length),
     group("negotiating", "Клиенты на переговорах", "amber",
@@ -241,7 +242,7 @@ export async function GET(request: NextRequest) {
     group("stale", `Нет контакта ${STALE_DAYS}+ дня`, "amber",
       stale.map(c => ({ title: c.name, sub: c.status || "Новый", href: clientHref(c) })), stale.length),
     group("no_photo", "Объекты без фото", "blue",
-      noPhoto.map(p => ({ title: String(p.title || p.address || "Объект"), sub: String(p.address || ""), href: propertyListLink(String(p.id)) })), noPhoto.length),
+      noPhoto.map(p => ({ title: propertyDisplayTitle(p), sub: String(p.address || ""), href: propertyListLink(String(p.id)) })), noPhoto.length),
     group("owners_no_docs", "Собственники без документов", "blue",
       ownersNoDocs.map(o => ({ title: o.name, sub: o.status, href: ownerListLink(o.cat, o.id) })), ownersNoDocs.length),
     group("owners_waiting", "Собственник ждёт обратной связи", "amber",

@@ -75,9 +75,9 @@ function CreateUserModal({ onClose, onSave }: { onClose: () => void; onSave: () 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md border" onClick={e => e.stopPropagation()}>
+      <div className="bg-card rounded-xl w-full max-w-md max-h-[92dvh] overflow-y-auto border shadow-xl" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b">
-          <h2 className="text-lg font-bold">Новый пользователь</h2>
+          <h2 className="text-lg font-semibold tracking-tight">Новый пользователь</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
         </div>
         <form onSubmit={handleSubmit} className="p-4 space-y-3">
@@ -137,7 +137,7 @@ function ProfileFormModal({ profile, onClose, onSave }: { profile: Profile; onCl
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 p-6" onClick={e => e.stopPropagation()}>
+      <div className="bg-card rounded-xl shadow-xl border w-full max-w-md max-h-[92dvh] overflow-y-auto mx-4 p-5" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold">Редактировать профиль</h2>
           <button onClick={onClose}><X className="w-5 h-5 text-gray-400" /></button>
@@ -208,7 +208,7 @@ function DeleteProfileModal({ profile, onClose, onDeleted }: { profile: Profile;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 p-6" onClick={e => e.stopPropagation()}>
+      <div className="bg-card rounded-xl shadow-xl border w-full max-w-md max-h-[92dvh] overflow-y-auto mx-4 p-5" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-gray-900">Удалить пользователя</h2>
           <button onClick={onClose}><X className="w-5 h-5 text-gray-400 hover:text-gray-600" /></button>
@@ -273,7 +273,7 @@ function ProfileCard({ profile, onEdit, onDelete }: { profile: Profile; onEdit: 
     <div className="bg-white rounded-xl border p-5 hover:shadow-md transition-shadow">
       <div className="flex items-start justify-between mb-3">
         <div className="flex items-center gap-3">
-          <div className={"w-12 h-12 rounded-full flex items-center justify-center text-lg font-bold " + avatarClass}>{initials}</div>
+          <div className={"w-12 h-12 rounded-full flex items-center justify-center text-lg font-semibold tracking-tight " + avatarClass}>{initials}</div>
           <div>
             <p className="font-semibold text-gray-900">{profileName(profile) || profile.username}</p>
             <p className="text-xs text-gray-500">{profile.role === "admin" ? "Администратор" : profile.role === "manager" ? "Руководитель" : "Брокер"}</p>
@@ -380,7 +380,7 @@ export default function ProfilesPage() {
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="sm" onClick={() => router.back()}><ArrowLeft className="w-4 h-4" /></Button>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Управление профилями</h1>
+            <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Управление профилями</h1>
             <p className="text-sm text-gray-500 mt-1">Создание и редактирование профилей сотрудников</p>
           </div>
         </div>
@@ -391,7 +391,7 @@ export default function ProfilesPage() {
 
       {!loading && <AccessGrantsPanel profiles={profiles.filter(p => p.is_active && p.user_id && !["admin", "manager"].includes(p.role))
         .map(p => ({ id: p.id, name: [p.first_name, p.last_name].filter(Boolean).join(" ") || p.username }))} />}
-      {loading && <div className="bg-white rounded-xl shadow-sm border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /></div>}
+      {loading && <div className="bg-card rounded-xl border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /></div>}
 
       {!loading && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

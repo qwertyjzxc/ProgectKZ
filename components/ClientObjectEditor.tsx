@@ -25,6 +25,7 @@ export default function ClientObjectEditor({ item, initialStatus, busy, error, o
 }) {
   const { currentProfile, allProfiles } = useProfile();
   const [status, setStatus] = useState(initialStatus);
+  const [validationError, setValidationError] = useState("");
   const [date, setDate] = useState(() => initialStatus === "viewing_scheduled" && item.status !== "viewing_scheduled"
     ? ""
     : viewingLocalValue(item.viewing_at));
@@ -42,6 +43,9 @@ export default function ClientObjectEditor({ item, initialStatus, busy, error, o
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
+    const missing = [status === "viewing_scheduled" && !date && "дату и время просмотра", status === "viewing_scheduled" && createTask && !assigneeId && "ответственного", status === "rejected" && !details.rejection_reason.trim() && "причину отказа", (completesViewing || (status === "viewed" && item.status !== "viewed")) && !details.viewing_result.trim() && "результат просмотра"].filter(Boolean);
+    if (missing.length) { setValidationError("Заполните: " + missing.join(", ")); return; }
+    setValidationError("");
     const patch: Record<string, unknown> = {};
     if (status !== item.status) patch.status = status;
     if (completesViewing) patch.complete_viewing = true;
@@ -73,6 +77,7 @@ export default function ClientObjectEditor({ item, initialStatus, busy, error, o
           </label>
         )}
       </div>
+      <div className="grid gap-3 md:grid-cols-2">
       {DETAILS.map(({ key, label }) => {
         const required = (key === "viewing_result" && (completesViewing || (status === "viewed" && item.status !== "viewed")))
           || (key === "rejection_reason" && status === "rejected");
@@ -81,12 +86,13 @@ export default function ClientObjectEditor({ item, initialStatus, busy, error, o
         return (
           <label key={key} className="block space-y-1 text-xs text-gray-700">
             {label}{required && " *"}
-            <textarea value={details[key]} required={required} maxLength={2000} rows={2}
+            <textarea value={details[key]} aria-required={required} maxLength={2000} rows={2}
               onChange={e => setDetails(prev => ({ ...prev, [key]: e.target.value }))}
               className="block w-full rounded-lg border bg-white p-2 text-sm" />
           </label>
         );
       })}
+      </div>
       {status === "viewing_scheduled" && (
         <div className="space-y-2">
           <label className="flex items-center gap-2 text-sm">
@@ -105,10 +111,10 @@ export default function ClientObjectEditor({ item, initialStatus, busy, error, o
           )}
         </div>
       )}
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {(validationError || error) && <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{validationError || error}</p>}
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onCancel}>Отмена</Button>
-        <Button type="submit" size="sm" disabled={busy || (status === "viewing_scheduled" && (!date || (createTask && !assigneeId)))}>{busy ? "Сохранение…" : "Сохранить"}</Button>
+        <Button type="submit" size="sm" disabled={busy}>{busy ? "Сохранение…" : "Сохранить"}</Button>
       </div>
     </form>
   );

@@ -83,7 +83,7 @@ export default function GlobalSearch() {
   };
 
   return (
-    <div ref={boxRef} className="relative flex-1 max-w-md hidden sm:block">
+    <div ref={boxRef} className="relative min-w-0 flex-1 max-w-md">
       <div className="flex items-center gap-2 bg-gray-100 rounded-lg px-3 py-2 focus-within:ring-2 focus-within:ring-blue-500 focus-within:bg-white focus-within:border focus-within:border-blue-200">
         {loading ? <Loader2 className="w-4 h-4 text-gray-400 animate-spin shrink-0" /> : <Search className="w-4 h-4 text-gray-400 shrink-0" />}
         <input
@@ -91,13 +91,14 @@ export default function GlobalSearch() {
           onChange={e => run(e.target.value)}
           onFocus={() => setOpen(true)}
           onKeyDown={e => { if (e.key === "Enter" && hits.length > 0) go(hits[0]); if (e.key === "Escape") setOpen(false); }}
-          placeholder="Поиск: клиент, телефон, собственник, адрес, ЖК, договор…"
+          placeholder="Поиск по CRM…"
+          aria-label="Поиск по CRM: клиент, телефон, собственник, адрес, ЖК, договор"
           title={"Ищет: " + SEARCH_SCOPE.join(", ")}
           className="w-full bg-transparent outline-none text-sm text-gray-800 placeholder:text-gray-400"
         />
       </div>
       {open && (
-        <div className={menuSurface + " absolute left-0 right-0 top-11 z-40 max-h-96 p-1"}>
+        <div className={menuSurface + " fixed left-2 right-2 top-16 z-40 max-h-96 p-1 sm:absolute sm:left-0 sm:right-0 sm:top-11"}>
           {q.trim().length < 2 ? (
             <div className="px-3 py-3">
               <p className="text-xs font-medium text-gray-500 mb-2">Поиск ищет по:</p>

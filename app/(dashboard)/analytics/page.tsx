@@ -4,7 +4,7 @@ import { Select, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import {
-  BarChart3, Wallet, Scale, Calculator, CheckCircle2,
+  Wallet, Scale, Calculator, CheckCircle2,
   Percent, Briefcase, Users, Loader2,
 } from "lucide-react";
 import { RevenueChart, Donut, type MonthPoint } from "@/components/AnalyticsCharts";
@@ -54,7 +54,7 @@ function KpiCard({ icon: Icon, label, value, hint }: {
   hint?: string;
 }) {
   return (
-    <div className="bg-white rounded-xl shadow-sm border p-5">
+    <div className="bg-card rounded-xl border p-4 sm:p-5">
       <div className="flex items-center gap-2 text-sm text-gray-500">
         <Icon className="w-4 h-4 text-blue-600" />
         {label}
@@ -72,7 +72,7 @@ function Card({ icon: Icon, title, subtitle, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <div className="bg-white rounded-xl shadow-sm border p-5">
+    <div className="bg-card rounded-xl border p-4 sm:p-5">
       <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
         <Icon className="w-5 h-5 text-blue-600" />{title}
       </h2>
@@ -167,18 +167,19 @@ function AnalyticsContent() {
     <div className="space-y-5">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <BarChart3 className="w-6 h-6 text-blue-600" />Аналитика продаж
+          <h1 className="text-2xl font-semibold tracking-tight text-gray-900">
+            Аналитика продаж
           </h1>
           <p className="text-sm text-gray-500 mt-1">Медиана и средняя комиссия, доход и структура продаж</p>
         </div>
-        <div className="flex gap-2 flex-wrap items-center">
-          <div className="flex gap-1 p-1 bg-white border rounded-lg shadow-sm">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex flex-wrap gap-1 p-1 bg-card border rounded-lg">
             {PERIODS.map(p => (
               <button
                 key={p.key}
                 type="button"
                 onClick={() => pickPeriod(p.key)}
+                aria-pressed={!customRange && months === p.key}
                 className={
                   "px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors " +
                   (!customRange && months === p.key ? "bg-blue-600 text-white shadow-sm" : "text-gray-500 hover:text-gray-800")
@@ -188,7 +189,7 @@ function AnalyticsContent() {
               </button>
             ))}
           </div>
-          <div className={"flex gap-1 p-1 bg-white border rounded-lg shadow-sm items-center " + (customRange ? "ring-2 ring-blue-500" : "")}>
+          <div className={"flex flex-wrap gap-1 p-1 bg-card border rounded-lg items-center " + (customRange ? "ring-2 ring-blue-500" : "")}>
             <div className="w-36"><DatePicker value={dateFrom} onChange={v => pickDate("from", v)} placeholder="От" /></div>
             <span className="text-gray-400 text-sm px-0.5">–</span>
             <div className="w-36"><DatePicker value={dateTo} onChange={v => pickDate("to", v)} placeholder="До" /></div>
@@ -203,12 +204,13 @@ function AnalyticsContent() {
               </button>
             )}
           </div>
-          <div className="flex gap-1 p-1 bg-white border rounded-lg shadow-sm">
+          <div className="flex flex-wrap gap-1 p-1 bg-card border rounded-lg">
             {CATEGORIES.map(c => (
               <button
                 key={c.id}
                 type="button"
                 onClick={() => pickCategory(c.id)}
+                aria-pressed={category === c.id}
                 className={
                   "px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors " +
                   (category === c.id ? "bg-blue-600 text-white shadow-sm" : "text-gray-500 hover:text-gray-800")

@@ -1,4 +1,5 @@
 import { after, NextRequest, NextResponse } from "next/server";
+import { propertyDisplayTitle } from "@/lib/property-title";
 import { requireUser, forbidden } from "@/lib/route-auth";
 import { serviceClient } from "@/lib/supabase/service";
 import { canAccessRecord, crmRole } from "@/lib/crm-access";
@@ -54,9 +55,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!owner) return NextResponse.json({ error: "Собственник не найден" }, { status: 404 });
 
   const [properties, krisha, dealGroups] = await Promise.all([
-    gate.supabase.from("properties").select("id,title,address,property_type,status,deal_type,crm_deal_status")
+    gate.supabase.from("properties").select("id,address,complex_name,district,city,rooms,area,area_unit,price,rental_price,property_type,status,deal_type,crm_deal_status")
       .eq("crm_owner_table", "owners").eq("crm_owner_id", owner.id).order("id"),
-    gate.supabase.from("objects").select("krisha_id,title,address,prop_type,is_active,deal_type,crm_deal_status")
+    gate.supabase.from("objects").select("krisha_id,address,complex_name,district,rooms,area,price,prop_type,is_active,deal_type,crm_deal_status")
       .eq("crm_owner_table", "owners").eq("crm_owner_id", owner.id).order("id"),
     Promise.all(Object.entries(DEAL_TABLE_MAP).map(async ([type, table]) => ({
       type, ...await gate.supabase.from(table).select("id,name,category,amount,completion_date,date")
@@ -70,14 +71,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     ...(search.get("section") === "relations" ? {} : { owner, canViewDeals: true }),
     objects: [
       ...(properties.data || []).map(p => ({
-        source: "ours", id: p.id, title: p.title, address: p.address, type: p.property_type,
-        direction: p.crm_deal_status === "rented" ? "arenda" : p.crm_deal_status === "sold" ? "pokupka" : catalogDirection(p.deal_type),
-        status: p.crm_deal_status === "rented" ? "Сдано" : p.crm_deal_status === "sold" ? "Продано" : p.status,
-        archived: p.status === "Неактивно",
+        source: "ours", id: p.id, title: propertyDisplayTitle(p), address: [p.address, p.complex_name].filter(Boolean).join(" · "), type: p.property_type, price: p.price, rentalPrice: p.rental_price,
+        details: [p.property_type, p.rooms ? p.rooms + " комн." : "", p.area ? p.area + " " + (p.area_unit || "м²") : "", p.district].filter(Boolean).join(" · "),
+        direction: p.deal_type === "both" ? "both" : catalogDirection(p.deal_type) ?? (p.status === "Сдано" ? "arenda" : p.status === "Продано" ? "pokupka" : null),
+        status: p.status || "Неактивно",
+        archived: !["Активно", "Сдано", "Продано"].includes(p.status),
       })),
       ...(krisha.data || []).map(p => ({
-        source: "krisha", id: String(p.krisha_id), title: p.title, address: p.address, type: p.prop_type,
-        direction: catalogDirection(p.deal_type), archived: !p.is_active,
+        source: "krisha", id: String(p.krisha_id), title: propertyDisplayTitle(p), address: [p.address, p.complex_name].filter(Boolean).join(" · "), type: p.prop_type, price: p.price,
+        details: [p.prop_type, p.rooms, p.area, p.district].filter(Boolean).join(" · "),
+        direction: catalogDirection(p.deal_type) ?? (p.crm_deal_status === "rented" ? "arenda" : p.crm_deal_status === "sold" ? "pokupka" : null), archived: !p.is_active,
         status: p.crm_deal_status === "rented" ? "Сдано" : p.crm_deal_status === "sold" ? "Продано" : p.is_active ? "Активно" : "В архиве",
       })),
     ],
@@ -134,6 +137,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (role !== "admin" && role !== "manager") return forbidden();
   }
   const action = body.action;
+  if (internal && action === "reopen") {
+    const { data, error } = await serviceClient.rpc("crm_reopen_property", { p_id: objectId, p_owner_id: owner.id });
+    if (error || !data) return NextResponse.json({ error: error?.message || "Объект или его статус уже изменился" }, { status: error ? 500 : 409 });
+    after(() => logActivity({ client_table: "owners", client_id: owner.id, client_name: owner.name, action: "event", message: "Вернул в работу объект «" + (data.title || objectId) + "»" }));
+    return NextResponse.json({ success: true });
+  }
   const linking = action === "link";
   const direction = catalogDirection(body.direction);
   const availableDirection = internal ? direction : direction === "arenda" ? "Аренда" : "Продажа";

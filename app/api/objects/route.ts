@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { requireCronOrAdmin, requireUser } from "@/lib/route-auth";
+import { requireUser } from "@/lib/route-auth";
 import { OWN_KRISHA_PROFILE_ID } from "@/lib/krisha-filters";
+import { parseKrishaListingLink } from "@/lib/krisha-links";
+import { resolveKrishaReference } from "@/lib/krisha-reference";
 
 export async function GET(request: NextRequest) {
   try {
@@ -59,7 +61,14 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const { denied } = await requireCronOrAdmin(request);
-  if (denied) return denied;
-  return NextResponse.json({ error: "Добавляйте объявления по ссылкам в CRM" }, { status: 410 });
+  const gate = await requireUser();
+  if (gate.denied) return gate.denied;
+  const body = await request.json().catch(() => null);
+  if (!body || !Object.hasOwn(body, "krisha_url")) return NextResponse.json({ error: "Добавляйте объявления по ссылкам в CRM" }, { status: 410 });
+  const link = parseKrishaListingLink(typeof body?.krisha_url === "string" ? body.krisha_url : "");
+  if (!link) return NextResponse.json({ error: "Вставьте ссылку на объявление Krisha.kz" }, { status: 400 });
+  const { object, error } = await resolveKrishaReference(link.id, { krisha_id: link.id, krisha_url: link.url, title: "Объявление Krisha №" + link.id });
+  if (error || !object) return NextResponse.json({ error: "Не удалось сохранить объявление" }, { status: 500 });
+  if (object.is_active === false) return NextResponse.json({ error: "Объявление уже в архиве CRM. Верните его из архива." }, { status: 409 });
+  return NextResponse.json({ success: true, id: link.id });
 }

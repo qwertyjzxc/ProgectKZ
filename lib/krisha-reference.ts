@@ -1,12 +1,13 @@
 import { serviceClient } from "@/lib/supabase/service";
+import type { PropertyTitleFields } from "@/lib/property-title";
 
 const text = (value: unknown, max: number) => String(value ?? "").slice(0, max);
-type SavedListing = { title: string; owner_id: number | null; is_active?: boolean; crm_deal_status?: string };
+type SavedListing = PropertyTitleFields & { title: string; owner_id: number | null; is_active?: boolean; crm_deal_status?: string };
 
 export async function resolveKrishaReference(id: number, listing: unknown): Promise<{
   object: SavedListing | null | undefined; error: { message: string } | null;
 }> {
-  const current = await serviceClient.from("objects").select("title,owner_id,is_active,crm_deal_status").eq("krisha_id", id).order("id").limit(1);
+  const current = await serviceClient.from("objects").select("title,owner_id,is_active,crm_deal_status,krisha_id,prop_type,address,complex_name,district,rooms,area").eq("krisha_id", id).order("id").limit(1);
   if (current.error || !listing || typeof listing !== "object") {
     return { object: current.data?.[0], error: current.error };
   }
@@ -27,5 +28,7 @@ export async function resolveKrishaReference(id: number, listing: unknown): Prom
       published_at: published || null,
     },
   });
-  return { object: data ? { ...current.data?.[0], ...data as SavedListing } : null, error };
+  const incomingDetails: PropertyTitleFields = { krisha_id: id, prop_type: text(l.prop_type, 40), address: text(l.address, 300),
+    complex_name: text(l.complex_name, 150), district: text(l.district, 100), rooms: text(l.rooms, 40), area: text(l.area, 40) };
+  return { object: data ? { ...incomingDetails, ...current.data?.[0], ...data as SavedListing } : null, error };
 }

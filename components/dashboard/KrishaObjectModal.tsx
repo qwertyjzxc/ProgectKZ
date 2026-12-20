@@ -9,7 +9,8 @@ import { useEscapeKey } from "@/lib/use-escape";
 import { krishaListingUrl } from "@/lib/krisha-links";
 import { krishaCatalogueStatus } from "@/lib/krisha-catalogue";
 import { formatMoney } from "@/lib/format";
-import { ownerListLink } from "@/lib/notify-links";
+import OwnerSummary from "@/components/dashboard/OwnerSummary";
+import { propertyDisplayTitle } from "@/lib/property-title";
 
 export interface KrishaObject {
   krisha_id: number;
@@ -67,12 +68,13 @@ function Fact({ label, value }: { label: string; value?: string | null }) {
   );
 }
 
-export default function KrishaObjectModal({ item, onClose, onSendToClient, onCreateTask, overlayOpen = false, manage, actionError }: {
+export default function KrishaObjectModal({ item, onClose, onSendToClient, onCreateTask, overlayOpen = false, manage, actionError, linkedView = false }: {
   item: KrishaObject;
   onClose: () => void;
   onSendToClient: (listing: KrishaObject) => void;
   onCreateTask: (listing: KrishaObject) => void;
   overlayOpen?: boolean;
+  linkedView?: boolean;
   manage?: ReactNode;
   actionError?: string;
 }) {
@@ -83,10 +85,10 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
   const price = item.price ? formatMoney(item.price) + (item.deal_type === "Аренда" ? "/мес" : "") : item.price_text;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-0 sm:p-4" onClick={onClose}>
       <div role="dialog" aria-modal={!overlayOpen} aria-labelledby="krisha-object-title"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl border bg-card shadow-xl" onClick={e => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b">
+        className={"flex h-dvh sm:max-h-[92dvh] w-full max-w-3xl flex-col sm:rounded-2xl border bg-card shadow-xl " + (linkedView ? "sm:h-[min(86dvh,44rem)]" : "sm:h-auto")} onClick={e => e.stopPropagation()}>
+        <div className="flex shrink-0 items-start justify-between gap-3 px-4 sm:px-6 py-4 border-b">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-1">
               {item.prop_type && <Badge variant="secondary">{item.prop_type}</Badge>}
@@ -94,12 +96,12 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
               {dealStatus && <Badge variant="secondary">{dealStatus} в CRM</Badge>}
               <span className="text-xs text-gray-400">Krisha №{item.krisha_id}</span>
             </div>
-            <h2 id="krisha-object-title" className="text-lg font-semibold text-foreground">{item.title || "Объявление Krisha №" + item.krisha_id}</h2>
+            <h2 id="krisha-object-title" className="text-xl font-semibold tracking-tight text-foreground">{propertyDisplayTitle(item)}</h2>
           </div>
           <Button onClick={onClose} variant="ghost" size="icon" aria-label="Закрыть карточку"><X className="size-5" /></Button>
         </div>
 
-        <div className="overflow-y-auto p-5 space-y-5">
+        <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-5 space-y-4">
           {actionError && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{actionError}</p>}
           {status === "inactive" && (
             <div className="rounded-xl border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
@@ -107,17 +109,19 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
             <div>
               <p className="text-xs text-muted-foreground">Цена в базе</p>
-              <p className="text-lg font-semibold tabular-nums dark:text-price">{price || "Не указана"}</p>
+              <p className="text-2xl font-semibold tracking-tight tabular-nums dark:text-price">{price || "Не указана"}</p>
             </div>
             <a href={krishaListingUrl(item.krisha_id)} target="_blank" rel="noreferrer"
               className={buttonVariants({ variant: "outline", className: "text-blue-600 hover:text-blue-700" })}>
               Открыть на Krisha.kz <ExternalLink className="size-4" />
             </a>
           </div>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <section className="rounded-xl border bg-card p-4 space-y-3">
+            <h3 className="font-semibold">Характеристики</h3>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3">
             <Fact label="Адрес" value={item.address} />
             <Fact label="Район" value={item.district} />
             <Fact label="ЖК" value={item.complex_name} />
@@ -126,18 +130,17 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
             <Fact label="Этаж" value={item.floor} />
             <Fact label="Дата публикации" value={prettyDate(item.published_at || "")} />
             <Fact label="Обновлено в архиве" value={prettyDate(item.listing_updated || "")} />
-          </div>
+            </div>
+          </section>
           {item.crm_owner_table === "owners" && item.crm_owner_id && (
-            <a href={ownerListLink("owners", item.crm_owner_id)} className="text-sm font-medium text-blue-700 hover:underline">
-              Карточка собственника
-            </a>
+            <section className="rounded-xl border bg-card p-4"><OwnerSummary id={item.crm_owner_id} /></section>
           )}
-          {item.description && <section className="space-y-1.5"><h3 className="text-sm font-semibold">Описание</h3><p className="whitespace-pre-wrap text-sm">{item.description}</p></section>}
+          {item.description && <section className="rounded-xl border bg-card p-4 space-y-2"><h3 className="text-sm font-semibold">Описание</h3><p className="whitespace-pre-wrap text-sm">{item.description}</p></section>}
           <ContextTasks context={{ table: "objects", id: String(item.krisha_id) }}
-            name={item.title || "Объект Krisha №" + item.krisha_id} canAssign={false} />
+            name={propertyDisplayTitle(item)} canAssign={false} />
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 rounded-b-2xl border-t bg-gray-50/60 px-5 py-4">
+        <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 sm:rounded-b-2xl border-t bg-card px-4 sm:px-6 py-3">
           {manage}
           <Button variant="outline" onClick={() => onCreateTask(item)}><ListTodo className="size-4" />Создать задачу</Button>
           {status === "saved" && !dealStatus &&

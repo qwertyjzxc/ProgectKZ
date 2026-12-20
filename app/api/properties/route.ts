@@ -4,6 +4,7 @@ import { requireUser, requireAdmin, forbidden } from "@/lib/route-auth";
 import { serviceClient } from "@/lib/supabase/service";
 import { crmRole } from "@/lib/crm-access";
 import { propertyDetails } from "@/lib/property-details";
+import { propertyDisplayTitle } from "@/lib/property-title";
 import { assertAttachmentLinks } from "@/lib/attachment-access";
 import { notifyAll, getActorUserId } from "@/lib/notify";
 import { propertyListLink } from "@/lib/notify-links";
@@ -63,13 +64,22 @@ export async function POST(request: NextRequest) {
   if (!role) return forbidden();
 
   const formData = await request.formData();
+  const selectedOwnerId = formData.get("owner_id");
+  let ownerLink = {};
+  if (selectedOwnerId !== null) {
+    const ownerId = Number(selectedOwnerId);
+    if (!Number.isSafeInteger(ownerId) || ownerId < 1) return NextResponse.json({ error: "Выберите собственника" }, { status: 400 });
+    const { data: owner, error } = await supabase.from("owners").select("id,status").eq("id", ownerId).maybeSingle();
+    if (error) return NextResponse.json({ error: "Не удалось проверить собственника" }, { status: 500 });
+    if (!owner || owner.status === "archived") return forbidden();
+    ownerLink = { crm_owner_table: "owners", crm_owner_id: owner.id };
+  }
   let details;
   try {
     details = await propertyDetails(formData, role === "admin");
     assertAttachmentLinks(user.id, details.documents);
   }
   catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Проверьте данные объекта" }, { status: 400 }); }
-  const title = formData.get("title")?.toString() || "";
   const price = parseFloat(formData.get("price")?.toString() || "0");
   const propertyType = formData.get("property_type")?.toString() || "";
   const rooms = parseInt(formData.get("rooms")?.toString() || "0") || null;
@@ -80,6 +90,7 @@ export async function POST(request: NextRequest) {
   const complexName = formData.get("complex_name")?.toString() || "";
   const yearBuilt = parseInt(formData.get("year_built")?.toString() || "0") || null;
   const area = parseFloat(formData.get("area")?.toString() || "0") || null;
+  const title = propertyDisplayTitle({ property_type: propertyType, rooms, area, address, district, city, complex_name: complexName, area_unit: details.area_unit });
   const bathroom = formData.get("bathroom")?.toString() || "";
   const ceilingHeight = parseFloat(formData.get("ceiling_height")?.toString() || "0") || null;
   const description = formData.get("description")?.toString() || "";
@@ -92,7 +103,7 @@ export async function POST(request: NextRequest) {
   if (uploaded.error) return NextResponse.json({ error: uploaded.error }, { status: uploaded.status });
   const imageUrls = uploaded.urls;
   const mainImage = imageUrls[0] || "";
-  const { data, error } = await serviceClient.from("properties").insert({ creator_id: user.id, ...details,
+  const { data, error } = await serviceClient.from("properties").insert({ creator_id: user.id, ...details, ...ownerLink,
     title, price, property_type: propertyType, rooms, address, district, city, building_type: buildingType, complex_name: complexName, year_built: yearBuilt, area, bathroom, ceiling_height: ceilingHeight, description, status, contract_number: contractNumber, payment_method: paymentMethod, contacts, image_url: mainImage, image_urls: imageUrls }).select().single();
     if (error) {
       await uploaded.discard();

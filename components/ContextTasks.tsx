@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { LinkedRecordLink } from "@/components/LinkedCardNavigation";
 import AssignTaskModal from "@/components/AssignTaskModal";
 import { dueDateLabel, dueTime } from "@/lib/almaty";
 import { taskListLink } from "@/lib/notify-links";
@@ -16,6 +17,7 @@ export default function ContextTasks({ context, name, canAssign = true }: {
 }) {
   const { allProfiles } = useProfile();
   const [assign, setAssign] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const [tasks, setTasks] = useState<ContextTask[]>();
   const [error, setError] = useState("");
   const query = new URLSearchParams({ entity_table: context.table, entity_id: context.id }).toString();
@@ -50,17 +52,19 @@ export default function ContextTasks({ context, name, canAssign = true }: {
         : !tasks.length ? <p className="text-sm text-gray-500">Задач пока нет</p>
         : <>
           <ul className="space-y-1">
-            {[...tasks].sort((a, b) => Number(isInactiveTask(a.status)) - Number(isInactiveTask(b.status))).slice(0, 8).map(task => {
+            {[...tasks].sort((a, b) => Number(isInactiveTask(a.status)) - Number(isInactiveTask(b.status))).slice(0, showAll ? tasks.length : 8).map(task => {
               const assignees = task.assignee_ids.map(id => allProfiles.find(p => p.id === id)).map(profileName).filter(Boolean);
               return (
-                <li key={task.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-gray-50 px-2 py-1.5 text-sm">
-                  <a href={taskListLink(task.id) + "&" + query} className="text-blue-700 hover:underline">{task.title}</a>
-                  <span className="text-xs text-gray-600">{[task.status, [dueDateLabel(task.due_date), dueTime(task.due_date)].filter(Boolean).join(" "), ...assignees].filter(Boolean).join(" · ")}</span>
+                <li key={task.id}>
+                  <LinkedRecordLink href={taskListLink(task.id) + "&" + query} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-gray-50 px-2 py-1.5 text-sm transition-colors hover:bg-blue-50 focus-visible:ring-2 focus-visible:ring-blue-500">
+                    <span className="text-blue-700 font-medium">{task.title}</span>
+                    <span className="text-xs text-gray-600">{[task.status, [dueDateLabel(task.due_date), dueTime(task.due_date)].filter(Boolean).join(" "), ...assignees].filter(Boolean).join(" · ")}</span>
+                  </LinkedRecordLink>
                 </li>
               );
             })}
           </ul>
-          <a href={"/tasks?" + query} className="text-xs text-blue-700 hover:underline">Все задачи карточки</a>
+          {tasks.length > 8 && <Button variant="ghost" size="sm" className="text-blue-700" onClick={() => setShowAll(value => !value)}>{showAll ? "Свернуть" : "Все задачи (" + tasks.length + ")"}</Button>}
         </>}
       {assign && <AssignTaskModal context={context} clientName={name} onClose={() => setAssign(false)} />}
     </section>

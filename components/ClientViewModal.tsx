@@ -14,15 +14,20 @@ import { fileViewHref } from "@/lib/file-links";
 import { type Client, completedColors, getInitials } from "@/lib/client-types";
 import ClientObjectsBlock from "@/components/ClientObjectsBlock";
 import ContextTasks from "@/components/ContextTasks";
+import { LinkedRecordLink } from "@/components/LinkedCardNavigation";
+import { taskListLink } from "@/lib/notify-links";
+import AssignTaskModal from "@/components/AssignTaskModal";
 import type { ActivityEntry } from "@/lib/activity";
-import { type LucideIcon, CalendarDays, CheckCircle2, ListTodo, Edit3, X, History, Loader2, Trash2, Home, MapPin, Building, Ruler, FileText, Banknote, Briefcase, Phone, User, Users, Paperclip, ListChecks, PawPrint, ArrowRightCircle } from "lucide-react";
+import { parseDueMs } from "@/lib/almaty";
+import { isInactiveTask } from "@/lib/task-status";
+import { type LucideIcon, CalendarDays, CheckCircle2, Edit3, X, History, Loader2, Trash2, Home, MapPin, Building, Ruler, FileText, Banknote, Briefcase, Phone, User, Users, Paperclip, ListChecks, PawPrint, ArrowRightCircle, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 
 function CardSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div>
-      <h3 className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">{title}</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">{children}</div>
-    </div>
+    <section className="rounded-xl border bg-card p-4">
+      <h3 className="mb-4 text-sm font-semibold text-gray-900">{title}</h3>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4">{children}</div>
+    </section>
   );
 }
 
@@ -30,11 +35,11 @@ function DetailItem({ icon: Icon, label, value }: { icon: LucideIcon; label: str
   // ТЗ: незаполненные поля не показываем вообще (без прочерков)
   if (value === null || value === undefined || value === "") return null;
   return (
-    <div className="flex items-start gap-3">
-      <div className="w-9 h-9 rounded-lg bg-blue-50 flex items-center justify-center shrink-0"><Icon className="w-4 h-4 text-blue-600" /></div>
-      <div>
+    <div className="flex min-w-0 items-start gap-2.5">
+      <div className="size-8 rounded-md bg-gray-50 flex items-center justify-center shrink-0"><Icon className="size-4 text-gray-500" /></div>
+      <div className="min-w-0 flex-1">
         <p className="text-xs text-gray-500">{label}</p>
-        <p className="text-sm font-medium text-gray-900">{typeof value === 'number' ? value.toLocaleString("ru-RU") : value}</p>
+        <p className="mt-0.5 break-words text-sm font-medium leading-snug text-gray-900">{typeof value === 'number' ? value.toLocaleString("ru-RU") : value}</p>
       </div>
     </div>
   );
@@ -79,24 +84,62 @@ function WhatsAppIcon() {
   );
 }
 
-export default function ViewClientModal({ client, category, isAdmin, onClose, onEdit, onAssign, onComplete }: { client: Client; category: string; isAdmin: boolean; onClose: () => void; onEdit: () => void; onAssign: () => void; onComplete: () => void }) {
+export default function ViewClientModal({ client, category, isAdmin, onClose, onEdit, onAssign, onComplete }: { client: Client; category: string; isAdmin: boolean; onClose: () => void; onEdit?: () => void; onAssign: () => void; onComplete?: () => void }) {
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [activityLoading, setActivityLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<ActivityEntry | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [objectsOpen, setObjectsOpen] = useState(false);
-  useEscapeKey(onClose, !objectsOpen);
-  const [latestNextAction, setLatestNextAction] = useState<{ id: number; action: Client["next_action"] }>();
-  const nextAction = latestNextAction?.id === client.id ? latestNextAction.action : client.next_action;
+  const [replaceTask, setReplaceTask] = useState<number | null>(null);
+  const [taskBusy, setTaskBusy] = useState(false);
+  const [taskError, setTaskError] = useState("");
+  useEscapeKey(onClose, !objectsOpen && replaceTask === null);
   const clientTable = "clients_" + category;
+  const taskKey = clientTable + ":" + client.id;
+  type ClientTask = { id: number; title: string; due_date: string; status: string };
+  const [taskResult, setTaskResult] = useState<{ key: string; tasks: ClientTask[]; error?: string }>();
+  const [selectedTask, setSelectedTask] = useState<number | null>(null);
+  const openTasks = taskResult?.key === taskKey ? taskResult.tasks : [];
+  const taskIndex = Math.max(0, openTasks.findIndex(task => task.id === selectedTask));
+  const nextAction = openTasks[taskIndex];
+  const loadingTasks = taskResult?.key !== taskKey;
+  const navigateTask = (step: number) => {
+    const task = openTasks[taskIndex + step];
+    if (task) setSelectedTask(task.id);
+  };
+  useEffect(() => {
+    let controller = new AbortController();
+    const refresh = () => {
+      controller.abort();
+      controller = new AbortController();
+      const signal = controller.signal;
+      const query = new URLSearchParams({ entity_table: clientTable, entity_id: String(client.id), limit: "1000" });
+      fetch("/api/tasks?" + query, { signal }).then(async res => {
+        const data = await res.json();
+        if (!res.ok || !Array.isArray(data)) throw new Error(data.error || "Не удалось загрузить задачи");
+        const tasks = (data as ClientTask[]).filter(task => !isInactiveTask(task.status)).sort((a, b) => {
+          const aDue = parseDueMs(a.due_date) ?? Infinity;
+          const bDue = parseDueMs(b.due_date) ?? Infinity;
+          return aDue < bDue ? -1 : aDue > bDue ? 1 : a.id - b.id;
+        });
+        if (!signal.aborted) setTaskResult({ key: taskKey, tasks });
+      }).catch(error => { if (!signal.aborted) setTaskResult(previous => ({ key: taskKey, tasks: previous?.key === taskKey ? previous.tasks : [], error: error.message })); });
+    };
+    refresh();
+    window.addEventListener("crm-task-created", refresh);
+    window.addEventListener("crm-client-object-changed", refresh);
+    return () => { controller.abort(); window.removeEventListener("crm-task-created", refresh); window.removeEventListener("crm-client-object-changed", refresh); };
+  }, [taskKey, clientTable, client.id]);
   const isArenda = category !== "prodaja";
   const closed = client.completed === DEAL_DONE_STATUS;
   const [dealResult, setDealResult] = useState<{
-    key: string; deal?: ({ href: string } & Parameters<typeof rentalStatus>[0]) | null; error?: boolean;
+    key: string; deals?: Array<{ href: string; address?: string } & Parameters<typeof rentalStatus>[0]>; error?: boolean;
   }>();
   const dealKey = category + "/" + client.id;
-  const linkedDeal = closed && dealResult?.key === dealKey ? dealResult.deal : null;
+  const linkedDeals = closed && dealResult?.key === dealKey ? dealResult.deals ?? [] : [];
   const [rentalDay, setRentalDay] = useState(() => toISODate(todayRuAlmaty()));
+  const linkedDeal = isArenda ? linkedDeals.find(deal => rentalStatus(deal, rentalDay) === "active") ??
+    linkedDeals.find(deal => rentalStatus(deal, rentalDay) === "scheduled") ?? linkedDeals[0] : linkedDeals[0];
   const rent = isArenda && linkedDeal ? rentalStatus(linkedDeal, rentalDay) : null;
   useEffect(() => {
     if (!closed) return;
@@ -106,8 +149,8 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
       fetch("/api/clients/" + dealKey + "?section=linked-deal", { signal: controller.signal })
         .then(async res => {
           if (!res.ok) throw new Error("Не удалось загрузить связанную сделку");
-          const { deal } = await res.json();
-          if (!controller.signal.aborted) setDealResult({ key: dealKey, deal });
+          const { deal, deals } = await res.json();
+          if (!controller.signal.aborted) setDealResult({ key: dealKey, deals: Array.isArray(deals) ? deals : deal ? [deal] : [] });
         })
         .catch(() => { if (!controller.signal.aborted) setDealResult({ key: dealKey, error: true }); });
     };
@@ -148,15 +191,38 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
     });
   };
 
-  const refreshObjectActivity = () => {
+  const refreshObjectActivity = useCallback(() => {
     loadActivity();
-    fetch("/api/clients/" + category + "/" + client.id)
-      .then(async response => {
-        if (!response.ok) return;
-        const data: Client = await response.json();
-        setLatestNextAction({ id: client.id, action: data.next_action });
-      })
-      .catch(() => {});
+    window.dispatchEvent(new Event("crm-client-object-changed"));
+  }, [loadActivity]);
+
+  useEffect(() => {
+    window.addEventListener("crm-task-created", loadActivity);
+    return () => window.removeEventListener("crm-task-created", loadActivity);
+  }, [loadActivity]);
+
+  const completeTask = async (id: number, notify = true) => {
+    setTaskBusy(true);
+    setTaskError("");
+    try {
+      const response = await fetch("/api/tasks/" + id, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "Завершено" }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "Не удалось завершить задачу");
+      }
+      const remaining = openTasks.filter(task => task.id !== id);
+      const completedIndex = openTasks.findIndex(task => task.id === id);
+      setSelectedTask(remaining[Math.min(Math.max(0, completedIndex), remaining.length - 1)]?.id ?? null);
+      setTaskResult({ key: taskKey, tasks: remaining });
+      if (notify) window.dispatchEvent(new Event("crm-task-created"));
+    } catch (error) {
+      setTaskError(error instanceof Error ? error.message : "Не удалось завершить задачу");
+    } finally {
+      setTaskBusy(false);
+    }
   };
 
   const journalLine = (a: ActivityEntry): { head: string; details: boolean } => {
@@ -187,19 +253,19 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
   const hasContract = !!(client.contract || client.contract_status || client.contract_type || client.contract_date || client.contract_valid_until || contractFileObj);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col border" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-5xl h-dvh sm:h-auto sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
         {/* Шапка: ФИО + статус + дата обращения с подписью (ТЗ §9) */}
-        <div className="px-6 py-4 border-b shrink-0 bg-white rounded-t-2xl z-10">
-          <div className="flex items-start justify-between gap-4">
+        <div className="relative px-4 sm:px-6 py-4 border-b shrink-0 bg-card sm:rounded-t-2xl z-10">
+          <div className="flex flex-wrap items-start justify-between gap-3 pr-9">
             <div className="min-w-0">
-              <h2 className="text-xl font-bold text-gray-900 truncate">{client.name || "Без имени"}</h2>
+              <h2 className="text-xl font-semibold tracking-tight text-gray-900 break-words">{client.name || "Без имени"}</h2>
               <div className="flex items-center gap-3 mt-2 flex-wrap">
                 <Badge className={"text-sm px-3 py-1 " + (rent === "active" || rent === "scheduled"
                   ? "bg-blue-100 text-blue-800" : completedColors[client.completed] || "bg-gray-100 text-gray-700")}>
                   {rent ? RENTAL_STATUS_LABELS[rent] : closed && isArenda && dealResult?.key !== dealKey ? "Проверяем статус аренды…" : client.completed || "Без статуса"}
                 </Badge>
-                {(rent === "active" || rent === "scheduled") && linkedDeal?.rental_end_date && (
+                {linkedDeals.length === 1 && (rent === "active" || rent === "scheduled") && linkedDeal?.rental_end_date && (
                   <span className="text-sm text-muted-foreground">До {formatDateOnly(linkedDeal.rental_end_date)} включительно</span>
                 )}
                 {closed && dealResult?.key === dealKey && dealResult.error && (
@@ -216,28 +282,25 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
                 )}
               </div>
             </div>
-            <div className="flex gap-2 shrink-0">
-              {linkedDeal && <a className={buttonVariants({ variant: "blue", size: "sm" })} href={linkedDeal.href}>Открыть сделку</a>}
-              {isAdmin && !closed && (
+            <div className="flex flex-wrap items-center gap-2">
+              {linkedDeals.length === 1 && <LinkedRecordLink className={buttonVariants({ variant: "blue", size: "sm" })} href={linkedDeals[0].href}>Открыть сделку</LinkedRecordLink>}
+              {isAdmin && !closed && onComplete && (
                 <Button variant="blue" size="sm" onClick={onComplete}>
-                  <CheckCircle2 className="w-4 h-4 mr-1" />{isArenda ? "Оформить аренду" : "Завершить сделку"}
+                  <CheckCircle2 className="w-4 h-4 mr-1" />Завершить сделку
                 </Button>
               )}
-              <Button className="bg-blue-600 hover:bg-blue-700" size="sm" onClick={onAssign}>
-                <ListTodo className="w-4 h-4 mr-1" />Назначить задачу
-              </Button>
-              <Button variant="outline" size="sm" onClick={onEdit}><Edit3 className="w-4 h-4 mr-1" />Редактировать</Button>
-              <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
+              {onEdit && <Button variant="outline" size="sm" onClick={onEdit}><Edit3 className="w-4 h-4 mr-1" />Редактировать</Button>}
+              <Button variant="ghost" size="icon" aria-label="Закрыть карточку клиента" className="absolute right-2 top-2 sm:right-4 sm:top-4" onClick={onClose}><X className="w-4 h-4" /></Button>
             </div>
           </div>
         </div>
-        <div className="flex-1 min-h-0 flex overflow-hidden">
+        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
           {/* Слева: журнал действий (ТЗ §10) */}
-          <div className="w-[320px] shrink-0 border-r bg-gray-50/80 flex flex-col">
+          <div className="order-2 lg:order-none w-full lg:w-[300px] shrink-0 border-t lg:border-t-0 lg:border-r bg-gray-50/80 flex flex-col">
             <div className="px-4 py-3 border-b shrink-0">
-              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5"><History className="w-3.5 h-3.5" />Журнал действий</h3>
+              <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-1.5"><History className="w-3.5 h-3.5" />Журнал действий</h3>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+            <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto p-4 space-y-4">
               {activityLoading ? (
                 <div className="text-sm text-gray-400 flex items-center gap-2 py-2"><Loader2 className="w-4 h-4 animate-spin" />Загрузка...</div>
               ) : activity.length === 0 ? (
@@ -255,7 +318,7 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
                             <button
                               onClick={() => setDeleteTarget(a)}
                               title="Удалить"
-                              className="ml-1 p-0.5 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors align-middle opacity-0 group-hover:opacity-100"
+                              className="ml-1 p-0.5 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors align-middle opacity-100"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
@@ -291,7 +354,7 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
             </div>
           </div>
           {/* Справа: Запрос клиента → Условия → Контакт → Следующее действие (ТЗ) */}
-          <div className="flex-1 min-w-0 overflow-y-auto p-6 space-y-6">
+          <div className="order-1 lg:order-none flex-1 min-w-0 lg:overflow-y-auto bg-gray-50/50 p-3 sm:p-5 space-y-4">
             <CardSection title="Запрос клиента">
               <DetailItem icon={Home} label="Тип недвижимости" value={client.type === "Земля" ? client.type : client.type === "Дома" ? "Дом" : client.type === "Помещения" ? "Помещение" : client.type} />
               <DetailItem icon={MapPin} label="Район" value={client.district} />
@@ -349,20 +412,35 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
             </CardSection>
             <DetailItem icon={FileText} label="Комментарий к договору" value={client.contract_comment} />
 
-            {/* Следующее действие: ближайшая открытая задача, без ручного ввода (ТЗ §9) */}
-            <div className="border border-blue-100 bg-blue-50/60 rounded-xl p-4">
-              <p className="text-xs font-semibold text-blue-700 uppercase tracking-wider mb-2 flex items-center gap-1.5"><ArrowRightCircle className="w-3.5 h-3.5" />Следующее действие</p>
+            <section className="w-full max-w-md rounded-xl border bg-card p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-blue-700"><ArrowRightCircle className="size-4" />Следующее действие</h3>
+                <Button size="sm" variant="outline" className="text-blue-700" onClick={onAssign} disabled={taskBusy}><Plus className="size-3.5" />Добавить</Button>
+              </div>
               {nextAction ? (
-                <div>
-                  <p className="text-sm font-medium text-gray-900">{nextAction.title}</p>
-                  {nextAction.due_date && (
-                    <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1"><CalendarDays className="w-3.5 h-3.5" />{formatDue(nextAction.due_date)}</p>
-                  )}
-                </div>
-              ) : (
-                <p className="text-sm text-gray-500">Следующее действие не назначено</p>
-              )}
-            </div>
+                <>
+                  <div className="relative mt-2 flex cursor-pointer items-center gap-1.5 rounded-lg bg-gray-50 px-1.5 py-1.5 transition-colors hover:bg-blue-50">
+                    <span className="relative z-10 cursor-default"><Button size="icon-sm" variant="ghost" aria-label="Предыдущая задача" disabled={taskIndex === 0 || taskBusy} onClick={() => navigateTask(-1)}><ChevronLeft className="size-4" /></Button></span>
+                    <div className="min-w-0 flex-1" aria-live="polite">
+                      <LinkedRecordLink href={taskListLink(nextAction.id)} className="block break-words text-sm font-semibold text-blue-700 hover:underline after:absolute after:inset-0 after:z-[1] after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-blue-500" aria-label={"Открыть задачу: " + nextAction.title}>{nextAction.title}</LinkedRecordLink>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-gray-500"><span className="tabular-nums">{taskIndex + 1} / {openTasks.length}</span>{nextAction.due_date && <span className="inline-flex items-center gap-1"><CalendarDays className="size-3.5" />{formatDue(nextAction.due_date)}</span>}</p>
+                    </div>
+                    <span className="relative z-10 cursor-default"><Button size="icon-sm" variant="ghost" aria-label="Следующая задача" disabled={taskIndex >= openTasks.length - 1 || taskBusy} onClick={() => navigateTask(1)}><ChevronRight className="size-4" /></Button></span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 pt-2">
+                    <Button size="sm" variant="outline" disabled={taskBusy} onClick={() => void completeTask(nextAction.id)}><CheckCircle2 className="size-3.5" />Завершить задачу</Button>
+                    <Button size="sm" variant="ghost" disabled={taskBusy} onClick={() => setReplaceTask(nextAction.id)}>Завершить и назначить</Button>
+                  </div>
+                </>
+              ) : <p className="mt-3 text-sm text-gray-500">{loadingTasks ? "Загрузка задач…" : "Нет открытых задач"}</p>}
+              {taskResult?.key === taskKey && taskResult.error && <p role="alert" className="mt-2 text-xs text-red-600">{taskResult.error}</p>}
+              {taskError && <p role="alert" className="mt-2 text-xs text-red-600">{taskError}</p>}
+              {replaceTask !== null && <AssignTaskModal clientName={client.name} clientId={client.id} clientTable={clientTable}
+                onClose={() => setReplaceTask(null)} onCreated={async () => {
+                  await completeTask(replaceTask, false);
+                  setReplaceTask(null);
+                }} />}
+            </section>
 
             {/* Договор с клиентом (ТЗ §11) */}
             {hasContract && (
@@ -439,7 +517,15 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
 
             {/* Предложенные объекты: связь с разделом Krisha (ТЗ п.16) — внизу справа */}
             <ClientObjectsBlock clientTable={clientTable} clientId={client.id} open={objectsOpen}
+              clientPhone={phoneVisible ? client.phone : null}
               onOpenChange={setObjectsOpen} onChanged={refreshObjectActivity} />
+            {linkedDeals.length > 1 && <section className="space-y-2 rounded-xl border p-4">
+              <h3 className="text-sm font-semibold">Оформленные сделки ({linkedDeals.length})</h3>
+              {linkedDeals.map((deal, i) => <LinkedRecordLink key={deal.href} href={deal.href} className="block rounded-lg bg-blue-50 p-2 text-sm text-blue-700 hover:underline">
+                {deal.address || "Сделка " + (i + 1)}
+                {isArenda && <span className="block text-xs text-gray-600">{RENTAL_STATUS_LABELS[rentalStatus(deal, rentalDay)]}{deal.rental_end_date && " · до " + formatDateOnly(deal.rental_end_date)}</span>}
+              </LinkedRecordLink>)}
+            </section>}
             <ContextTasks context={{ table: isArenda ? "clients_arenda" : "clients_prodaja", id: String(client.id) }}
               name={client.name} canAssign={false} />
           </div>

@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { serviceClient } from "@/lib/supabase/service";
+import { parseDueMs } from "@/lib/almaty";
 
 export interface ActivityEntry {
   id: number;
@@ -93,13 +94,14 @@ const FIELD_LABELS: Record<string, string> = {
   party_type: "Тип собственника",
   source: "Источник",
   price: "Цена",
+  rental_price: "Стоимость аренды",
+  deal_type: "Направление",
   status: "Статус",
   condition: "Состояние",
   house_area: "Площадь дома",
   land_area: "Площадь участка",
   location_line: "Расположение",
   // Поля объектов (properties)
-  title: "Название",
   city: "Город",
   property_type: "Тип объекта",
   building_type: "Тип дома",
@@ -221,25 +223,36 @@ export async function fetchNextActions(
   supabase: Awaited<ReturnType<typeof createClient>>,
   table: string,
   clientIds: Array<number | string>
-): Promise<Map<number, { title: string; due_date: string }>> {
-  const map = new Map<number, { title: string; due_date: string }>();
+): Promise<Map<number, { id: number; title: string; due_date: string }>> {
+  const map = new Map<number, { id: number; title: string; due_date: string }>();
   if (clientIds.length === 0) return map;
   try {
-    const { data } = await supabase
-      .from("tasks")
-      .select("id,title,due_date,status,client_id")
-      .eq("client_table", table)
-      .in("client_id", clientIds)
-      .not("status", "in", '("Завершено","Отменена")')
-      // пустой срок — в конец, реальные даты по возрастанию
-      .order("due_date", { ascending: true, nullsFirst: false })
-      .limit(300);
-    for (const t of (data || []) as Array<{ id: number; title: string; due_date: string | null; client_id: number | null }>) {
-      const key = Number(t.client_id);
-      if (key && !map.has(key)) map.set(key, { title: t.title || "", due_date: t.due_date || "" });
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase.from("tasks")
+        .select("id,title,due_date,status,client_id")
+        .eq("client_table", table)
+        .in("client_id", clientIds)
+        .not("status", "in", '("Завершено","Отменена")')
+        .order("id", { ascending: true })
+        .range(offset, offset + pageSize - 1);
+      if (error) throw error;
+      const tasks = (data || []) as Array<{ id: number; title: string; due_date: string | null; client_id: number | null }>;
+      for (const task of tasks) {
+        const key = Number(task.client_id);
+        const current = map.get(key);
+        const due = parseDueMs(task.due_date);
+        const currentDue = parseDueMs(current?.due_date);
+        if (key && (!current || (due !== null && Number.isFinite(due) &&
+          (currentDue === null || !Number.isFinite(currentDue) || due < currentDue)))) {
+          map.set(key, { id: task.id, title: task.title || "", due_date: task.due_date || "" });
+        }
+      }
+      if (tasks.length < pageSize) break;
     }
-  } catch {
-    // нет колонок связи — «Следующее действие» пока недоступно
+  } catch (error) {
+    console.error("[next-actions] Не удалось загрузить задачи", error);
+    map.clear();
   }
   return map;
 }

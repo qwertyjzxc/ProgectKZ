@@ -11,6 +11,7 @@ import type { ActivityEntry } from "@/lib/activity";
 import { fileViewHref } from "@/lib/file-links";
 import { clientListLink, ownerListLink, propertyListLink } from "@/lib/notify-links";
 import ContextTasks from "@/components/ContextTasks";
+import { LinkedRecordLink } from "@/components/LinkedCardNavigation";
 import DealRentalPeriod from "@/components/DealRentalPeriod";
 import { parseTaskContext } from "@/lib/task-context";
 import { parseSplit } from "@/lib/deal-split";
@@ -22,20 +23,20 @@ function getInitials(name: string): string {
 
 function CardSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div>
-      <h3 className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">{title}</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">{children}</div>
-    </div>
+    <section className="rounded-xl border bg-card p-4">
+      <h3 className="mb-4 text-sm font-semibold text-gray-900">{title}</h3>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4">{children}</div>
+    </section>
   );
 }
 
 function DetailItem({ icon: Icon, label, value }: { icon: React.ComponentType<{ className?: string }>; label: string; value: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-3">
-      <div className="w-9 h-9 rounded-lg bg-blue-50 flex items-center justify-center shrink-0"><Icon className="w-4 h-4 text-blue-600" /></div>
-      <div>
+    <div className="flex min-w-0 items-start gap-2.5">
+      <div className="size-8 rounded-md bg-gray-50 flex items-center justify-center shrink-0"><Icon className="size-4 text-gray-500" /></div>
+      <div className="min-w-0 flex-1">
         <p className="text-xs text-gray-500">{label}</p>
-        <p className="text-sm font-medium text-gray-900">{(value || value === 0) ? (typeof value === 'number' ? value.toLocaleString("ru-RU") : value) : "—"}</p>
+        <p className="mt-0.5 break-words text-sm font-medium leading-snug text-gray-900">{(value || value === 0) ? (typeof value === 'number' ? value.toLocaleString("ru-RU") : value) : "—"}</p>
       </div>
     </div>
   );
@@ -110,35 +111,35 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, rent
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col border" onClick={e => e.stopPropagation()}>
-        <div className="px-6 py-4 border-b shrink-0 bg-white rounded-t-2xl z-10">
-          <div className="flex items-start justify-between gap-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-5xl h-dvh sm:h-auto sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
+        <div className="relative px-4 sm:px-6 py-4 border-b shrink-0 bg-card sm:rounded-t-2xl z-10">
+          <div className="flex flex-wrap items-start justify-between gap-3 pr-9">
             <div className="min-w-0">
-              <h2 className="text-xl font-bold text-gray-900 truncate">{viewDeal.name || "Без имени"}</h2>
+              <h2 className="text-xl font-semibold tracking-tight text-gray-900 break-words">{viewDeal.name || "Без имени"}</h2>
               <div className="flex items-center gap-3 mt-2">
                 <span className="text-sm text-gray-500 flex items-center gap-1"><CalendarDays className="w-4 h-4" />{viewDeal.date ? formatDateOnly(viewDeal.date) : "—"}</span>
               </div>
             </div>
-            <div className="flex gap-2 shrink-0">
-              <Button className="bg-blue-600 hover:bg-blue-700" size="sm" onClick={onAssign}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={onAssign}>
                 <ListTodo className="w-4 h-4 mr-1" />Назначить задачу
               </Button>
               {onEdit && <Button variant="outline" size="sm" onClick={() => onEdit({ ...viewDeal })}><Edit3 className="w-4 h-4 mr-1" />Редактировать</Button>}
               {onEdit && onComplete && !isClosedDeal(viewDeal.completed) &&
                 <Button variant="blue" size="sm" onClick={() => onComplete(viewDeal)}>
-                  {viewDeal.category === "arenda" ? "Оформить аренду" : "Завершить сделку"}
+                  Завершить сделку
                 </Button>}
-              <Button variant="ghost" size="icon" onClick={() => onClose()}><X className="w-4 h-4" /></Button>
+              <Button variant="ghost" size="icon" aria-label="Закрыть карточку сделки" className="absolute right-2 top-2 sm:right-4 sm:top-4" onClick={() => onClose()}><X className="w-4 h-4" /></Button>
             </div>
           </div>
         </div>
-        <div className="flex-1 min-h-0 flex overflow-hidden">
-          <div className="w-[320px] shrink-0 border-r bg-gray-50/80 flex flex-col">
+        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+          <div className="order-2 lg:order-none w-full lg:w-[300px] shrink-0 border-t lg:border-t-0 lg:border-r bg-gray-50/80 flex flex-col">
             <div className="px-4 py-3 border-b shrink-0">
-              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5"><History className="w-3.5 h-3.5" />Журнал действий</h3>
+              <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-1.5"><History className="w-3.5 h-3.5" />Журнал действий</h3>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+            <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto p-4 space-y-4">
               {activityLoading ? (
                 <div className="text-sm text-gray-400 flex items-center gap-2 py-2"><Loader2 className="w-4 h-4 animate-spin" />Загрузка...</div>
               ) : activity.length === 0 ? (
@@ -153,7 +154,7 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, rent
                         <button
                           onClick={() => setActivityDeleteTarget(a)}
                           title="Удалить"
-                          className="ml-1 p-0.5 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors align-middle opacity-0 group-hover:opacity-100"
+                          className="ml-1 p-0.5 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors align-middle opacity-100"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -177,13 +178,13 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, rent
               )}
             </div>
           </div>
-          <div className="flex-1 min-w-0 overflow-y-auto p-6 space-y-6">
+          <div className="order-1 lg:order-none flex-1 min-w-0 lg:overflow-y-auto bg-gray-50/50 p-3 sm:p-5 space-y-4">
             {taskContext && <ContextTasks context={taskContext} name={viewDeal.name} canAssign={false} />}
             <CardSection title="Объект">
               {viewDeal.object_source && viewDeal.object_ref && (
-                <a className="text-sm text-blue-600 hover:underline" href={viewDeal.object_source === "INTERNAL"
+                <LinkedRecordLink className="text-sm text-blue-600 hover:underline" href={viewDeal.object_source === "INTERNAL"
                   ? propertyListLink(viewDeal.object_ref)
-                  : "/dashboard/krisha?object=" + encodeURIComponent(viewDeal.object_ref)}>Открыть объект</a>
+                  : "/dashboard/krisha?object=" + encodeURIComponent(viewDeal.object_ref)}>Открыть объект</LinkedRecordLink>
               )}
               <DetailItem icon={Home} label="Тип недвижимости" value={getDealTypeCardLabel(viewDeal.type, dealType, category)} />
               <DetailItem icon={MapPin} label="Район" value={viewDeal.district} />
@@ -223,16 +224,16 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, rent
             </CardSection>
             <CardSection title="Контакт">
               {viewDeal.client_id && viewDeal.client_table && (
-                <a className="text-sm text-blue-600 hover:underline" href={clientListLink(
+                <LinkedRecordLink className="text-sm text-blue-600 hover:underline" href={clientListLink(
                   viewDeal.client_table === "clients_prodaja" ? "prodaja" : "arenda",
                   viewDeal.snapshot?.client_type, viewDeal.client_id,
-                )}>Открыть клиента</a>
+                )}>Открыть клиента</LinkedRecordLink>
               )}
               {viewDeal.owner_id && viewDeal.owner_table ? (
-                <a className="text-sm text-blue-600 hover:underline"
+                <LinkedRecordLink className="text-sm text-blue-600 hover:underline"
                   href={ownerListLink(viewDeal.owner_table.replace(/^owners_/, ""), viewDeal.owner_id)}>
                   Собственник · {viewDeal.owner_name || "Открыть карточку"}
-                </a>
+                </LinkedRecordLink>
               ) : viewDeal.owner_name && <DetailItem icon={User} label="Собственник" value={viewDeal.owner_name} />}
               <DetailItem icon={Phone} label="Телефон" value={viewDeal.phone ? formatPhone(viewDeal.phone) : null} />
               <DetailItem icon={User} label="Кто будет проживать" value={viewDeal.who_lives} />

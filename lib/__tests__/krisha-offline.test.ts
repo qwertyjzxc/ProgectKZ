@@ -81,6 +81,20 @@ describe("Krisha links work offline", () => {
     }));
   });
 
+  it("saves a link independently of a client", async () => {
+    const query = { select: () => query, eq: () => query, order: () => query,
+      limit: async () => ({ data: [], error: null }) };
+    db.from.mockReturnValue(query);
+    db.rpc.mockResolvedValue({ data: { title: "Объявление", owner_id: null }, error: null });
+    const response = await importObjects(new NextRequest("http://localhost/api/objects", { method: "POST",
+      body: JSON.stringify({ krisha_url: "https://krisha.kz/a/show/123456" }) }));
+    expect(response.status).toBe(200);
+    expect(db.rpc).toHaveBeenCalledWith("remember_crm_krisha_listing", {
+      p_krisha_id: 123456, p_listing: expect.objectContaining({ krisha_url: "https://krisha.kz/a/show/123456" }),
+    });
+    expect(db.from).toHaveBeenCalledExactlyOnceWith("objects");
+  });
+
   it("rejects a foreign link before writing to the database", async () => {
     const response = await addLink("https://krisha.kz.example.com/a/show/123456");
     expect(response.status).toBe(400);

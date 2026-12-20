@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, Calendar, CheckCircle2, AlertCircle, MoreHorizontal, Trash2, Edit3, Filter, X, Loader2, Check, Clock, Square, CheckSquare, User } from "lucide-react";
+import { Plus, Calendar, AlertCircle, ChevronDown, MoreHorizontal, Trash2, Edit3, Filter, Search, X, Loader2, Check, Square, CheckSquare, User } from "lucide-react";
 import { type NewTaskData } from "@/components/AddTaskModal";
 import { type EditableTask } from "@/components/EditTaskModal";
 // Модалки задач — отдельными чанками: грузятся только при открытии
@@ -21,6 +21,8 @@ import AssigneePicker from "@/components/AssigneePicker";
 import { useProfile, profileName, profileInitials, type Profile } from "@/lib/profile-context";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { parseTaskContext, taskContextLabel, taskContextOf, TASK_CONTEXT_KINDS, type TaskReference } from "@/lib/task-context";
+import { LinkedRecordLink } from "@/components/LinkedCardNavigation";
+import { taskContextHref } from "@/lib/linked-card";
 import { isInactiveTask, TASK_STATUSES } from "@/lib/task-status";
 
 interface Task extends TaskReference {
@@ -40,17 +42,17 @@ interface Task extends TaskReference {
 type TaskFormData = NewTaskData;
 
 const priorityColors: Record<string, string> = {
-  "Высокий": "bg-red-100 text-red-800",
-  "Средний": "bg-yellow-100 text-yellow-800",
-  "Низкий": "bg-blue-100 text-blue-800",
+  "Высокий": "text-red-600",
+  "Средний": "text-amber-700",
+  "Низкий": "text-gray-500",
 };
 
 const statusColors: Record<string, string> = {
   "Новая": "bg-sky-50 text-sky-700",
   "Отменена": "bg-gray-100 text-gray-600",
-  "В работе": "bg-green-100 text-green-800",
+  "В работе": "bg-green-50 text-green-700",
   "Запланировано": "bg-gray-100 text-gray-700",
-  "Просрочено": "bg-red-100 text-red-800",
+  "Просрочено": "bg-red-50 text-red-700",
   "Завершено": "bg-blue-50 text-blue-600",
 };
 
@@ -157,6 +159,7 @@ function TasksContent() {
   const [deleteMode, setDeleteMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteTask, setDeleteTask] = useState<Task | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const pathname = usePathname();
@@ -171,7 +174,7 @@ function TasksContent() {
   );
   if (viewParam && viewParam !== lastViewParam && target) {
     setLastViewParam(viewParam);
-    setEditTask({ id: target.id, title: target.title, client: target.client, description: target.description, created_date: target.created_date, due_date: target.due_date, priority: target.priority, status: target.status, assignee_ids: target.assignee_ids });
+    setEditTask(target);
   } else if (!viewParam && lastViewParam) {
     setLastViewParam(null);
     setEditTask(null);
@@ -424,20 +427,37 @@ function TasksContent() {
   };
 
   const overdueCount = tasks.filter(isTaskOverdue).length;
+  const activeCount = tasks.filter(t => !isInactiveTask(t.status)).length;
+  const statusOptions = [
+    { value: "", label: "Активные задачи", count: activeCount },
+    { value: "Просрочено", label: "Просрочено", count: overdueCount },
+    ...TASK_STATUSES.map(status => ({ value: status, label: status, count: tasks.filter(t => t.status === status).length })),
+  ];
+  const selectedStatus = filterStatus || (showCompleted ? "Завершено" : "");
+  const currentStatus = statusOptions.find(option => option.value === selectedStatus) ?? statusOptions[0];
+
+  const selectStatus = (status: string) => {
+    setShowCompleted(status === "Завершено");
+    setFilterStatus(status === "Завершено" ? "" : status);
+  };
+  const openEditTask = (task: Task) => setEditTask(task);
+  const hasAdvancedFilters = !!(filterPriority || filterContext || filterAssignees.length || filterDueDate || filterCreatedFrom || filterCreatedTo);
 
   const hasFilters = !!(searchQuery || filterPriority || filterStatus || filterContext || filterAssignees.length> 0 || filterDueDate || filterCreatedFrom || filterCreatedTo || showMineOnly);
   const resetFilters = () => { setSearchQuery(""); setFilterPriority(""); setFilterStatus(""); setFilterContext(""); setFilterAssignees([]); setFilterDueDate(""); setFilterCreatedFrom(""); setFilterCreatedTo(""); setShowMineOnly(false); };
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Задачи</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            {overdueCount> 0 && <><AlertCircle className="w-3.5 h-3.5 inline mr-1 text-red-500" />{overdueCount} просроченные задачи</>}
-          </p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Задачи</h1>
+          {overdueCount > 0 && (
+            <button type="button" onClick={() => selectStatus(selectedStatus === "Просрочено" ? "" : "Просрочено")} aria-pressed={selectedStatus === "Просрочено"} className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-500">
+              <AlertCircle className="size-3.5" /> Просрочено {overdueCount}
+            </button>
+          )}
         </div>
-        <Button className="gap-2 bg-blue-600 hover:bg-blue-700" onClick={() => setShowAdd(true)}>
+        <Button variant="blue" className="gap-2" onClick={() => setShowAdd(true)}>
           <Plus className="w-4 h-4" />Новая задача
         </Button>
       </div>
@@ -446,21 +466,40 @@ function TasksContent() {
         <span>Задачи карточки · {taskContextLabel(context)} №{context.id}</span>
         <Button variant="ghost" size="sm" onClick={() => window.history.replaceState(null, "", pathname)}>Сбросить связь</Button>
       </div>}
-      <div className="flex flex-col sm:flex-row gap-3 mb-4">
-        <div className="relative flex-1">
-          <Input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Поиск по названию, клиенту, описанию..." className="pl-10 h-9 text-sm bg-white" />
-          <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3">
+        <div className="relative min-w-[min(100%,13rem)] flex-1">
+          <Input aria-label="Поиск задач" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Поиск задач..." className="h-9 bg-card pl-10 text-sm" />
+          <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
         </div>
-        <Button variant={showFilters || hasFilters ? "default" : "outline"} size="sm" onClick={() => setShowFilters(!showFilters)} className="gap-1"><Filter className="w-4 h-4" />Фильтры{(hasFilters && (filterPriority || filterStatus || filterAssignees.length> 0 || filterDueDate || filterCreatedFrom || filterCreatedTo)) && <span className="ml-1 w-2 h-2 rounded-full bg-blue-500" />}</Button>
-        <Button variant={showCompleted ? "default" : "outline"} size="sm" onClick={() => setShowCompleted(!showCompleted)} className="gap-1">
-          <CheckSquare className="w-4 h-4" />Архив
+        <DropdownMenu>
+          <DropdownMenuTrigger aria-label="Фильтр по статусу задачи" className={"flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-blue-500 " + (selectedStatus ? "border-blue-200 bg-blue-50 text-blue-700" : "border-gray-200 bg-card text-gray-700 hover:bg-gray-50")}>
+            {selectedStatus && <span className={"flex size-3 items-center justify-center rounded-full " + (statusColors[selectedStatus] || "text-gray-500")}><span className="size-2 rounded-full bg-current" /></span>}
+            <span>{currentStatus.label}</span>
+            <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{currentStatus.count}</span>
+            <ChevronDown className="size-3.5 text-gray-500" aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-64 max-w-[calc(100vw-1.5rem)]">
+            {statusOptions.map(option => (
+              <DropdownMenuItem key={option.value} onClick={() => selectStatus(option.value)} className={selectedStatus === option.value ? "bg-blue-50 font-medium text-blue-700" : ""}>
+                <span className={"grid w-4 shrink-0 place-items-center " + (selectedStatus === option.value ? "" : statusColors[option.value] || "")}>
+                  {selectedStatus === option.value ? <Check className="size-4" /> : option.value && <span className="size-2 rounded-full bg-current" />}
+                </span>
+                <span className="flex-1">{option.label}</span>
+                <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{option.count}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button variant="outline" size="lg" aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)} className={"gap-1.5 " + (showFilters || hasAdvancedFilters ? "border-blue-200 bg-blue-50 text-blue-700" : "")}><Filter className="size-4" />Фильтры{hasAdvancedFilters && <span className="size-2 rounded-full bg-blue-500" />}</Button>
+        <Button variant="outline" size="lg" aria-pressed={showCompleted} onClick={() => selectStatus(showCompleted ? "" : "Завершено")} className={"gap-1.5 " + (showCompleted ? "border-blue-200 bg-blue-50 text-blue-700" : "")}>
+          <CheckSquare className="size-4" />Архив
         </Button>
-        <Button variant={showMineOnly ? "default" : "outline"} size="sm" onClick={() => setShowMineOnly(!showMineOnly)} className="gap-1" title="Показать только задачи, назначенные мне">
+        <Button variant="outline" size="lg" aria-pressed={showMineOnly} onClick={() => setShowMineOnly(!showMineOnly)} className={"gap-1.5 " + (showMineOnly ? "border-blue-200 bg-blue-50 text-blue-700" : "")} title="Показать только задачи, назначенные мне">
           <User className="w-4 h-4" />Мои задачи
         </Button>
         {!deleteMode ? (
-          <Button variant="outline" size="sm" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} className="gap-1 text-red-600 hover:text-red-700">
-            <Trash2 className="w-4 h-4" />Удалить
+          <Button variant="ghost" size="icon-lg" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} aria-label="Выбрать задачи для удаления" title="Удалить задачи" className="text-gray-500 hover:bg-red-50 hover:text-red-600">
+            <Trash2 className="size-4" />
           </Button>
         ) : (
           <>
@@ -478,7 +517,7 @@ function TasksContent() {
       {deleteMode && (
         <div className="mb-4 flex items-center gap-2 text-xs text-gray-500 bg-blue-50/60 border border-blue-100 rounded-lg px-3 py-2">
           <CheckSquare className="w-4 h-4 text-blue-500 shrink-0" />
-          Режим удаления: правый клик — выделить строку, зажмите левую кнопку и скролльте — выделить несколько
+          Выберите задачи флажками в последнем столбце таблицы, затем нажмите «Удалить».
         </div>
       )}
 
@@ -497,16 +536,6 @@ function TasksContent() {
                 <button key={opt.value} onClick={() => setFilterPriority(opt.value)}
                   className={"px-3 py-1.5 rounded-full text-xs font-medium border transition-all " + (filterPriority === opt.value ? "bg-blue-600 text-white border-blue-600 shadow-sm" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300 hover:bg-gray-50")}
 >{opt.label}{filterPriority === opt.value && <Check className="w-3 h-3 inline ml-1" />}</button>
-              ))}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Статус</span>
-            <div className="flex flex-wrap gap-1.5">
-              {[{ value: "", label: "Все" }, ...[...TASK_STATUSES, "Просрочено"].map(value => ({ value, label: value }))].map(opt => (
-                <button key={opt.value} onClick={() => setFilterStatus(opt.value)}
-                  className={"px-3 py-1.5 rounded-full text-xs font-medium border transition-all " + (filterStatus === opt.value ? "bg-blue-600 text-white border-blue-600 shadow-sm" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300 hover:bg-gray-50")}
->{opt.label}{filterStatus === opt.value && <Check className="w-3 h-3 inline ml-1" />}</button>
               ))}
             </div>
           </div>
@@ -540,14 +569,9 @@ function TasksContent() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-        <div className="bg-white rounded-xl border p-4"><p className="text-xs text-gray-500">Всего</p><p className="text-2xl font-bold text-gray-900 mt-0.5">{tasks.length}</p></div>
-        <div className="bg-white rounded-xl border p-4"><p className="text-xs text-gray-500">В работе</p><p className="text-2xl font-bold text-green-600 mt-0.5">{tasks.filter(t => t.status === "В работе").length}</p></div>
-        <div className="bg-white rounded-xl border p-4"><p className="text-xs text-gray-500">Просрочено</p><p className="text-2xl font-bold text-red-500 mt-0.5">{overdueCount}</p></div>
-        <div className="bg-white rounded-xl border p-4"><p className="text-xs text-gray-500">Завершено</p><p className="text-2xl font-bold text-blue-600 mt-0.5">{tasks.filter(t => t.status === "Завершено").length}</p></div>
-      </div>
 
-      {loading && <div className="bg-white rounded-xl shadow-sm border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /><p className="text-gray-500 mt-2">Загрузка из Supabase...</p></div>}
+
+      {loading && <div className="bg-white rounded-xl shadow-sm border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /><p className="text-gray-500 mt-2">Загрузка задач...</p></div>}
       {error && <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700">Ошибка: {error}<button onClick={() => { setLoading(true); setError(null); fetchTasks(); }} className="ml-3 underline text-red-600 hover:text-red-800">Повторить</button></div>}
       {actionError && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700 flex items-center justify-between">
@@ -558,35 +582,33 @@ function TasksContent() {
 
       {linkError && <p role="alert" className="mb-3 text-sm text-red-600">{linkError}</p>}
       {!loading && !error && (
-        <TableFrame scrollClassName="max-h-[60vh]" footer={
-            <div className="border-t bg-gray-50/50 px-4 py-2 text-xs text-gray-400">
+        <TableFrame scrollClassName="max-h-[calc(100dvh-215px)]" footer={
+            <div className="border-t bg-card px-4 py-3 text-xs text-gray-600">
             Показано: {filtered.length} из {tasks.length} задач
             {hasFilters && <button onClick={resetFilters} className="ml-3 text-blue-500 hover:text-blue-600">Сбросить всё</button>}
           </div>
           }>
-          <DataTable className="table-fixed min-w-[760px]">
+          <DataTable className="table-fixed min-w-[780px] text-left [&_thead_th]:text-xs [&_thead_th]:normal-case [&_thead_th]:tracking-normal">
             <colgroup>
-              <col className="w-[4%]" />
-              <col className="w-[30%]" />
-              <col className="w-[14%]" />
+              <col className="w-12" />
+              <col />
+              <col className="w-[19%]" />
+              <col className="w-[19%]" />
               <col className="w-[12%]" />
               <col className="w-[15%]" />
-              <col className="w-[10%]" />
-              <col className="w-[10%]" />
-              <col className="w-[5%]" />
+              <col className="w-12" />
             </colgroup>
             <thead>
               <tr>
-                <th></th>
-                <th className="text-left">Задача</th>
-                <th>Исполнитель</th>
-                <th>Создана</th>
-                <th>Срок</th>
-                <th>Приоритет</th>
-                <th>Статус</th>
-                <th>
+                <th scope="col" aria-label="Завершение задачи" />
+                <th scope="col">Задача</th>
+                <th scope="col">Исполнитель</th>
+                <th scope="col">Срок</th>
+                <th scope="col">Приоритет</th>
+                <th scope="col">Статус</th>
+                <th scope="col" aria-label="Действия" className="text-center">
                   {deleteMode && (
-                    <button onClick={handleSelectAll} className="text-gray-500 hover:text-blue-600 transition-colors" title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
+                    <button onClick={handleSelectAll} className="text-gray-500 hover:text-blue-600 transition-colors" aria-label={allVisibleSelected ? "Снять выделение" : "Выделить все"} title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
                       {allVisibleSelected ? <CheckSquare className="w-4 h-4 text-blue-600" /> : <Square className="w-4 h-4" />}
                     </button>
                   )}
@@ -596,7 +618,7 @@ function TasksContent() {
             <tbody>
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-6 py-16 text-center text-gray-400">
+                  <td colSpan={7} className="px-6 py-16 text-center text-gray-400">
                     <p className="text-lg">Нет задач</p>
                     <p className="text-sm mt-1">{tasks.length === 0 ? "Нажмите «Новая задача»" : "Попробуйте изменить фильтры"}</p>
                     {tasks.length> 0 && <button onClick={resetFilters} className="mt-2 text-blue-500 hover:text-blue-600 text-sm">Сбросить фильтры</button>}
@@ -606,6 +628,7 @@ function TasksContent() {
                   {filtered.map(t => {
                     const overdue = isTaskOverdue(t);
                     const displayStatus = t.status === "Завершено" ? "Завершено" : overdue ? "Просрочено" : t.status;
+                    const linkedContext = taskContextOf(t);
                     return (
                       <tr
                         key={t.id}
@@ -614,7 +637,7 @@ function TasksContent() {
                         onPointerEnter={() => handleRowPointerEnter(t.id)}
                         className={
                           (deleteMode ? "cursor-pointer " : "") +
-                          (selectedIds.has(t.id) ? "bg-red-100 hover:bg-red-200 " : deleteMode ? "hover:bg-red-100/50 " : "hover:bg-blue-50 ") +
+                          (selectedIds.has(t.id) ? "bg-red-50 hover:bg-red-100 " : deleteMode ? "hover:bg-red-50 " : "hover:bg-gray-50 ") +
                           "group"
                         }
 >
@@ -624,45 +647,43 @@ function TasksContent() {
                               onClick={() => toggleStatus(t.id, t.status)}
                               disabled={t.status === "Отменена"}
                               title={t.status === "Отменена" ? "Задача отменена" : t.status === "Завершено" ? "Вернуть в работу" : "Завершить"}
-                              className={"mx-auto w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all " + (t.status === "Завершено" ? "bg-blue-500 border-blue-500" : "border-gray-300 hover:border-blue-400")}
+                              aria-label={t.status === "Отменена" ? "Задача отменена" : t.status === "Завершено" ? "Вернуть в работу" : "Завершить задачу"}
+                              className={"group/complete mx-auto flex size-8 items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40 " + (t.status === "Завершено" ? "text-blue-600" : "text-gray-400 hover:text-blue-600")}
 >
-                              {t.status === "Завершено" && <CheckCircle2 className="w-3.5 h-3.5 text-white" />}
+                              <span className={"flex size-5 items-center justify-center rounded-full border transition-colors " + (t.status === "Завершено" ? "border-blue-600 bg-blue-600 text-white" : "border-gray-300 group-hover/complete:border-blue-500")}>
+                                <Check className={"size-3.5 " + (t.status === "Завершено" ? "" : "opacity-0 group-hover/complete:opacity-100")} />
+                              </span>
                             </button>
                           )}
                         </td>
                         <td className="text-left min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className={"text-sm font-medium " + (t.status === "Завершено" ? "text-gray-400 line-through" : "text-gray-900")}>{t.title}</p>
-
-                          </div>
+                          <button type="button" disabled={deleteMode} onClick={() => openEditTask(t)} className={"max-w-full break-words text-left text-sm font-semibold leading-5 outline-none hover:text-blue-600 focus-visible:underline disabled:pointer-events-none " + (t.status === "Завершено" ? "text-gray-400 line-through" : "text-gray-900")}>{t.title}</button>
                           {t.description && (
                             <p className={"text-xs mt-0.5 " + (t.status === "Завершено" ? "text-gray-300" : "text-gray-500")}>{t.description}</p>
                           )}
-                          {t.client && <p className="text-xs text-gray-500 mt-0.5">{taskContextOf(t) ? taskContextLabel(taskContextOf(t)!) : "Контекст"} · {t.client}</p>}
+                          {t.client && (linkedContext && !deleteMode ? <LinkedRecordLink className="block text-xs text-blue-700 hover:underline mt-0.5" href={taskContextHref(linkedContext)}>{taskContextLabel(linkedContext)} · {t.client}</LinkedRecordLink> : <p className="text-xs text-gray-500 mt-0.5">{linkedContext ? taskContextLabel(linkedContext) : "Контекст"} · {t.client}</p>)}
                         </td>
                         <td>
-                          <div className="flex justify-center">
+                          <div className="flex justify-start">
                             <AssigneeStack assigneeIds={t.assignee_ids} profileMap={profileMap} />
                           </div>
                         </td>
-                        <td className="text-xs text-gray-500">
-                          {t.created_date ? <span className="flex items-center justify-center gap-1"><Clock className="w-3 h-3 text-gray-400" />{formatDisplay(t.created_date)}</span> : <span className="text-gray-300">—</span>}
-                        </td>
                         <td className="text-xs">
                           {t.due_date ? (
-                            <span className={"flex items-center justify-center gap-1 " + (overdue && t.status !== "Завершено" ? "text-red-500 font-medium" : "text-gray-500")}>
-                              <Calendar className="w-3 h-3" />{formatDisplay(t.due_date)}
+                            <span className={"flex items-center gap-1.5 font-medium " + (overdue && t.status !== "Завершено" ? "text-red-600" : "text-gray-800")}>
+                              <Calendar className="size-3.5 shrink-0" />{formatDisplay(t.due_date)}
                             </span>
-                          ) : <span className="text-gray-300">—</span>}
+                          ) : <span className="text-gray-500">—</span>}
+                          {t.created_date && <p className="mt-1 text-xs text-gray-500 tabular-nums">Создана {formatDisplay(t.created_date)}</p>}
                         </td>
                         <td>
-                          <div className="flex justify-center">
-                            <Badge className={"text-xs shrink-0 " + (priorityColors[t.priority] || "")}>{t.priority}</Badge>
+                          <div className="flex justify-start">
+                            <span className={"inline-flex items-center gap-1.5 text-xs font-medium " + (priorityColors[t.priority] || "text-gray-500")}><span className="size-1.5 shrink-0 rounded-full bg-current" />{t.priority || "—"}</span>
                           </div>
                         </td>
                         <td>
-                          <div className="flex justify-center">
-                            <Badge className={"text-xs shrink-0 " + (statusColors[displayStatus] || "")}>{displayStatus}</Badge>
+                          <div className="flex justify-start">
+                            <Badge className={"h-auto min-h-6 max-w-full justify-start whitespace-normal rounded-md px-2 py-1 text-xs " + (statusColors[displayStatus] || "bg-gray-100 text-gray-600")}><span className="size-1.5 shrink-0 rounded-full bg-current" />{displayStatus || "Без статуса"}</Badge>
                           </div>
                         </td>
                         <td className="px-2">
@@ -671,18 +692,19 @@ function TasksContent() {
                               onPointerDown={e => e.stopPropagation()}
                               onContextMenu={e => e.stopPropagation()}
                               onClick={e => { e.stopPropagation(); toggleSelect(t.id); }}
-                              className="mx-auto block text-gray-500 hover:text-blue-600 transition-colors"
+                              aria-label={(selectedIds.has(t.id) ? "Снять выделение: " : "Выбрать: ") + t.title}
+                              className="mx-auto flex size-8 items-center justify-center rounded-md text-gray-500 hover:text-blue-600 focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
 >
                               {selectedIds.has(t.id) ? <CheckSquare className="w-4 h-4 text-red-500" /> : <Square className="w-4 h-4" />}
                             </button>
                           ) : (
                             <DropdownMenu>
-                              <DropdownMenuTrigger className="inline-flex shrink-0 items-center justify-center rounded-[min(var(--radius-md),12px)] border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none hover:bg-muted hover:text-foreground size-7 opacity-0 group-hover:opacity-100 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
+                              <DropdownMenuTrigger aria-label={"Действия с задачей " + t.title} className="inline-flex size-8 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-blue-500">
                                 <MoreHorizontal className="w-4 h-4" />
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end" className="w-40">
-                                <DropdownMenuItem onClick={() => setEditTask({ id: t.id, title: t.title, client: t.client, description: t.description, created_date: t.created_date, due_date: t.due_date, priority: t.priority, status: t.status, assignee_ids: t.assignee_ids })}><Edit3 className="w-4 h-4 mr-2" />Редактировать</DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => handleDelete(t.id)} className="text-red-600 focus:text-red-700 focus:bg-red-50"><Trash2 className="w-4 h-4 mr-2" />Удалить</DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => openEditTask(t)}><Edit3 className="w-4 h-4 mr-2" />Редактировать</DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => setDeleteTask(t)} className="text-red-600 focus:text-red-700 focus:bg-red-50"><Trash2 className="w-4 h-4 mr-2" />Удалить</DropdownMenuItem>
                               </DropdownMenuContent>
                             </DropdownMenu>
                           )}
@@ -698,6 +720,9 @@ function TasksContent() {
       {showAdd && <AddTaskModalDyn onClose={() => setShowAdd(false)} onAdd={handleAdd} />}
       {editTask && <EditTaskModalDyn task={editTask} onClose={() => { setEditTask(null); clearViewParam(); }} onSave={handleEdit} />}
 
+      <ConfirmDialog open={!!deleteTask} title="Удалить задачу?" message={deleteTask?.title || ""}
+        hint="Задача и её назначения будут удалены." onCancel={() => setDeleteTask(null)}
+        onConfirm={() => { if (deleteTask) void handleDelete(deleteTask.id); setDeleteTask(null); }} />
       <ConfirmDialog
         open={confirmDelete}
         title="Удаление задач"

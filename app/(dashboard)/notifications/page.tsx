@@ -1,5 +1,6 @@
 "use client";
 
+import { useOpenLinkedCard } from "@/components/LinkedCardNavigation";
 import { useState, useEffect, useCallback, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, X, Loader2, Trash2 } from "lucide-react";
@@ -31,6 +32,7 @@ function formatTime(dateStr: string): string {
 
 function NotificationsContent() {
   const router = useRouter();
+  const openLinkedCard = useOpenLinkedCard();
   const { currentProfile } = useProfile();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [taskModal, setTaskModal] = useState<number | null>(null);
@@ -109,7 +111,7 @@ function NotificationsContent() {
   const openOne = (n: Notification) => {
     if (!n.is_read) void markAsRead(n.id);
     if (n.related_to === "/tasks" && n.related_id) {
-      setTaskModal(n.related_id);
+      if (!openLinkedCard("/tasks?view=" + n.related_id)) setTaskModal(n.related_id);
       return;
     }
     if (n.type === "activity") {
@@ -117,14 +119,14 @@ function NotificationsContent() {
       return;
     }
     if (!n.related_to || n.related_to === "/tasks") return;
-    router.push(n.related_to);
+    if (!openLinkedCard(n.related_to)) router.push(n.related_to);
   };
 
   return (
     <div className="max-w-3xl space-y-4">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight text-gray-900 flex items-center gap-2">
             <Bell className="w-6 h-6 text-blue-600" />Уведомления
           </h1>
           <p className="text-sm text-gray-500 mt-1">
@@ -174,12 +176,12 @@ function NotificationsContent() {
           </button>
         </div>
       ) : notifications.length === 0 ? (
-        <div className="bg-white rounded-xl shadow-sm border p-12 text-center">
+        <div className="bg-card rounded-xl border p-12 text-center">
           <Bell className="w-8 h-8 mx-auto mb-2 text-gray-300" />
           <p className="text-sm text-gray-400">Уведомлений пока нет</p>
         </div>
       ) : (
-        <div className="bg-white rounded-xl shadow-sm border divide-y divide-gray-100">
+        <div className="bg-card rounded-xl border divide-y divide-gray-100">
           {notifications.map(n => (
             <div
               key={n.id}
@@ -189,7 +191,7 @@ function NotificationsContent() {
                 (n.is_read ? "hover:bg-gray-50" : "bg-blue-50/50 hover:bg-blue-50")
               }
             >
-              {!n.is_read && <span className="w-2 h-2 rounded-full bg-blue-500 mt-1.5 shrink-0" />}
+              <span aria-hidden="true" className={"w-2 h-2 rounded-full mt-1.5 shrink-0 " + (n.is_read ? "bg-transparent" : "bg-blue-500")} />
               <div className="flex-1 min-w-0">
                 <p className={"text-sm " + (n.is_read ? "text-gray-600" : "font-medium text-gray-900")}>{n.message}</p>
                 <p className="text-xs text-gray-400 mt-0.5">{formatTime(n.created_at)}</p>

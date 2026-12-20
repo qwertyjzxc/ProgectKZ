@@ -32,20 +32,20 @@ export async function GET(
     if (request.nextUrl.searchParams.get("section") === "linked-deal") {
       const matches = await Promise.all(Object.entries(DEAL_TABLE_MAP).map(async ([type, dealTable]) => {
         const { data, error } = await gate.supabase.from(dealTable)
-          .select("id,category,created_at,rental_start_date,rental_end_date,rental_released_at")
+          .select("id,category,address,created_at,rental_start_date,rental_end_date,rental_released_at")
           .eq("client_table", table).eq("client_id", id).in("completed", CLOSED_DEAL_STATUSES)
           .order("created_at", { ascending: false, nullsFirst: false }).order("id", { ascending: false })
-          .limit(1).maybeSingle();
+          .limit(20);
         if (error) throw new Error("Не удалось загрузить связанную сделку");
-        return data ? { ...data, href: dealListLink(type, data.category, data.id) } : null;
+        return (data ?? []).map(row => ({ ...row, href: dealListLink(type, row.category, row.id) }));
       }));
-      const latest = matches.filter(match => match !== null)
-        .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))[0];
+      const deals = matches.flat().sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+      const latest = deals[0];
       const deal = latest ? {
         href: latest.href, rental_start_date: latest.rental_start_date, rental_end_date: latest.rental_end_date,
         rental_released_at: latest.rental_released_at,
       } : null;
-      return NextResponse.json({ deal });
+      return NextResponse.json({ deal, deals });
     }
     const { data, error } = await serviceClient.from(table).select("*").eq("id", id).maybeSingle();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });

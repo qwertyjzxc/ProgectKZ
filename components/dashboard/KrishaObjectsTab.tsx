@@ -12,8 +12,10 @@ import KrishaObjectModal, { formatRemovedDate, krishaDealStatus, type KrishaObje
 import KrishaLinkForm from "@/components/dashboard/KrishaLinkForm";
 import SendToClientModal from "@/components/dashboard/SendToClientModal";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { useEscapeKey } from "@/lib/use-escape";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { propertyDisplayTitle } from "@/lib/property-title";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectOption } from "@/components/ui/select";
@@ -62,7 +64,7 @@ function ManageListingMenu({ item, busy, showLabel, onChange }: {
 function ListingRow({ item, onOpen, onPick, manage }: {
   item: KrishaObject; onOpen: () => void; onPick: () => void; manage?: ReactNode;
 }) {
-  const title = item.title || "Объявление №" + item.krisha_id;
+  const title = propertyDisplayTitle(item);
   const characteristics = [
     item.rooms, item.area, item.floor && item.floor + " эт.",
     item.complex_name && "ЖК " + item.complex_name.replace(/^ЖК\s*/i, ""),
@@ -74,14 +76,14 @@ function ListingRow({ item, onOpen, onPick, manage }: {
   const statusDate = formatRemovedDate(item.removed_at || item.last_seen_at);
 
   return (
-    <li className="grid gap-x-5 gap-y-3 px-4 py-4 sm:px-5 lg:grid-cols-[minmax(0,1fr)_9rem_17rem] lg:items-center">
+    <li className="relative cursor-pointer grid gap-x-5 gap-y-3 px-4 py-4 transition-colors hover:bg-gray-50 sm:px-5 lg:grid-cols-[minmax(0,1fr)_9rem_17rem] lg:items-center">
       <div className="flex min-w-0 items-start gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600">
           {item.prop_type ? <Building2 className="size-5" aria-hidden="true" /> : <Link2 className="size-5" aria-hidden="true" />}
         </span>
         <div className="min-w-0 space-y-1">
           <button type="button" onClick={onOpen}
-            className="block max-w-full text-left text-sm font-semibold text-foreground break-words hover:text-blue-600 hover:underline">
+            className="block max-w-full text-left text-sm font-semibold text-foreground break-words hover:text-blue-600 hover:underline after:absolute after:inset-0 after:z-[1] after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-blue-500">
             {title}
           </button>
           {(place || characteristics) && (
@@ -96,10 +98,10 @@ function ListingRow({ item, onOpen, onPick, manage }: {
         </div>
       </div>
       <div className="pl-[3.25rem] lg:pl-0">
-        <p className={cn("text-sm tabular-nums", price ? "font-semibold text-foreground dark:text-price" : "text-muted-foreground")}>{price || "Цена не указана"}</p>
+        <p className={cn("text-sm tabular-nums", price ? "text-base font-semibold tabular-nums text-foreground dark:text-price" : "text-muted-foreground")}>{price || "Цена не указана"}</p>
         {item.listing_updated && <p className="mt-0.5 text-xs text-muted-foreground">{item.listing_updated}</p>}
       </div>
-      <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+      <div className="flex flex-wrap items-center gap-2 lg:justify-end [&>button]:relative [&>button]:z-10 [&>a]:relative [&>a]:z-10">
         {status === "saved" && !dealStatus && <Button onClick={onPick} variant="outline" size="sm"
           aria-label={"В подборку: " + title} className="text-blue-600 hover:text-blue-700">
           <Plus className="size-4" /> В подборку
@@ -141,10 +143,12 @@ export default function KrishaObjectsTab() {
   }
   const [objectError, setObjectError] = useState<{ id: string; message: string }>();
   const [linkToPick, setLinkToPick] = useState("");
+  useEscapeKey(() => setPanel(null), panel === "add" && !linkToPick);
   const [picking, setPicking] = useState<KrishaObject | null>(null);
   const [taskFor, setTaskFor] = useState<KrishaObject | null>(null);
   const [notice, setNotice] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<KrishaObject | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<KrishaObject | null>(null);
   const [changing, setChanging] = useState(false);
   const [actionError, setActionError] = useState("");
 
@@ -281,6 +285,7 @@ export default function KrishaObjectsTab() {
     return <ManageListingMenu item={item} busy={changing} showLabel={showLabel} onChange={to => {
       setActionError("");
       if (to === "delete") setDeleteTarget(item);
+      else if (to === "inactive") setArchiveTarget(item);
       else void changeListing(item, to);
     }} />;
   }
@@ -295,7 +300,7 @@ export default function KrishaObjectsTab() {
     <div className="space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Krisha.kz</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Krisha.kz</h1>
           <p className="mt-1 text-sm text-muted-foreground">Объявления и подборки клиентов</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -311,14 +316,20 @@ export default function KrishaObjectsTab() {
         </div>
       </header>
 
-      <section id="krisha-add-link" hidden={panel !== "add"} className="rounded-xl border border-blue-200 bg-card px-4 py-4 sm:px-5">
-        {panel === "add" && (
-          <div className="max-w-2xl">
-            <KrishaLinkForm buttonLabel="Выбрать клиента" autoFocus clearOnSubmit={false} onAdd={setLinkToPick} />
-            <p className="mt-2 text-xs text-muted-foreground">Скопируйте адрес из объявления. После выбора клиента ссылка появится в его подборке.</p>
+      {panel === "add" && <div id="krisha-add-link" className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onMouseDown={e => { if (e.target === e.currentTarget) setPanel(null); }}>
+        <section role="dialog" aria-modal="true" aria-label="Добавить объявление" className="w-full max-w-lg overflow-hidden rounded-2xl border bg-card shadow-xl">
+          <header className="flex items-center justify-between border-b px-5 py-4"><h2 className="text-lg font-semibold">Добавить объявление</h2><Button size="icon" variant="ghost" aria-label="Закрыть" onClick={() => setPanel(null)}><X className="size-4" /></Button></header>
+          <div className="space-y-4 p-5">
+            <KrishaLinkForm buttonLabel="Сохранить" autoFocus onAddToClient={setLinkToPick} onAdd={async url => {
+              const res = await fetch("/api/objects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ krisha_url: url }) });
+              const data = await res.json();
+              if (!res.ok) throw new Error(data.error || "Не удалось добавить объявление");
+              setPanel(null); setMode("saved"); setPage(1); setQuery(""); reload(); setNotice("Объявление сохранено в каталоге CRM");
+            }} />
+            <p className="text-xs text-muted-foreground">Сохранённое объявление появится в каталоге. Его можно связать с клиентом или собственником позже.</p>
           </div>
-        )}
-      </section>
+        </section>
+      </div>}
       <section id="krisha-market-search" hidden={panel !== "search"}>
         {panel === "search" && <FilterPanel />}
       </section>
@@ -423,11 +434,13 @@ export default function KrishaObjectsTab() {
 
       {visibleObject && (
         <KrishaObjectModal key={visibleObject.krisha_id} item={visibleObject} onClose={closeSelected}
-          overlayOpen={!!picking || !!taskFor || !!deleteTarget} actionError={actionError}
+          overlayOpen={!!picking || !!taskFor || !!deleteTarget || !!archiveTarget} actionError={actionError}
           onSendToClient={setPicking} onCreateTask={setTaskFor} manage={manageListing(visibleObject, true)} />
       )}
+      <ConfirmDialog open={!!archiveTarget} title="Перенести объявление в архив?" message={archiveTarget ? propertyDisplayTitle(archiveTarget) : "Объявление исчезнет из активного каталога."}
+        confirmLabel="В архив" onCancel={() => setArchiveTarget(null)} onConfirm={() => { if (archiveTarget) void changeListing(archiveTarget, "inactive"); setArchiveTarget(null); }} />
       <ConfirmDialog open={!!deleteTarget} title="Удалить объявление?"
-        message={deleteTarget?.title || "Объявление Krisha №" + deleteTarget?.krisha_id}
+        message={deleteTarget ? propertyDisplayTitle(deleteTarget) : "Объявление Krisha"}
         hint="Удаление из CRM окончательное. Если объявление связано с другими записями, используйте архив."
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => {
@@ -447,7 +460,7 @@ export default function KrishaObjectsTab() {
         <AssignTaskModal clientName={"Объект Krisha №" + taskFor.krisha_id}
           context={{ table: "objects", id: String(taskFor.krisha_id) }} krishaListing={taskFor}
           defaultTitle={"Объект Krisha №" + taskFor.krisha_id}
-          defaultDescription={[taskFor.title, taskFor.address, krishaListingUrl(taskFor.krisha_id)].filter(Boolean).join("\n")}
+          defaultDescription={[propertyDisplayTitle(taskFor), krishaListingUrl(taskFor.krisha_id)].filter(Boolean).join("\n")}
           onClose={() => setTaskFor(null)} />
       )}
     </div>

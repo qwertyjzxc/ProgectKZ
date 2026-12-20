@@ -9,8 +9,14 @@ export async function propertyDetails(form: FormData, admin: boolean) {
   }
   if (form.has("deal_type")) {
     const value = form.get("deal_type")?.toString() || "";
-    if (!["", "arenda", "pokupka"].includes(value)) throw new Error("Выберите направление сделки");
+    if (!["", "arenda", "pokupka", "both"].includes(value)) throw new Error("Выберите направление сделки");
     fields.deal_type = value;
+    if (value === "both") {
+      const sale = Number(form.get("price"));
+      const rent = Number(form.get("rental_price"));
+      if (!Number.isFinite(sale) || sale <= 0 || !Number.isFinite(rent) || rent <= 0) throw new Error("Укажите цену продажи и ежемесячную стоимость аренды");
+      fields.rental_price = rent;
+    } else fields.rental_price = null;
   }
   if (form.has("video_url")) {
     const value = form.get("video_url")?.toString().trim() || "";

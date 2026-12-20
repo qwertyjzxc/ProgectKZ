@@ -7,13 +7,12 @@ import { useLinkedRecord } from "@/lib/use-linked-record";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { UserPlus, MoreHorizontal, Trash2, Edit3, Filter, X, Eye, Check, ChevronDown, Loader2, ArrowLeft, ListTodo, Square, CheckSquare } from "lucide-react";
+import { UserPlus, MoreHorizontal, Trash2, Edit3, Filter, Search, X, Eye, Check, ChevronDown, Loader2, ArrowLeft, ListTodo, Square, CheckSquare } from "lucide-react";
 import { getRentCategoryLabel, type RentCategory } from "@/components/RentCategorySelector";
 import Combobox from "@/components/Combobox";
 import DatePicker from "@/components/DatePicker";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { TableContact, TableWhatsApp } from "@/components/ui/table-people";
-import PillSettingsGear, { usePillVisibility } from "@/components/PillSettingsGear";
 import { formatMoney } from "@/lib/format";
 import { DEAL_DONE_STATUS } from "@/lib/client-status";
 import { formatBudgetRange } from "@/lib/budget-range";
@@ -85,11 +84,8 @@ const STATUS_PILLS: Record<string, { pill: string; dot: string }> = {
 };
 const STATUS_PILL_DEFAULT = { pill: "bg-gray-100 text-gray-600", dot: "bg-gray-400" };
 
-// Шапка: всё по центру (ТЗ), лёгкая, тонкая линия снизу. У WhatsApp-колонки и
-// колонки «Клиент» — sticky left (там же sticky-ячейки тела), поэтому свои
-// полные классы с одной z-плоскостью, без конфликтов с TH_BASE.
-const TH_STICKY_WA = "left-0 z-20 px-2";
-const TH_STICKY_CLIENT = "left-14 z-20";
+// Контакт остаётся видимым при горизонтальной прокрутке на широком экране.
+const TH_STICKY_CLIENT = "md:left-0 md:z-20";
 
 // Пустые значения — приглушённое «—» одного цвета во всех колонках
 const EMPTY = <span className="text-gray-400">—</span>;
@@ -112,33 +108,6 @@ const CLIENT_STATUSES = [
 ];
 
 import { getInitials } from "@/lib/client-types";
-
-const STATUS_STAT_COLORS: Record<string, string> = {
-  "Новый Клиент": "text-sky-600",
-  "Запрос уточняется": "text-cyan-600",
-  "Подбор объектов": "text-blue-600",
-  "Варианты отправлены": "text-indigo-600",
-  "Просмотр": "text-violet-600",
-  "Переговоры": "text-amber-600",
-  "Подготовка к сделке": "text-orange-600",
-  "Сделка в процессе": "text-yellow-600",
-  "Сделка завершена": "text-green-600",
-  "Заморожен": "text-blue-600",
-  "Приостановлен": "text-gray-500",
-  "Закрыт без сделки": "text-red-500",
-  // старые статусы из данных — чтобы не были чёрными
-  "В процессе": "text-yellow-600",
-  "Завершено": "text-green-600",
-  "Отказ": "text-red-500",
-  "Заморожено": "text-blue-600",
-  "Подписание договора": "text-indigo-600",
-  "Оплата": "text-cyan-600",
-  "VIP Клиент": "text-amber-600",
-  "Перспективный": "text-emerald-600",
-  "Думает": "text-orange-600",
-  "Проблемный": "text-rose-600",
-  "Без статуса": "text-gray-400",
-};
 
 const CATEGORY_LABELS: Record<string, string> = {
   arenda: "Аренда",
@@ -236,7 +205,8 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const [deleting, setDeleting] = useState(false);
   const dragRef = useRef(false);
 
-  const hasActiveFilters = filterName || filterCompleted || filterDistrict || filterBroker || filterRooms || filterJk || filterAddress || filterAreaMin || filterAreaMax || filterAmountMin || filterAmountMax || filterDateFrom || filterDateTo;
+  const hasAdvancedFilters = filterName || filterDistrict || filterBroker || filterRooms || filterJk || filterAddress || filterAreaMin || filterAreaMax || filterAmountMin || filterAmountMax || filterDateFrom || filterDateTo;
+  const hasActiveFilters = hasAdvancedFilters || filterCompleted;
 
   const resetAllFilters = () => {
     setFilterName("");
@@ -471,6 +441,12 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     delete distinctsCache[category];
   }, [category]);
 
+  useEffect(() => {
+    const refresh = () => { invalidateClientsCache(); void loadAll(true, 0); };
+    window.addEventListener("crm-task-created", refresh);
+    return () => window.removeEventListener("crm-task-created", refresh);
+  }, [invalidateClientsCache, loadAll]);
+
   // Опции фильтров Район/ЖК, пока список грузится (отдельный запрос, кэш на категорию)
   useEffect(() => {
     loadDistincts();
@@ -506,8 +482,9 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       .filter(s => s.trim() !== "" && isNaN(Number(s)));
   }, [statusCounts.byType]);
 
-  const pillVis = usePillVisibility("clients");
-  const visibleStatuses = clientStatusList.filter(s => !pillVis.hidden.includes(s) || filterCompleted === s);
+  const statusOptions = [...new Set([...clientStatusList, ...CLIENT_STATUSES, "Без статуса", ...(filterCompleted ? [filterCompleted] : [])])];
+  const statusFacet = statusCounts.byStatusAll ?? statusCounts.byType;
+  const selectedStatusCount = filterCompleted ? (statusFacet[filterCompleted === "Без статуса" ? "" : filterCompleted] ?? 0) : (totalAll ?? totalCount);
 
   const handleAdd = async (data: ClientFormData) => {
     setShowAdd(false);
@@ -609,54 +586,79 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
         </div>
       )}
       {/* Header */}
-      <div className="mb-4 flex items-center justify-between">
-        <div>
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
           {onBack && (
-            <button onClick={onBack} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium mb-2 rounded-lg border border-gray-300 bg-white text-gray-700 shadow-sm hover:border-blue-500 hover:text-blue-600 hover:bg-blue-50 transition-all">
+            <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm mb-2 rounded-md text-gray-500 hover:text-blue-600 focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors">
               <ArrowLeft className="w-4 h-4" />Назад к категориям
             </button>
           )}
-          <h1 className="text-xl font-bold text-gray-900">Клиенты · {categoryLabel}{propertyType ? " · " + getRentCategoryLabel(propertyType, category) : ""}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Клиенты · {categoryLabel}{propertyType ? " · " + getRentCategoryLabel(propertyType, category) : ""}</h1>
         </div>
-        <Button className="gap-2 bg-blue-600 hover:bg-blue-700" onClick={() => setShowAdd(true)}>
+        <Button variant="blue" className="gap-2" onClick={() => setShowAdd(true)}>
           <UserPlus className="w-4 h-4" />Добавить клиента
         </Button>
       </div>
 
       {/* Search + Filters bar */}
-      <div className="flex flex-col sm:flex-row gap-2 mb-3">
-        <div className="relative flex-1">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 mb-3">
+        <div className="relative min-w-0 basis-full sm:basis-0 sm:flex-1">
           <Input
+            aria-label="Поиск клиентов"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder="Поиск по имени, телефону, району, брокеру..."
             className="pl-10 h-9 text-sm bg-white"
           />
-          <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
         </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger aria-label="Фильтр по статусу клиента" className={"flex h-9 min-w-0 max-w-full items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-blue-500 " + (filterCompleted ? "border-blue-200 bg-blue-50 text-blue-700" : "border-gray-200 bg-card text-gray-700 hover:bg-gray-50")}>
+            {filterCompleted && <span aria-hidden="true" className={"size-2 shrink-0 rounded-full " + (STATUS_PILLS[filterCompleted] || STATUS_PILL_DEFAULT).dot} />}
+            <span className="max-w-[11rem] truncate">{filterCompleted || "Все статусы"}</span>
+            <span className="shrink-0 rounded-md bg-gray-100 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{selectedStatusCount}</span>
+            <ChevronDown className="size-3.5 shrink-0 text-gray-500" aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-72 max-w-[calc(100vw-1.5rem)] max-h-[min(28rem,70dvh)] overflow-y-auto">
+            <DropdownMenuItem onClick={() => setFilterCompleted("")} className={filterCompleted === "" ? "bg-blue-50 text-blue-700 font-medium" : ""}>
+              <span className="w-4 shrink-0">{filterCompleted === "" && <Check className="size-4" />}</span>
+              <span className="flex-1">Все клиенты</span>
+              <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{totalAll ?? totalCount}</span>
+            </DropdownMenuItem>
+            {statusOptions.map(status => (
+              <DropdownMenuItem key={status} onClick={() => setFilterCompleted(status === filterCompleted ? "" : status)} className={status === filterCompleted ? "bg-blue-50 text-blue-700 font-medium" : ""}>
+                <span aria-hidden="true" className="grid w-4 shrink-0 place-items-center">
+                  {status === filterCompleted ? <Check className="size-4" /> : <span className={"size-2 rounded-full " + (STATUS_PILLS[status] || STATUS_PILL_DEFAULT).dot} />}
+                </span>
+                <span className="min-w-0 flex-1 break-words">{status}</span>
+                <span className="shrink-0 rounded-md bg-gray-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{statusFacet[status === "Без статуса" ? "" : status] ?? 0}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
-          variant={showFilters || hasActiveFilters ? "default" : "outline"}
-          size="sm"
+          variant={showFilters || hasAdvancedFilters ? "blue" : "outline"}
+          aria-expanded={showFilters}
           onClick={() => setShowFilters(!showFilters)}
-          className="gap-1"
+          className="gap-1.5"
         >
           <Filter className="w-4 h-4" />
           Фильтры
-          {hasActiveFilters && <span className="ml-1 w-2 h-2 rounded-full bg-blue-500" />}
+          {hasAdvancedFilters && <span className="ml-1 w-2 h-2 rounded-full bg-current" aria-label="Есть активные фильтры" />}
         </Button>
-        <Button variant={showArchive ? "default" : "outline"} size="sm"
+        <Button variant={showArchive ? "blue" : "outline"} aria-pressed={showArchive}
           onClick={() => setShowArchive(value => !value)}>{showArchive ? "Включая архив" : "Показать архив"}</Button>
         {isAdmin && !deleteMode ? (
-          <Button variant="outline" size="sm" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} className="gap-1 text-red-600 hover:text-red-700">
+          <Button variant="outline" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} className="gap-1.5 text-gray-600 hover:text-red-700">
             <Trash2 className="w-4 h-4" />Архивировать
           </Button>
         ) : isAdmin && deleteMode ? (
           <>
-            <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={selectedIds.size === 0 || deleting} className="gap-1">
+            <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={selectedIds.size === 0 || deleting} className="gap-1">
               {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
               В архив ({selectedIds.size})
             </Button>
-            <Button variant="ghost" size="sm" onClick={exitDeleteMode} className="gap-1 text-gray-500">
+            <Button variant="ghost" onClick={exitDeleteMode} className="gap-1 text-gray-500">
               <X className="w-4 h-4" />Отмена
             </Button>
           </>
@@ -666,37 +668,13 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       {deleteMode && (
         <div className="mb-4 flex items-center gap-2 text-xs text-gray-500 bg-blue-50/60 border border-blue-100 rounded-lg px-3 py-2">
           <CheckSquare className="w-4 h-4 text-blue-500 shrink-0" />
-          Режим удаления: правый клик — выделить строку, зажмите левую кнопку и скролльте — выделить несколько
+          Выберите клиентов флажками в последнем столбце таблицы. Затем нажмите «В архив».
         </div>
       )}
 
       {/* Filter panel */}
       {showFilters && (
         <div className="mb-4 p-4 bg-white rounded-xl border shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider w-20 shrink-0">Статус</span>
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { value: "", label: "Все" },
-                ...CLIENT_STATUSES.map(s => ({ value: s, label: s })),
-              ].map(opt => (
-                <button
-                  key={opt.value}
-                  onClick={() => setFilterCompleted(opt.value)}
-                  className={
-                    "px-3 py-1.5 rounded-full text-xs font-medium border transition-all " +
-                    (filterCompleted === opt.value
-                      ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                      : "bg-white text-gray-600 border-gray-200 hover:border-gray-300 hover:bg-gray-50")
-                  }
-                >
-                  {opt.label}
-                  {filterCompleted === opt.value && <Check className="w-3 h-3 inline ml-1" />}
-                </button>
-              ))}
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Клиент</label>
@@ -754,46 +732,6 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
         </div>
       )}
 
-      {/* Stats — клик по статусу фильтрует таблицу, повторный клик снимает */}
-<div className="flex flex-wrap items-center gap-1.5 mb-3">
-        <PillSettingsGear statuses={clientStatusList} hidden={pillVis.hidden} onToggle={pillVis.toggle} onReset={pillVis.reset} />
-        <button
-          type="button"
-          onClick={() => setFilterCompleted("")}
-          title="Снять фильтр по статусу"
-          className="flex items-center gap-1.5 rounded-full bg-blue-600 text-white px-3 py-1 text-xs font-medium hover:bg-blue-700 transition-colors"
-        >
-          <span>Всего</span>
-          <span className="font-bold">{totalAll ?? totalCount}</span>
-        </button>
-        {visibleStatuses.map(s => {
-          // Счётчики пилюль — из byStatusAll (все фильтры, включая брокера,
-          // кроме самого статуса). Пока RPC старый (byStatusAll null) —
-          // fallback на byType (scope вкладки без фильтров).
-          const facet = statusCounts.byStatusAll ?? statusCounts.byType;
-          const count = s === "Без статуса" ? (facet[""] ?? 0) : (facet[s] ?? 0);
-          const active = filterCompleted === s;
-          return (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setFilterCompleted(active ? "" : s)}
-              title={active ? "Снять фильтр" : "Показать только «" + s + "»"}
-              className={
-                "flex items-center gap-1.5 rounded-full px-3 py-1 text-xs transition-colors "
-                + (active
-                  ? "bg-blue-50 border border-blue-300 text-blue-700 font-medium"
-                  : "bg-white border border-gray-200 text-gray-500 hover:border-blue-200 hover:text-gray-800")
-              }
-            >
-              <span className="w-2 h-2 rounded-full bg-gray-300"></span>
-              <span>{s}</span>
-              <span className={"font-bold " + (STATUS_STAT_COLORS[s] || "text-gray-900")}>{count}</span>
-            </button>
-          );
-        })}
-      </div>
-
       {/* Loading / Error — скелетон только на холодном монте; при смене
           фильтра старые строки остаются (keepPreviousData), сверху — «Обновление…» */}
       {loading && clients.length === 0 && (
@@ -812,7 +750,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       {/* Clients table */}
       {(clients.length > 0 || (!loading && !error)) && (
         <TableFrame footer={
-            <div className="border-t bg-gray-50/50 px-4 py-2.5 text-xs text-gray-400 flex items-center justify-between rounded-b-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-card px-4 py-3 text-xs text-gray-600 rounded-b-xl">
             <span>
               Показано: {clients.length} из {totalCount}
               {loading && clients.length > 0 && <span className="ml-2 text-blue-500">Обновление…</span>}
@@ -833,35 +771,27 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
             </div>
           </div>
           }>
-          <DataTable className="table-fixed min-w-[1080px]">
+          <DataTable className="table-fixed min-w-[1040px] text-left [&_thead_th]:normal-case [&_thead_th]:text-xs [&_thead_th]:tracking-normal">
             <colgroup>
-              <col className="w-14" />
-              <col className="w-[16%]" />
-              {showRoomsCol && <col className="w-[6%]" />}
-              <col className="w-[8%]" />
-              <col className="w-[13%]" />
+              <col className="w-[22%]" />
+              <col className="w-[19%]" />
               <col className="w-[11%]" />
-              <col className="w-[10%]" />
-              <col className="w-[12%]" />
-              <col className="w-[8%]" />
-              <col className="w-[10%]" />
-              <col className="w-[4%]" />
+              <col className="w-[14%]" />
+              <col className="w-[17%]" />
+              <col className="w-[13%]" />
+              <col className="w-12" />
             </colgroup>
             <thead>
               <tr>
-                <th className={TH_STICKY_WA}></th>
-                <th className={TH_STICKY_CLIENT}>Клиент</th>
-                {showRoomsCol && <th>Комнат</th>}
-                <th>Площадь</th>
-                <th>Район / ЖК</th>
-                <th>Бюджет, ₸</th>
-                <th>Брокер</th>
-                <th>Следующее действие</th>
-                <th>Дата обращения</th>
-                <th>Статус</th>
-                <th>
+                <th scope="col" className={TH_STICKY_CLIENT}>Клиент</th>
+                <th scope="col">Запрос</th>
+                <th scope="col">Бюджет, ₸</th>
+                <th scope="col">Статус</th>
+                <th scope="col">Следующее действие</th>
+                <th scope="col">Брокер / Обращение</th>
+                <th scope="col" aria-label="Действия" className="text-center">
                   {deleteMode && (
-                    <button onClick={handleSelectAll} className="text-gray-400 hover:text-blue-600 transition-colors" title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
+                    <button onClick={handleSelectAll} className="text-gray-600 hover:text-blue-600 transition-colors" aria-label={allVisibleSelected ? "Снять выделение" : "Выделить все"} title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
                       {allVisibleSelected ? <CheckSquare className="w-4 h-4 text-blue-600" /> : <Square className="w-4 h-4" />}
                     </button>
                   )}
@@ -871,10 +801,10 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
             <tbody>
               {clients.length === 0 && (
                 <tr>
-                  <td colSpan={showRoomsCol ? 11 : 10} className="px-6 py-16 text-center text-gray-400">
+                  <td colSpan={7} className="px-6 py-16 text-center text-gray-400">
                     <p className="text-lg">Нет клиентов</p>
-                    <p className="text-sm mt-1">{totalCount === 0 ? "Нажмите «Добавить клиента»" : "Попробуйте изменить фильтры"}</p>
-                    {totalCount > 0 && (
+                    <p className="text-sm mt-1">{hasActiveFilters || searchQuery ? "Попробуйте изменить фильтры или поисковый запрос" : "Нажмите «Добавить клиента»"}</p>
+                    {(hasActiveFilters || searchQuery) && (
                       <button onClick={resetAllFilters} className="mt-2 text-blue-500 hover:text-blue-600 text-sm">Сбросить фильтры</button>
                     )}
                   </td>
@@ -891,77 +821,79 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                     // Без transition-colors: строка и sticky-колонки подсвечиваются
                     // в одном кадре; с плавным переходом они «разъезжались» на два блока
                     "cursor-pointer border-b border-gray-100 group " +
-                    (selectedIds.has(c.id) ? "bg-red-50 hover:bg-red-100 " : "hover:bg-blue-50 ")
+                    (selectedIds.has(c.id) ? "bg-red-50 hover:bg-red-100 " : "hover:bg-gray-50 ")
                   }
                 >
-                  <td className={"sticky left-0 z-[5] px-2 py-2.5 text-center " + (selectedIds.has(c.id) ? "bg-red-50 group-hover:bg-inherit!" : "bg-white group-hover:bg-inherit!")} onClick={e => e.stopPropagation()}>
-                    <TableWhatsApp phone={c.phone} masked={c.phone_masked} />
+                  <td className={"md:sticky md:left-0 md:z-[5] md:border-r md:border-gray-100 " + (selectedIds.has(c.id) ? "bg-red-50 group-hover:bg-red-100" : "bg-card group-hover:bg-gray-50")}>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <div className="min-w-0 flex-1 [&>div]:justify-start">
+                        {deleteMode ? <TableContact name={c.name} phone={c.phone} masked={c.phone_masked} /> : (
+                          <button type="button" className="block w-full min-w-0 rounded-md text-left focus-visible:ring-2 focus-visible:ring-blue-500 [&>div]:justify-start" aria-label={"Открыть клиента " + (c.name || "Без имени")} onClick={e => { e.stopPropagation(); setViewClient(c); }}>
+                            <TableContact name={c.name} phone={c.phone} masked={c.phone_masked} />
+                          </button>
+                        )}
+                      </div>
+                      <div className="shrink-0" onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
+                        <TableWhatsApp phone={c.phone} masked={c.phone_masked} />
+                      </div>
+                    </div>
                   </td>
-                  <td className={"sticky left-14 z-[5] px-3 py-2.5 " + (selectedIds.has(c.id) ? "bg-red-50 group-hover:bg-inherit!" : "bg-white group-hover:bg-inherit!")}>
-                    <TableContact name={c.name} phone={c.phone} masked={c.phone_masked} />
+                  <td>
+                    <div className="min-w-0 space-y-1">
+                      <p className="break-words text-sm font-medium text-gray-800 leading-snug" title={[c.district, c.jk].filter(Boolean).join(" · ")}>
+                        {[c.district, c.jk].filter(Boolean).join(" · ") || "—"}
+                      </p>
+                      <p className="flex flex-wrap items-center gap-x-1.5 text-xs leading-snug text-gray-500">
+                        {showRoomsCol && c.rooms && <span title={c.rooms}>Комнат: {c.rooms}</span>}
+                        {showRoomsCol && c.rooms && areaLabel(c) && <span aria-hidden="true">·</span>}
+                        {areaLabel(c) && <span title={areaLabel(c)}>{areaLabel(c)}</span>}
+                        {!areaLabel(c) && !(showRoomsCol && c.rooms) && <span>—</span>}
+                      </p>
+                    </div>
                   </td>
-                  {showRoomsCol && (
-                    <td className="text-center">
-                      {c.rooms ? (
-                        <span className="inline-flex items-center max-w-full px-[9px] py-[2px] rounded-[7px] border border-gray-200 bg-gray-50 text-[12.5px] font-medium text-gray-700">
-                          <span className="truncate" title={c.rooms}>{c.rooms}</span>
-                        </span>
-                      ) : EMPTY}
-                    </td>
-                  )}
-                  <td className="text-center text-sm text-gray-500 whitespace-nowrap" title={areaLabel(c)}>
-                    {areaLabel(c) || EMPTY}
-                  </td>
-                  <td className="text-center text-[13px] text-gray-500">
-                    <span className="block truncate" title={[c.district, c.jk].filter(Boolean).join(" · ")}>
-                      {[c.district, c.jk].filter(Boolean).join(" · ") || "—"}
-                    </span>
-                  </td>
-                  <td className="text-center text-sm text-gray-800 whitespace-nowrap" onClick={e => e.stopPropagation()} title={formatBudgetRange(c.amount_min ?? null, c.amount ?? null)}>
+                  <td onClick={e => e.stopPropagation()} title={formatBudgetRange(c.amount_min ?? null, c.amount ?? null)}>
                     {budgetCompact(c.amount_min, c.amount) ? (
-                      <>
-                        <span className="font-medium tabular-nums dark:text-price">{budgetCompact(c.amount_min, c.amount)}</span>
-                        <span className="text-[11px] text-gray-400 ml-0.5 dark:text-price">₸</span>
-                      </>
-                    ) : EMPTY}
-                    {c.archived_at && <span className="ml-1 rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-600">Архив</span>}
-                  </td>
-                  <td className="text-center">
-                    {c.broker ? (
-                      <span className="inline-flex items-center justify-center gap-1.5 min-w-0" title={c.broker}>
-                        <span className="w-6 h-6 rounded-full bg-gray-100 border border-gray-200 text-[9px] font-semibold text-gray-500 shrink-0 flex items-center justify-center">{getInitials(c.broker)}</span>
-                        <span className="text-[13px] text-gray-500 truncate">{c.broker}</span>
-                      </span>
+                      <span className="text-sm leading-snug font-semibold tabular-nums text-gray-900 dark:text-price">{budgetCompact(c.amount_min, c.amount)} <span className="text-xs font-medium text-gray-500 dark:text-price">₸</span></span>
                     ) : EMPTY}
                   </td>
-                  <td className="text-center" onClick={e => e.stopPropagation()}>
+                  <td onClick={e => e.stopPropagation()}>
+                    <div className="flex flex-col items-start gap-1">
+                      {c.completed ? (
+                        (() => {
+                          const p = STATUS_PILLS[c.completed] || STATUS_PILL_DEFAULT;
+                          return (
+                            <span className={"inline-flex max-w-full items-start gap-1.5 rounded-md px-2 py-1 text-xs leading-snug font-medium " + p.pill}>
+                              <span aria-hidden="true" className={"mt-[5px] size-1.5 shrink-0 rounded-full " + p.dot} />
+                              <span className="break-words">{c.completed}</span>
+                            </span>
+                          );
+                        })()
+                      ) : EMPTY}
+                      {c.archived_at && <span className="text-xs text-gray-500">Архив</span>}
+                    </div>
+                  </td>
+                  <td onClick={e => e.stopPropagation()}>
                     {c.next_action ? (
-                      <div className="min-w-0" title={c.next_action.title + (c.next_action.due_date ? " · " + dueLabel(c.next_action.due_date) : "")}>
-                        <p className="text-[13px] text-gray-800 truncate">{c.next_action.title}</p>
-                        {c.next_action.due_date && <p className="text-[11px] text-gray-400 tabular-nums">{dueLabel(c.next_action.due_date)}</p>}
+                      <div className="min-w-0 space-y-1" title={c.next_action.title + (c.next_action.due_date ? " · " + dueLabel(c.next_action.due_date) : "")}>
+                        <p className="break-words text-sm leading-snug font-medium text-gray-800">{c.next_action.title}</p>
+                        {c.next_action.due_date && <p className="text-xs text-gray-500 tabular-nums">{dueLabel(c.next_action.due_date)}</p>}
                       </div>
                     ) : (
-                      <>
-                        <span className="text-xs text-gray-400 group-hover:hidden">—</span>
-                        <button type="button" onClick={() => setAssignClient(c)} className="hidden group-hover:inline text-xs text-gray-400 hover:text-blue-600 transition-colors">
-                          + Назначить
-                        </button>
-                      </>
+                      <button type="button" onClick={() => setAssignClient(c)} className="rounded-md py-1.5 text-xs font-medium text-blue-600 hover:underline focus-visible:ring-2 focus-visible:ring-blue-500">
+                        + Назначить задачу
+                      </button>
                     )}
                   </td>
-                  <td className="text-center text-[13px] text-gray-500 whitespace-nowrap tabular-nums">{c.date || "—"}</td>
-                  <td className="text-center whitespace-nowrap" onClick={e => e.stopPropagation()}>
-                    {c.completed ? (
-                      (() => {
-                        const p = STATUS_PILLS[c.completed] || STATUS_PILL_DEFAULT;
-                        return (
-                          <span className={"inline-flex items-center gap-1.5 rounded-full px-[11px] py-[4px] text-[12.5px] font-medium " + p.pill}>
-                            <span className={"w-1.5 h-1.5 rounded-full shrink-0 " + p.dot} />
-                            {c.completed}
-                          </span>
-                        );
-                      })()
-                    ) : EMPTY}
+                  <td>
+                    <div className="space-y-1">
+                      {c.broker ? (
+                        <span className="flex items-center gap-1.5 min-w-0" title={c.broker}>
+                          <span aria-hidden="true" className="size-6 rounded-full bg-gray-100 text-[9px] font-semibold text-gray-600 shrink-0 grid place-items-center">{getInitials(c.broker)}</span>
+                          <span className="min-w-0 break-words text-xs font-medium text-gray-700">{c.broker}</span>
+                        </span>
+                      ) : EMPTY}
+                      <p className="text-xs text-gray-500 tabular-nums" title="Дата обращения">{c.date || "—"}</p>
+                    </div>
                   </td>
                   <td className="px-1 text-center" onClick={e => e.stopPropagation()}>
                     {deleteMode ? (
@@ -969,13 +901,15 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                         onPointerDown={e => e.stopPropagation()}
                         onContextMenu={e => e.stopPropagation()}
                         onClick={e => { e.stopPropagation(); toggleSelect(c.id); }}
-                        className="text-gray-500 hover:text-blue-600 transition-colors"
+                        aria-label={(selectedIds.has(c.id) ? "Снять выделение: " : "Выделить: ") + (c.name || "клиент")}
+                        aria-pressed={selectedIds.has(c.id)}
+                        className="inline-flex size-9 items-center justify-center rounded-md text-gray-500 hover:text-blue-600 focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
                       >
                         {selectedIds.has(c.id) ? <CheckSquare className="w-4 h-4 text-red-500" /> : <Square className="w-4 h-4" />}
                       </button>
                     ) : (
                       <DropdownMenu>
-                        <DropdownMenuTrigger className="inline-flex shrink-0 items-center justify-center rounded-[min(var(--radius-md),12px)] border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none hover:bg-gray-100 hover:text-gray-700 size-[30px] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
+                        <DropdownMenuTrigger aria-label={"Действия с клиентом " + (c.name || "Без имени")} className="inline-flex shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-blue-500 size-8">
                           <MoreHorizontal className="w-4 h-4" />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-44">

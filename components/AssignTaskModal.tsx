@@ -9,10 +9,11 @@ import AssigneePicker from "@/components/AssigneePicker";
 import { useEscapeKey } from "@/lib/use-escape";
 import type { TaskContext } from "@/lib/task-context";
 
-export default function AssignTaskModal({ clientName, clientId, clientTable, context, krishaListing, defaultTitle = "", defaultDescription = "", onClose }: {
+export default function AssignTaskModal({ clientName, clientId, clientTable, context, krishaListing, defaultTitle = "", defaultDescription = "", onClose, onCreated }: {
   clientName: string; clientId?: number; clientTable?: string; context?: TaskContext;
   krishaListing?: object;
   defaultTitle?: string; defaultDescription?: string; onClose: () => void;
+  onCreated?: () => Promise<void>;
 }) {
   useEscapeKey(onClose);
   const [title, setTitle] = useState(defaultTitle);
@@ -26,7 +27,7 @@ export default function AssignTaskModal({ clientName, clientId, clientTable, con
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim()) { setError("Укажите название задачи"); return; }
     setLoading(true);
     setError(null);
     try {
@@ -50,6 +51,7 @@ export default function AssignTaskModal({ clientName, clientId, clientTable, con
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Ошибка создания задачи");
       setSaved(true);
+      await onCreated?.();
       window.dispatchEvent(new Event("crm-task-created"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ошибка создания задачи");
@@ -59,34 +61,37 @@ export default function AssignTaskModal({ clientName, clientId, clientTable, con
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl border" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-4 border-b">
-          <h2 className="text-lg font-bold">Назначить задачу</h2>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="bg-card rounded-xl sm:rounded-2xl shadow-xl w-full max-w-3xl max-h-[100dvh] sm:max-h-[92dvh] overflow-y-auto border" onClick={e => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 flex items-center justify-between p-4 border-b bg-card">
+          <h2 className="text-lg font-semibold tracking-tight">Назначить задачу</h2>
+          <Button variant="ghost" size="icon" aria-label="Закрыть окно" onClick={onClose}><X className="w-4 h-4" /></Button>
         </div>
         {saved ? (
           <div className="p-8 text-center">
             <CheckCircle2 className="w-12 h-12 text-green-500 mx-auto mb-3" />
             <p className="text-lg font-semibold text-gray-900">Задача создана</p>
             <p className="text-sm text-gray-500 mt-1">Задача по клиенту «{clientName}» добавлена</p>
-            <Button className="mt-5 bg-blue-600" onClick={onClose}>Готово</Button>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              {!onCreated && <Button variant="outline" onClick={() => { setTitle(defaultTitle); setDescription(defaultDescription); setDue(""); setPriority("Средний"); setAssigneeIds([]); setError(null); setSaved(false); }}>Добавить ещё</Button>}
+              <Button variant="blue" onClick={onClose}>Готово</Button>
+            </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="p-4 space-y-3">
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-gray-50/50 p-4 sm:p-5">
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Клиент</label>
               <Input value={clientName} readOnly className="text-sm bg-gray-50" />
             </div>
             <div>
-              <label className="text-xs text-gray-500 mb-1 block">Название задачи</label>
-              <Input value={title} onChange={e => setTitle(e.target.value)} placeholder="Например: показать объект" required className="text-sm" />
+              <label className="text-xs text-gray-500 mb-1 block">Название задачи *</label>
+              <Input value={title} onChange={e => setTitle(e.target.value)} placeholder="Например: показать объект" aria-required="true" className="text-sm" />
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Описание</label>
               <textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Дополнительные детали задачи..." rows={2} className="w-full rounded-lg border px-3 py-2 text-sm resize-y outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500" />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-xs text-gray-500 mb-1 block">Выполнить до</label>
                 <DatePicker aria-label="Срок выполнения" withTime value={due} onChange={setDue} />
@@ -105,10 +110,10 @@ export default function AssignTaskModal({ clientName, clientId, clientTable, con
               <label className="text-xs text-gray-500 mb-1 block">Ответственные</label>
               <AssigneePicker value={assigneeIds} onChange={setAssigneeIds} />
             </div>
-            {error && <p className="text-sm text-red-600">{error}</p>}
-            <div className="flex justify-end gap-2 pt-2">
+            {error && <p role="alert" className="sm:col-span-2 rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+            <div className="sticky bottom-0 z-10 -mx-4 -mb-4 sm:-mx-5 sm:-mb-5 sm:col-span-2 flex flex-wrap justify-end gap-2 border-t bg-card p-4 sm:px-5">
               <Button variant="outline" type="button" onClick={onClose} size="sm">Отмена</Button>
-              <Button type="submit" size="sm" className="bg-blue-600" disabled={loading}>
+              <Button type="submit" variant="blue" disabled={loading}>
                 <Save className="w-3.5 h-3.5 mr-1" />{loading ? "Сохранение..." : "Добавить"}
               </Button>
             </div>

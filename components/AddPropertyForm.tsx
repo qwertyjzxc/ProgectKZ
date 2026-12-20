@@ -12,9 +12,14 @@ import { SHYMKENT_DISTRICTS } from "@/lib/shymkent";
 import type { ActivityEntry } from "@/lib/activity";
 import { getInitials } from "@/lib/client-types";
 import { useProfile } from "@/lib/profile-context";
-import { ImagePlus, Loader2, CheckCircle, AlertCircle, History, Trash2 } from "lucide-react";
+import { ImagePlus, Loader2, CheckCircle, AlertCircle, History, Trash2, X } from "lucide-react";
 import MoneyInput from "@/components/MoneyInput";
 import FileUploader, { type AttachmentFile } from "@/components/FileUploader";
+import RecordPicker from "@/components/RecordPicker";
+import { OwnerEditor } from "@/components/dashboard/OwnersWorkspace";
+import { ownerListLink } from "@/lib/notify-links";
+import { propertyDisplayTitle } from "@/lib/property-title";
+import { LinkedRecordLink } from "@/components/LinkedCardNavigation";
 
 function formatDateTime(dateStr: string): string {
   const d = new Date(dateStr);
@@ -28,6 +33,7 @@ export interface Property {
   id: string;
   title?: string;
   price?: number;
+  rental_price?: number | null;
   rooms?: number | null;
   address?: string;
   district?: string;
@@ -51,12 +57,14 @@ export interface Property {
   video_url?: string;
   documents?: string;
   broker_id?: number | null;
+  crm_owner_id?: number | null;
+  crm_owner_table?: string | null;
 }
 
-export default function AddPropertyForm({ property, onSuccess }: { property?: Property; onSuccess?: () => void }) {
+export default function AddPropertyForm({ property, onSuccess, onClose }: { property?: Property; onSuccess?: () => void; onClose?: () => void }) {
   const isEdit = !!property;
-  const [title, setTitle] = useState(property?.title || "");
   const [price, setPrice] = useState(property?.price ? String(property.price) : "");
+  const [rentalPrice, setRentalPrice] = useState(property?.rental_price ? String(property.rental_price) : "");
   const [propType, setPropType] = useState(property?.property_type || "");
   const [rooms, setRooms] = useState(property?.rooms ? String(property.rooms) : "");
   const [address, setAddress] = useState(property?.address || "");
@@ -75,8 +83,17 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
   const [contacts, setContacts] = useState(property?.contacts || "");
   const [desc, setDesc] = useState(property?.description || "");
   const [direction, setDirection] = useState(property?.deal_type || "");
+  const changeDirection = (value: string) => {
+    if (direction === "arenda" && value === "both") { setRentalPrice(price); setPrice(""); }
+    if (direction === "both" && value === "arenda") setPrice(rentalPrice);
+    setDirection(value);
+  };
+  const occupiedDual = property?.deal_type === "both" && property.status === "Сдано";
   const [video, setVideo] = useState(property?.video_url || "");
   const [brokerId, setBrokerId] = useState(property?.broker_id ? String(property.broker_id) : "");
+  const [owner, setOwner] = useState<{ id: number; name: string } | null>(null);
+  const [ownerPicker, setOwnerPicker] = useState(false);
+  const [ownerEditor, setOwnerEditor] = useState(false);
   const [documents, setDocuments] = useState<AttachmentFile[]>(() => {
     try {
       const value = JSON.parse(property?.documents || "[]");
@@ -155,21 +172,30 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
     setRemovePhoto(null);
   };
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault(); if (!title || !price) return;
+  const [confirmStatus, setConfirmStatus] = useState(false);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const missing = [(!price.trim() || Number(price) <= 0) && (direction === "both" ? "цену продажи" : "цену"), direction === "both" && (!rentalPrice.trim() || Number(rentalPrice) <= 0) && "стоимость аренды"].filter(Boolean);
+    if (missing.length) { setStatus("error"); setMsg("Заполните: " + missing.join(", ")); return; }
+    if (isEdit && property?.status && property.status !== propStatus) { setConfirmStatus(true); return; }
+    void saveProperty();
+  };
+  const saveProperty = async () => {
     setLoading(true); setStatus("idle");
     const fd = new FormData();
-    fd.append("title",title);fd.append("price",price);fd.append("property_type",propType);fd.append("rooms",rooms);
+    fd.append("price",price);fd.append("property_type",propType);fd.append("rooms",rooms);
     fd.append("address",address);fd.append("district",district);fd.append("city",city);fd.append("building_type",bType);
     fd.append("complex_name",complex);fd.append("year_built",year);fd.append("area",area);
     fd.append("bathroom",bath);fd.append("ceiling_height",ceil);fd.append("description",desc);fd.append("status",propStatus);
     fd.append("contract_number",contractNumber);fd.append("payment_method",paymentMethod);fd.append("contacts",contacts);
     fd.append("deal_type", direction);
+    if (direction === "both") fd.append("rental_price", rentalPrice);
     fd.append("area_unit", propType === "Участок" ? areaUnit : "м²");
     if (propertyId) fd.append("previous_status", property?.status || "");
     fd.append("video_url", video.trim());
     fd.append("documents", JSON.stringify(documents));
     if (isAdmin) fd.append("broker_id", brokerId);
+    if (owner) fd.append("owner_id", String(owner.id));
     const keptUrls = new Set(photos.map(photo => photo.url));
     for (const url of propertyPhotoUrls(property?.image_url, property?.image_urls)) {
       if (!keptUrls.has(url)) fd.append("removed_images", url);
@@ -181,18 +207,24 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
     try {
       const res = await fetch(url, { method: isEdit ? "PUT" : "POST", body: fd });
       const data = await res.json().catch(() => null);
-      if (res.ok) { setStatus("success"); setMsg(isEdit ? "Обновлено!" : "Добавлено!"); if (!isEdit) { setTitle(""); setPrice(""); setPropType(""); setRooms(""); setAddress(""); setDistrict(""); setCity(""); setBType(""); setComplex(""); setYear(""); setArea(""); setBath(""); setCeil(""); setContractNumber(""); setPaymentMethod(""); setContacts(""); setDesc(""); objectUrls.current.forEach(url => URL.revokeObjectURL(url)); objectUrls.current.clear(); setPhotos([]); if (fileRef.current) fileRef.current.value = ""; } onSuccess?.(); }
+      if (res.ok) { setStatus("success"); setMsg(isEdit ? "Обновлено!" : "Добавлено!"); if (!isEdit) { setPrice(""); setPropType(""); setRooms(""); setAddress(""); setDistrict(""); setCity(""); setBType(""); setComplex(""); setYear(""); setArea(""); setBath(""); setCeil(""); setContractNumber(""); setPaymentMethod(""); setContacts(""); setDesc(""); objectUrls.current.forEach(url => URL.revokeObjectURL(url)); objectUrls.current.clear(); setPhotos([]); if (fileRef.current) fileRef.current.value = ""; } onSuccess?.(); }
       else { setStatus("error"); setMsg(data?.error || (res.status === 413 ? "Фотографии слишком большие. Выберите более лёгкие файлы." : "Не удалось сохранить объект.")); }
     } catch { setStatus("error"); setMsg("Сетевая ошибка"); }
     finally { setLoading(false); }
   };
 
   return (
-    <div className="bg-white rounded-2xl border shadow-sm flex overflow-hidden">
-      {/* Журнал действий — как в карточке клиента */}
-      <div className="w-[320px] shrink-0 border-r bg-gray-50/80 flex flex-col">
+    <div className="bg-card sm:rounded-2xl">
+      <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b bg-card px-4 py-4 sm:px-6">
+        <div><h2 className="text-xl font-semibold tracking-tight text-gray-900">{isEdit ? "Редактировать объект" : "Добавить объект"}</h2>
+          {isEdit && property && <p className="mt-1 text-sm text-gray-500">{propertyDisplayTitle(property)}</p>}
+        </div>
+        {onClose && <Button variant="ghost" size="icon" onClick={onClose} disabled={loading} aria-label="Закрыть форму"><X className="size-5" /></Button>}
+      </header>
+      <div className="flex flex-col lg:flex-row">
+      <div className={isEdit ? "order-2 lg:order-none w-full lg:w-[270px] shrink-0 border-t lg:border-t-0 lg:border-r bg-gray-50/80 flex flex-col" : "hidden"}>
         <div className="px-4 py-3 border-b shrink-0">
-          <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5"><History className="w-3.5 h-3.5" />Журнал действий</h3>
+          <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-1.5"><History className="w-3.5 h-3.5" />Журнал действий</h3>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
           {activityLoading ? (
@@ -235,24 +267,49 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
           )}
         </div>
       </div>
-      <form onSubmit={submit} className="flex-1 min-w-0 p-6 space-y-4">
-      <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2"><ImagePlus className="w-5 h-5 text-blue-600" />{isEdit?"Редактировать":"Добавить объект"}</h2>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="md:col-span-2"><label className="text-xs text-gray-500 mb-1 block">Название *</label><Input value={title} onChange={e=>setTitle(e.target.value)} placeholder="2-к квартира, ЖК Комфорт" required className="text-sm" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Тип объекта</label><Select aria-label="Тип объекта" value={propType} onChange={setPropType}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Квартира</SelectOption><SelectOption>Дом</SelectOption><SelectOption>Помещение</SelectOption><SelectOption>Участок</SelectOption></Select></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contractNumber} onChange={e=>setContractNumber(e.target.value)} placeholder="Д-0001" className="text-sm" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label><Select aria-label="Способ оплаты" value={paymentMethod} onChange={next =>setPaymentMethod(next)}><SelectOption value="">Не указано</SelectOption>{paymentOptions.map(o=><SelectOption key={o}>{o}</SelectOption>)}</Select></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Контакты</label><PhoneInput value={contacts} onChange={setContacts} /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Цена, ₸ *</label><MoneyInput value={price} onChange={setPrice} placeholder="25 000 000" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Кол-во комнат</label><Input value={rooms} onChange={e=>setRooms(e.target.value)} type="number" placeholder="2" className="text-sm" /></div>
-        <div className="md:col-span-2"><label className="text-xs text-gray-500 mb-1 block">Адрес</label><Input value={address} onChange={e=>setAddress(e.target.value)} placeholder="ул. Абая, 42" className="text-sm" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Район</label><Combobox value={district} onChange={setDistrict} options={districtOptions} placeholder="Выберите район Шымкента" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Город</label><Input value={city} onChange={e=>setCity(e.target.value)} placeholder="Алматы" className="text-sm" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Статус</label><Select aria-label="Статус" value={propStatus} onChange={next =>setPropStatus(next)}><SelectOption>Активно</SelectOption><SelectOption>Продано</SelectOption><SelectOption>Сдано</SelectOption><SelectOption>Неактивно</SelectOption></Select></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Тип дома</label><Select aria-label="Тип дома" value={bType} onChange={next =>setBType(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Кирпичный</SelectOption><SelectOption>Монолитный</SelectOption><SelectOption>Панельный</SelectOption></Select></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Жилой комплекс</label><Input value={complex} onChange={e=>setComplex(e.target.value)} placeholder="ЖК Комфорт" className="text-sm" /></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Год постройки</label><Input value={year} onChange={e=>setYear(e.target.value)} type="number" placeholder="2020" className="text-sm" /></div>
-        <div className="space-y-1">
+      <form onSubmit={submit} className="order-1 lg:order-none flex-1 min-w-0 bg-gray-50/50 p-3 sm:p-5 space-y-3">
+        <div className="grid gap-3 xl:grid-cols-2 xl:items-start">
+        <section className="rounded-xl border bg-card p-4 space-y-3">
+          <h3 className="text-base font-semibold">Собственник</h3>
+          {property?.crm_owner_id ? (
+            <LinkedRecordLink className="text-sm text-blue-700 hover:underline" href={ownerListLink("owners", property.crm_owner_id)}>Открыть связанного собственника</LinkedRecordLink>
+          ) : <>
+            {owner && <p className="text-sm font-medium">{owner.name}</p>}
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => setOwnerPicker(value => !value)}>{owner ? "Изменить выбор" : "Выбрать собственника"}</Button>
+              <Button size="sm" variant="blue" onClick={() => { setOwnerEditor(true); setOwnerPicker(false); }}>Создать собственника</Button>
+            </div>
+            {ownerPicker && <RecordPicker endpoint="/api/owners?section=property-owner"
+              categories={[{ value: "owners", label: "Собственники", placeholder: "Имя, телефон или адрес" }]}
+              categoryLabel="Собственники" busy={loading} confirmLabel="Выбрать"
+              onConfirm={record => { setOwner({ id: Number(record.id), name: record.title }); setOwnerPicker(false); }}
+              onCancel={() => setOwnerPicker(false)} />}
+          </>}
+        </section>
+        <section className="rounded-xl border bg-card p-4 space-y-3">
+          <h3 className="text-base font-semibold">Основные данные</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label className="text-xs text-gray-500 mb-1 block">Тип объекта</label><Select aria-label="Тип объекта" value={propType} onChange={setPropType}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Квартира</SelectOption><SelectOption>Дом</SelectOption><SelectOption>Помещение</SelectOption><SelectOption>Участок</SelectOption></Select></div>
+            <label className="space-y-1 text-xs text-gray-600">Направление сделки
+          <Select aria-label="Направление сделки" value={direction} onChange={changeDirection} disabled={occupiedDual}>
+            <SelectOption value="">Не указано</SelectOption><SelectOption value="arenda">Аренда</SelectOption><SelectOption value="pokupka">Продажа</SelectOption><SelectOption value="both">Аренда и продажа</SelectOption>
+          </Select>
+        </label>
+            <div><label className="text-xs text-gray-500 mb-1 block">{direction === "both" ? "Цена продажи, ₸ *" : direction === "arenda" ? "Аренда, ₸/мес *" : "Цена, ₸ *"}</label><MoneyInput value={price} onChange={setPrice} placeholder={direction === "arenda" ? "250 000" : "25 000 000"} /></div>
+            {direction === "both" && <div><label className="text-xs text-gray-500 mb-1 block">Аренда, ₸/мес *</label><MoneyInput value={rentalPrice} onChange={setRentalPrice} placeholder="250 000" /></div>}
+            <div><label className="text-xs text-gray-500 mb-1 block">Статус</label><Select aria-label="Статус" value={propStatus} onChange={next =>setPropStatus(next)} disabled={occupiedDual}><SelectOption>Активно</SelectOption><SelectOption>Продано</SelectOption><SelectOption>Сдано</SelectOption><SelectOption>Неактивно</SelectOption></Select></div>
+            {occupiedDual && <p className="sm:col-span-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Объект сдан. Продажа станет доступна после освобождения объекта.</p>}
+          </div>
+        </section>
+        <section className="rounded-xl border bg-card p-4 space-y-3">
+          <h3 className="text-base font-semibold">Расположение и характеристики</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2"><label className="text-xs text-gray-500 mb-1 block">Адрес</label><Input value={address} onChange={e=>setAddress(e.target.value)} placeholder="ул. Абая, 42" className="text-sm" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Город</label><Input value={city} onChange={e=>setCity(e.target.value)} placeholder="Алматы" className="text-sm" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Район</label><Combobox value={district} onChange={setDistrict} options={districtOptions} placeholder="Выберите район Шымкента" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Жилой комплекс</label><Input value={complex} onChange={e=>setComplex(e.target.value)} placeholder="ЖК Комфорт" className="text-sm" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Кол-во комнат</label><Input value={rooms} onChange={e=>setRooms(e.target.value)} type="number" placeholder="2" className="text-sm" /></div>
+            <div className="space-y-1">
           <label htmlFor="property-area" className="block text-xs text-gray-500">Площадь</label>
           <div className="flex items-center gap-2">
             <Input id="property-area" value={area} onChange={e => setArea(e.target.value)} type="number" step="any" min="0" className="text-sm" />
@@ -261,23 +318,19 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
             </Select> : <span className="text-sm text-muted-foreground">м²</span>}
           </div>
         </div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Санузел</label><Select aria-label="Санузел" value={bath} onChange={next =>setBath(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Совмещённый</SelectOption><SelectOption>Раздельный</SelectOption></Select></div>
-        <div><label className="text-xs text-gray-500 mb-1 block">Высота потолков, м</label><Input value={ceil} onChange={e=>setCeil(e.target.value)} type="number" step="0.1" placeholder="2.7" className="text-sm" /></div>
-      </div>
-      <p className="text-xs text-gray-400 -mt-1">Номер договора, способ оплаты и контакты видны только в системе и не отображаются на странице для клиентов.</p>
-      <div><label className="text-xs text-gray-500 mb-1 block">Описание</label><textarea value={desc} onChange={e=>setDesc(e.target.value)} rows={3} placeholder="Описание..." className="w-full rounded-lg border px-3 py-2 text-sm resize-y" /></div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 text-xs text-gray-600">Направление сделки
-          <Select aria-label="Направление сделки" value={direction} onChange={setDirection}>
-            <SelectOption value="">Не указано</SelectOption><SelectOption value="arenda">Аренда</SelectOption><SelectOption value="pokupka">Продажа</SelectOption>
-          </Select>
-        </label>
-        <label className="space-y-1 text-xs text-gray-600">Ссылка на видео
-          <Input type="url" value={video} onChange={e => setVideo(e.target.value)} />
-        </label>
-      </div>
-      <FileUploader unlinkOnly title="Документы объекта" files={documents} onChange={setDocuments} onUploadStateChange={setUploadingDocuments} />
-      {isAdmin && <label className="space-y-1 text-xs text-gray-600">Ответственный за объект
+            <div><label className="text-xs text-gray-500 mb-1 block">Тип дома</label><Select aria-label="Тип дома" value={bType} onChange={next =>setBType(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Кирпичный</SelectOption><SelectOption>Монолитный</SelectOption><SelectOption>Панельный</SelectOption></Select></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Год постройки</label><Input value={year} onChange={e=>setYear(e.target.value)} type="number" placeholder="2020" className="text-sm" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Санузел</label><Select aria-label="Санузел" value={bath} onChange={next =>setBath(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Совмещённый</SelectOption><SelectOption>Раздельный</SelectOption></Select></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Высота потолков, м</label><Input value={ceil} onChange={e=>setCeil(e.target.value)} type="number" step="0.1" placeholder="2.7" className="text-sm" /></div>
+          </div>
+        </section>
+        <section className="rounded-xl border bg-card p-4 space-y-3">
+          <h3 className="text-base font-semibold">Рабочие данные</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contractNumber} onChange={e=>setContractNumber(e.target.value)} placeholder="Д-0001" className="text-sm" /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label><Select aria-label="Способ оплаты" value={paymentMethod} onChange={next =>setPaymentMethod(next)}><SelectOption value="">Не указано</SelectOption>{paymentOptions.map(o=><SelectOption key={o}>{o}</SelectOption>)}</Select></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Контакты</label><PhoneInput value={contacts} onChange={setContacts} /></div>
+            {isAdmin && <label className="space-y-1 text-xs text-gray-600">Ответственный за объект
         <Select aria-label="Ответственный за объект" value={brokerId} onChange={setBrokerId}>
           <SelectOption value="">Не назначен</SelectOption>
           {allProfiles.filter(p => p.is_active).map(p => <SelectOption key={p.id} value={p.id}>
@@ -285,7 +338,14 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
           </SelectOption>)}
         </Select>
       </label>}
-      <div>
+          </div>
+          <p className="text-xs text-gray-500">Номер договора, способ оплаты и контакты доступны сотрудникам в CRM.</p>
+        </section>
+        </div>
+        <section className="rounded-xl border bg-card p-4 space-y-4">
+          <h3 className="text-base font-semibold">Описание и материалы</h3>
+          <div><label className="text-xs text-gray-500 mb-1 block">Описание</label><textarea value={desc} onChange={e=>setDesc(e.target.value)} rows={3} placeholder="Описание..." className="w-full rounded-lg border px-3 py-2 text-sm resize-y" /></div>
+          <div>
         <label className="text-xs text-gray-500 mb-2 block">Фото</label>
         <div className="flex flex-wrap gap-3">
           {photos.map(({ url }, index) => (
@@ -300,11 +360,26 @@ export default function AddPropertyForm({ property, onSuccess }: { property?: Pr
         </div>
         <p className="text-xs text-gray-400 mt-2">JPG, PNG, WebP. Можно несколько</p>
       </div>
+          <label className="space-y-1 text-xs text-gray-600">Ссылка на видео
+          <Input type="url" value={video} onChange={e => setVideo(e.target.value)} />
+        </label>
+          <FileUploader unlinkOnly title="Документы объекта" files={documents} onChange={setDocuments} onUploadStateChange={setUploadingDocuments} />
+        </section>
       {status==="success"&&<div className="flex items-center gap-2 bg-green-50 text-green-700 px-4 py-2 rounded-lg text-sm"><CheckCircle className="w-4 h-4"/>{msg}</div>}
-      {status==="error"&&<div className="flex items-center gap-2 bg-red-50 text-red-700 px-4 py-2 rounded-lg text-sm"><AlertCircle className="w-4 h-4"/>{msg}</div>}
-      <div className="flex justify-end"><Button type="submit" variant="blue" disabled={loading || uploadingDocuments} className="gap-2 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/85">{loading&&<><Loader2 className="w-4 h-4 animate-spin"/> </>}{btnText}</Button></div>
+      <footer className="sticky bottom-0 z-10 -mx-3 sm:-mx-5 -mb-3 sm:-mb-5 flex flex-wrap items-center justify-end gap-2 border-t bg-card p-3 sm:px-5">
+        {status === "error" && <div role="alert" className="mr-auto flex w-full items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"><AlertCircle className="size-4 shrink-0"/>{msg}</div>}
+        {onClose && <Button variant="outline" disabled={loading || uploadingDocuments} onClick={onClose}>Отмена</Button>}
+        <Button type="submit" variant="blue" disabled={loading || uploadingDocuments} className="gap-2">{loading && <Loader2 className="size-4 animate-spin"/>}{btnText}</Button>
+      </footer>
       </form>
+      </div>
+      {ownerEditor && <OwnerEditor owner={null} onClose={() => setOwnerEditor(false)}
+        onSaved={created => { setOwner({ id: created.id, name: created.name }); setOwnerEditor(false); }} />}
 
+      <ConfirmDialog open={confirmStatus} title="Изменить статус объекта?"
+        message={`Статус изменится с «${property?.status}» на «${propStatus}».`}
+        hint="Это влияет на доступность объекта и его отображение в каталоге." confirmLabel="Изменить статус"
+        onCancel={() => setConfirmStatus(false)} onConfirm={() => { setConfirmStatus(false); void saveProperty(); }} />
       <ConfirmDialog
         open={removePhoto !== null}
         title="Удалить фотографию?"

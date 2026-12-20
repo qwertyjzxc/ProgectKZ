@@ -17,8 +17,9 @@ describe("propertyDisplayTitle", () => {
     })).toBe("Участок · 12 сот");
   });
 
-  it("keeps existing names, including numeric titles on regular listings", () => {
-    expect(propertyDisplayTitle({ title: "Студия у парка", origin_deal_id: 42, rooms: 1 })).toBe("Студия у парка");
-    expect(propertyDisplayTitle({ title: "42", property_type: "Помещение" })).toBe("42");
+  it("ignores old custom names and uses only the actual property data", () => {
+    expect(propertyDisplayTitle({ title: "Студия у парка", property_type: "Квартира", rooms: 1, address: "Абая, 12" })).toBe("1-комнатная квартира · Абая, 12");
+    expect(propertyDisplayTitle({ title: "42", property_type: "Помещение" })).toBe("Помещение");
+    expect(propertyDisplayTitle({ title: "Объявление на Крыше", krisha_id: 123456 })).toBe("Krisha №123456");
   });
 });

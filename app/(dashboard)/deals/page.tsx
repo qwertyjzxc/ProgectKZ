@@ -12,7 +12,7 @@ import Combobox from "@/components/Combobox";
 import DatePicker from "@/components/DatePicker";
 import { SHYMKENT_DISTRICTS, SHYMKENT_JK } from "@/lib/shymkent";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { MoreHorizontal, Trash2, Edit3, Filter, X, Loader2, Banknote, CalendarDays, Square, CheckSquare, ArrowLeft, History, ListTodo, Upload, FileText, CheckCircle2, Home, MapPin, Ruler, Briefcase, Phone, User, Users, Building2, Eye } from "lucide-react";
+import { MoreHorizontal, Trash2, Edit3, Filter, Search, X, Loader2, Banknote, CalendarDays, Square, CheckSquare, ArrowLeft, History, ListTodo, Upload, FileText, CheckCircle2, Home, MapPin, Ruler, Briefcase, Phone, User, Users, Building2, Eye } from "lucide-react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import DealCategorySelector from "@/components/DealCategorySelector";
 import DealTypeSelector, { DEAL_CATEGORY_LABELS } from "@/components/DealTypeSelector";
@@ -24,6 +24,7 @@ const CompleteDealModalForDealDyn = dynamic(() => import("@/components/CompleteD
 import MoneyInput from "@/components/MoneyInput";
 import { TableBroker, TableContact, TableWhatsApp } from "@/components/ui/table-people";
 import { formatDateOnly, todayRuAlmaty, toISODate } from "@/lib/format";
+import { analyticsDayBound, dealReportingTime } from "@/lib/analytics-date";
 import { isRentalEndingSoon, rentalStatus, RENTAL_STATUS_LABELS } from "@/lib/rental-period";
 import { type Deal, type DealFormValues, DEAL_TABLE_MAP, normalizeDealCategory, defaultAreaUnit, isClosedDeal } from "@/lib/deal-types";
 import { useProfile } from "@/lib/profile-context";
@@ -55,18 +56,6 @@ function dealKindLabel(category?: string): string {
   if (category === "arenda") return "Аренда";
   if (category === "prodaja" || category === "pokupka") return "Продажа";
   return category;
-}
-
-function parseDateStr(s: string): number {
-  const parts = (s || "").split(" ");
-  const datePart = parts[0] || "";
-  const timePart = parts[1] || "00:00";
-  const [h = "0", m = "0"] = timePart.split(":");
-  const ru = datePart.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
-  if (ru) return new Date(Number(ru[3]), Number(ru[2]) - 1, Number(ru[1]), Number(h), Number(m)).getTime();
-  const iso = datePart.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), Number(h), Number(m)).getTime();
-  return NaN;
 }
 
 function smartMatch(field: string | undefined | null, query: string): boolean {
@@ -150,25 +139,19 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   const [singleDelete, setSingleDelete] = useState<Deal | null>(null);
   const [deleting, setDeleting] = useState(false);
   const areaLabel = (d: Deal) => d.area ? d.area + " " + (d.area_unit || defaultAreaUnit(dealType, category)) : "";
-  const detailColumns: Array<{ label: string; width: number; render: (d: Deal) => string | undefined }> = [
-    ...(!isPomescheniya && (!isZemlya || category === "arenda") ? [{ label: "Комнат", width: 6, render: (d: Deal) => d.rooms }] : []),
-    ...(isZemlya && category !== "arenda" ? [{ label: "Участок под", width: 8, render: (d: Deal) => d.plot_type || d.purpose }] : []),
-    { label: "Площадь", width: 8, render: areaLabel },
-    { label: "Адрес / ЖК", width: isPomescheniya ? 15 : 19, render: d => [d.address || d.district, d.jk].filter(Boolean).join(" · ") },
+  const propertyDetails: Array<{ label: string; render: (d: Deal) => string | undefined }> = [
+    ...(!isPomescheniya && (!isZemlya || category === "arenda") ? [{ label: "Комнат", render: (d: Deal) => d.rooms }] : []),
+    ...(isZemlya && category !== "arenda" ? [{ label: "Участок под", render: (d: Deal) => d.plot_type || d.purpose }] : []),
+    { label: "Площадь", render: areaLabel },
     ...(isPomescheniya ? [
-      { label: "Планировка", width: 8, render: (d: Deal) => d.layout },
-      { label: "Меблировка", width: 8, render: (d: Deal) => d.furniture },
-      { label: "Кто арендует", width: 8, render: (d: Deal) => d.renter_type },
-      { label: "Оплата", width: 8, render: (d: Deal) => d.payment },
+      { label: "Планировка", render: (d: Deal) => d.layout },
+      { label: "Меблировка", render: (d: Deal) => d.furniture },
+      { label: "Кто арендует", render: (d: Deal) => d.renter_type },
+      { label: "Оплата", render: (d: Deal) => d.payment },
     ] : []),
   ];
-  const totalCols = 9 + detailColumns.length + (deleteMode ? 1 : 0);
-  const clientSticky = deleteMode ? "left-24" : "left-14";
-  const contactSticky = deleteMode ? "left-10" : "left-0";
-  const columnWeights = [18, ...detailColumns.map(column => column.width), 14, 9, 12, 12, 7, category === "arenda" ? 17 : 10];
-  const totalWeight = columnWeights.reduce((sum, weight) => sum + weight, 0);
-  const fixedWidth = deleteMode ? 144 : 104;
-  const tableMinWidth = isPomescheniya ? 1560 : 1220;
+  const totalCols = 7 + (deleteMode ? 1 : 0);
+  const clientSticky = deleteMode ? "md:left-10" : "md:left-0";
   const [saveError, setSaveError] = useState<string | null>(null);
   const [completeDealTarget, setCompleteDealTarget] = useState<Deal | null>(null);
   const [showTask, setShowTask] = useState(false);
@@ -280,14 +263,17 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     if (filterAmountMin) result = result.filter(d => (d.commission || 0) >= Number(filterAmountMin));
     if (filterAmountMax) result = result.filter(d => (d.commission || 0) <= Number(filterAmountMax));
     if (filterDateFrom) {
-      const t = parseDateStr(filterDateFrom);
-      if (!isNaN(t)) result = result.filter(d => parseDateStr(d.date) >= t);
+      const t = analyticsDayBound(toISODate(filterDateFrom) || "");
+      if (t !== null) result = result.filter(d => dealReportingTime(d.completion_date, null) >= t);
     }
     if (filterDateTo) {
-      const t = parseDateStr(filterDateTo);
-      if (!isNaN(t)) result = result.filter(d => parseDateStr(d.date) <= t);
+      const t = analyticsDayBound(toISODate(filterDateTo) || "", true);
+      if (t !== null) result = result.filter(d => dealReportingTime(d.completion_date, null) <= t);
     }
-    return result;
+    return result.map(deal => ({ deal, timestamp: dealReportingTime(deal.completion_date, null) }))
+      .sort((a, b) => (Number.isFinite(b.timestamp) ? b.timestamp : -Infinity) -
+        (Number.isFinite(a.timestamp) ? a.timestamp : -Infinity) || b.deal.id - a.deal.id)
+      .map(({ deal }) => deal);
   }, [deals, searchQuery, filterClient, filterDistrict, filterRooms, filterAreaMin, filterAreaMax, filterAddress, filterJk, filterBroker, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo]);
 
   const filtered = useMemo(() => filterRentalEndingSoon
@@ -353,7 +339,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   };
 
   return (
-    <div className="px-3 sm:px-4">
+    <div>
       {saveError && (
         <div className="mb-4 flex items-center justify-between gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-700">
           <span>Не удалось сохранить: {saveError}</span>
@@ -364,19 +350,19 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
       <div className="mb-4 flex items-center justify-between">
         <div>
           {onBack && (
-            <button onClick={onBack} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium mb-2 rounded-lg border border-gray-300 bg-white text-gray-700 shadow-sm hover:border-blue-500 hover:text-blue-600 hover:bg-blue-50 transition-all">
+            <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm mb-2 rounded-md text-gray-500 hover:text-blue-600 focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors">
               <ArrowLeft className="w-4 h-4" />Назад
             </button>
           )}
-          <h1 className="text-xl font-bold text-gray-900">Сделки · {category ? (DEAL_CATEGORY_LABELS[category] || category) : ""}{dealType ? " · " + getDealTypeLabel(dealType, category) : ""}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Сделки · {category ? (DEAL_CATEGORY_LABELS[category] || category) : ""}{dealType ? " · " + getDealTypeLabel(dealType, category) : ""}</h1>
         </div>
       </div>
 
       {/* Search + Filters */}
-      <div className="flex flex-col sm:flex-row gap-2 mb-3">
-        <div className="relative flex-1">
-          <Input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Поиск по имени, телефону, району, брокеру..." className="pl-10 h-9 text-sm bg-white" />
-          <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 mb-3">
+        <div className="relative min-w-0 basis-full sm:basis-0 sm:flex-1">
+          <Input aria-label="Поиск сделок" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Поиск по имени, телефону, району, брокеру..." className="pl-10 h-9 text-sm bg-white" />
+          <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
         </div>
         {category === "arenda" && (
           <Button type="button" variant={filterRentalEndingSoon ? "blue" : "outline"} size="sm"
@@ -384,7 +370,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
             <CalendarDays className="w-4 h-4" /> Аренда заканчивается (7 дней)
           </Button>
         )}
-        <Button variant={showFilters || hasActiveFilters ? "default" : "outline"} size="sm" onClick={() => setShowFilters(!showFilters)} className="gap-1"><Filter className="w-4 h-4" />Фильтры{hasActiveFilters && <span className="ml-1 w-2 h-2 rounded-full bg-blue-500" />}</Button>
+        <Button variant={showFilters || hasActiveFilters ? "blue" : "outline"} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)} className="gap-1"><Filter className="w-4 h-4" />Фильтры{hasActiveFilters && <span className="ml-1 w-2 h-2 rounded-full bg-blue-500" />}</Button>
         {canManage && (!deleteMode ? (
           <Button variant="outline" size="sm" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} className="gap-1 text-red-600 hover:text-red-700">
             <Trash2 className="w-4 h-4" />Удалить
@@ -405,7 +391,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
       {deleteMode && (
         <div className="mb-4 flex items-center gap-2 text-xs text-gray-500 bg-blue-50/60 border border-blue-100 rounded-lg px-3 py-2">
           <CheckSquare className="w-4 h-4 text-blue-500 shrink-0" />
-          Режим удаления: правый клик — выделить строку, зажмите левую кнопку и скролльте — выделить несколько
+          Выберите сделки флажками в таблице, затем нажмите «Удалить».
         </div>
       )}
 
@@ -454,11 +440,11 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
               </div>
             </div>
             <div>
-              <label className="text-xs text-gray-500 mb-1 block">Дата обращения</label>
+              <label className="text-xs text-gray-500 mb-1 block">{category === "arenda" ? "Дата оформления" : "Дата завершения"}</label>
               <div className="flex items-center gap-2">
-                <DatePicker aria-label="Дата обращения от" value={filterDateFrom} onChange={setFilterDateFrom} placeholder="От" />
+                <DatePicker aria-label="Дата завершения от" value={filterDateFrom} onChange={setFilterDateFrom} placeholder="От" />
                 <span className="text-xs text-gray-400">—</span>
-                <DatePicker aria-label="Дата обращения до" value={filterDateTo} onChange={setFilterDateTo} placeholder="До" />
+                <DatePicker aria-label="Дата завершения до" value={filterDateTo} onChange={setFilterDateTo} placeholder="До" />
               </div>
             </div>
           </div>
@@ -490,35 +476,38 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
 
       {linkError && <p role="alert" className="mb-3 text-sm text-red-600">{linkError}</p>}
       {!loading && !error && (
-        <TableFrame className="[container-type:inline-size]" footer={
-            <div className="border-t bg-gray-50/50 px-4 py-2.5 text-xs text-gray-400 flex items-center justify-between rounded-b-xl">
+        <TableFrame footer={
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-card px-4 py-3 text-xs text-gray-600">
             <span>Показано: {filtered.length} из {deals.length} сделок</span>
             {(hasActiveFilters || filterRentalEndingSoon) && (
               <button onClick={resetAllFilters} className="text-blue-500 hover:text-blue-600">Сбросить всё</button>
             )}
           </div>
           }>
-            <DataTable className="table-fixed [&_thead_th]:px-1.5" style={{ minWidth: tableMinWidth }}>
+            <DataTable className="table-fixed min-w-[1040px] text-left [&_thead_th]:normal-case [&_thead_th]:text-xs [&_thead_th]:tracking-normal">
               <colgroup>
                 {deleteMode && <col className="w-10" />}
-                <col className="w-14" />
-                {columnWeights.map((weight, index) => {
-                  const fraction = weight / totalWeight;
-                  return <col key={index} style={{ width: `calc((max(${tableMinWidth}px, 100cqw) - ${fixedWidth}px) * ${fraction})` }} />;
-                })}
+                <col className="w-[23%]" />
+                <col className="w-[23%]" />
+                <col className="w-[12%]" />
+                <col className="w-[13%]" />
+                <col className="w-[13%]" />
+                <col className="w-[12%]" />
                 <col className="w-12" />
               </colgroup>
               <thead><tr>
-                {deleteMode && <th className="left-0 z-20 px-1">
-                  <button type="button" onClick={handleSelectAll} className="text-gray-400 hover:text-blue-600" aria-label={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
+                {deleteMode && <th scope="col" aria-label="Выбрать сделки" className="md:left-0 md:z-20 px-1">
+                  <button type="button" onClick={handleSelectAll} className="text-gray-500 hover:text-blue-600" aria-label={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
                     {allVisibleSelected ? <CheckSquare className="size-4 text-blue-600" /> : <Square className="size-4" />}
                   </button>
                 </th>}
-                <th className={contactSticky + " z-20 px-2"} aria-label="WhatsApp" />
-                <th className={clientSticky + " z-20"}>Клиент</th>
-                {detailColumns.map(column => <th key={column.label}>{column.label}</th>)}
-                <th>Брокер</th><th>Комиссия, ₸</th><th>Дата обращения</th><th>{category === "arenda" ? "Дата оформления" : "Дата завершения"}</th><th>Договор</th><th>Статус</th>
-                <th aria-label="Действия" />
+                <th scope="col" className={clientSticky + " md:z-20"}>Клиент</th>
+                <th scope="col">Объект</th>
+                <th scope="col">Комиссия, ₸</th>
+                <th scope="col">Статус</th>
+                <th scope="col">Договор / Даты</th>
+                <th scope="col">Брокер</th>
+                <th scope="col" aria-label="Действия" />
               </tr></thead>
               <tbody>
                 {filtered.length === 0 && (
@@ -548,12 +537,12 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                     onClick={() => { if (!deleteMode) { setViewDeal(d); } }}
                     className={
                       "cursor-pointer " +
-                      (isSelected ? "bg-red-50 hover:bg-red-100 " : "hover:bg-blue-50 ") +
+                      (isSelected ? "bg-red-50 hover:bg-red-100 " : "hover:bg-gray-50 ") +
                       "group"
                     }
                   >
                     {deleteMode && (
-                      <td className={"sticky left-0 z-[5] px-1 group-hover:bg-inherit! " + (isSelected ? "bg-red-50" : "bg-card")}>
+                      <td className={"md:sticky md:left-0 md:z-[5] px-1 group-hover:bg-inherit! " + (isSelected ? "bg-red-50" : "bg-card")}>
                         <button
                           type="button" disabled={isClosedDeal(d.completed)} aria-label="Выделить сделку"
                           onPointerDown={e => e.stopPropagation()}
@@ -563,40 +552,51 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                         >{isSelected ? <CheckSquare className="size-4 text-red-500" /> : <Square className="size-4" />}</button>
                       </td>
                     )}
-                    <td className={"sticky z-[5] px-2 group-hover:bg-inherit! " + contactSticky + (isSelected ? " bg-red-50" : " bg-card")} onClick={e => e.stopPropagation()}>
-                      <TableWhatsApp phone={d.phone} />
+                    <td className={"md:sticky md:z-[5] md:border-r md:border-gray-100 " + clientSticky + (isSelected ? " bg-red-50 group-hover:bg-red-100" : " bg-card group-hover:bg-gray-50")}>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <div className="min-w-0 flex-1 [&>div]:justify-start">
+                          {deleteMode ? <TableContact name={d.name || d.client} phone={d.phone} /> : (
+                            <button type="button" className="block w-full min-w-0 rounded-md text-left focus-visible:ring-2 focus-visible:ring-blue-500 [&>div]:justify-start" onClick={e => { e.stopPropagation(); setViewDeal(d); }} aria-label={"Открыть сделку: " + (d.name || d.client || "Без имени")}>
+                              <TableContact name={d.name || d.client} phone={d.phone} />
+                            </button>
+                          )}
+                        </div>
+                        <div className="shrink-0" onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}><TableWhatsApp phone={d.phone} /></div>
+                      </div>
                     </td>
-                    <td className={"sticky z-[5] group-hover:bg-inherit! " + clientSticky + (isSelected ? " bg-red-50" : " bg-card")}>
-                      <TableContact name={d.name || d.client} phone={d.phone} />
-                    </td>
-                    {detailColumns.map(column => {
-                      const value = column.render(d);
-                      return <td key={column.label} className="text-[13px] text-gray-500">
-                        {column.label === "Комнат" && value ? (
-                          <span className="inline-flex rounded-md border bg-gray-50 px-1.5 py-0.5 text-xs text-gray-700">{value}</span>
-                        ) : <span className="block truncate" title={value}>{value || "—"}</span>}
-                      </td>;
-                    })}
-                    <td><TableBroker name={d.broker} /></td>
-                    <td className="whitespace-nowrap font-medium tabular-nums text-gray-800">
-                      {d.commission == null ? "—" : Number(d.commission).toLocaleString("ru-RU")}
-                      {d.commission != null && <span className="ml-0.5 text-[11px] font-normal text-gray-400">₸</span>}
-                    </td>
-                    <td className="whitespace-nowrap text-[13px] tabular-nums text-gray-500">{d.date ? formatDateOnly(d.date) : "—"}</td>
-                    <td className="whitespace-nowrap text-[13px] tabular-nums text-gray-500">{d.completion_date ? formatDateOnly(d.completion_date) : "—"}</td>
-                    <td className="truncate text-[13px] text-gray-600" title={d.contract}>{d.contract || "—"}</td>
                     <td>
-                      {statusLabel ? <span className={"inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium " + statusStyle}>
-                        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />{statusLabel}
+                      <div className="space-y-1">
+                        <p className="break-words text-sm leading-snug font-medium text-gray-800">{[d.address || d.district, d.jk].filter(Boolean).join(" · ") || "—"}</p>
+                        <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-gray-500 leading-snug">
+                          {propertyDetails.map(detail => {
+                            const value = detail.render(d);
+                            return value ? <span key={detail.label}>{detail.label}: {value}</span> : null;
+                          })}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="text-sm font-semibold tabular-nums text-gray-900">
+                      {d.commission == null ? "—" : Number(d.commission).toLocaleString("ru-RU")}
+                      {d.commission != null && <span className="ml-1 text-xs font-normal text-gray-500">₸</span>}
+                    </td>
+                    <td>
+                      {statusLabel ? <span className={"inline-flex max-w-full items-start gap-1.5 rounded-md px-2 py-1 text-xs leading-snug font-medium " + statusStyle}>
+                        <span aria-hidden="true" className="mt-[5px] size-1.5 shrink-0 rounded-full bg-current" /><span>{statusLabel}</span>
                       </span> : <span className="text-gray-400">—</span>}
                       {(rent === "active" || rent === "scheduled") && d.rental_end_date && (
-                        <p className="mt-0.5 pl-2 text-xs tabular-nums text-muted-foreground">До {formatDateOnly(d.rental_end_date)}</p>
+                        <p className="mt-1 text-xs tabular-nums text-gray-500">До {formatDateOnly(d.rental_end_date)}</p>
                       )}
                     </td>
+                    <td>
+                      <p className="break-words text-sm font-medium text-gray-700" title={d.contract}>{d.contract || "—"}</p>
+                      <p className="mt-1 text-xs tabular-nums text-gray-500">Обращение: {d.date ? formatDateOnly(d.date) : "—"}</p>
+                      <p className="mt-0.5 text-xs tabular-nums text-gray-500">{category === "arenda" ? "Оформлена" : "Завершена"}: {d.completion_date ? formatDateOnly(d.completion_date) : "—"}</p>
+                    </td>
+                    <td><TableBroker name={d.broker} /></td>
                     <td className="text-center" onClick={e => e.stopPropagation()}>
                       {!deleteMode && (
                         <DropdownMenu>
-                          <DropdownMenuTrigger onPointerDown={e => e.stopPropagation()} className="inline-flex shrink-0 items-center justify-center rounded-[min(var(--radius-md),12px)] border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none hover:bg-gray-100 hover:text-gray-700 size-7 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100" aria-label="Действия по сделке">
+                          <DropdownMenuTrigger onPointerDown={e => e.stopPropagation()} className="inline-flex size-8 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-blue-500" aria-label="Действия по сделке">
                             <MoreHorizontal className="w-4 h-4" />
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-44">

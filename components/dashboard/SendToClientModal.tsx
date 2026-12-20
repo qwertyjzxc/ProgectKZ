@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useEscapeKey } from "@/lib/use-escape";
 import { parseKrishaListingLink } from "@/lib/krisha-links";
+import { propertyDisplayTitle } from "@/lib/property-title";
 
 interface ClientOption {
   id: number;
@@ -30,7 +31,7 @@ export default function SendToClientModal({ object, onClose, onDone }: {
   const [savingKey, setSavingKey] = useState("");
   useEscapeKey(() => { if (!savingKey) onClose(); });
   const [error, setError] = useState("");
-  const krishaTitle = object.source === "krisha" && "listing" in object ? object.listing.title : null;
+  const krishaTitle = object.source === "krisha" && "listing" in object ? propertyDisplayTitle({ ...object.listing, krisha_id: object.krisha_id }) : null;
   const objectLabel = object.source === "ours"
     ? object.title || "Внутренний объект"
     : typeof krishaTitle === "string" && krishaTitle.trim()
@@ -76,9 +77,9 @@ export default function SendToClientModal({ object, onClose, onDone }: {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" onClick={() => { if (!savingKey) onClose(); }}>
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-0 sm:p-4" onClick={() => { if (!savingKey) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby="choose-client-title"
-        className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-2xl border bg-card shadow-xl" onClick={e => e.stopPropagation()}>
+        className="flex h-dvh sm:h-auto sm:max-h-[90dvh] w-full max-w-lg flex-col sm:rounded-2xl border bg-card shadow-xl" onClick={e => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 border-b px-5 py-4">
           <div className="min-w-0">
             <h2 id="choose-client-title" className="text-lg font-semibold text-foreground">Добавить в подборку клиента</h2>
@@ -94,7 +95,7 @@ export default function SendToClientModal({ object, onClose, onDone }: {
           </div>
           {error && <p className="mt-2 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</p>}
         </div>
-        <div className="overflow-y-auto px-2 pb-3">
+        <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-2">
           {loading ? (
             <p className="text-sm text-gray-400 text-center py-8 flex items-center justify-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Загрузка…</p>
           ) : options.length === 0 ? (

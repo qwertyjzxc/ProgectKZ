@@ -1,11 +1,10 @@
 "use client";
 
-import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { useState, useEffect, Suspense } from "react";
-import Link from "next/link";
+import { LinkedRecordLink as Link } from "@/components/LinkedCardNavigation";
 import { useRouter } from "next/navigation";
 import {
-  LayoutDashboard, AlertCircle, CalendarDays, UserPlus, UserCheck,
+  AlertCircle, CalendarDays, UserPlus, UserCheck,
   History, ChevronRight, Loader2, CheckCircle2,
 } from "lucide-react";
 import { useProfile, profileName } from "@/lib/profile-context";
@@ -82,7 +81,7 @@ function formatTime(s: string): string {
 }
 
 function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={"bg-white rounded-xl shadow-sm border p-5 " + className}>{children}</div>;
+  return <div className={"bg-card rounded-xl border p-4 " + className}>{children}</div>;
 }
 
 function CardTitle({ icon: Icon, iconClass, title, hint, action }: {
@@ -95,7 +94,7 @@ function CardTitle({ icon: Icon, iconClass, title, hint, action }: {
   return (
     <div className="flex items-start justify-between gap-3 mb-3">
       <div className="min-w-0">
-        <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+        <h2 className="text-base font-semibold text-gray-900 flex items-center gap-2">
           <Icon className={"w-5 h-5 shrink-0 " + iconClass} />{title}
         </h2>
         {hint && <p className="text-sm text-gray-500 mt-0.5">{hint}</p>}
@@ -108,7 +107,7 @@ function CardTitle({ icon: Icon, iconClass, title, hint, action }: {
 function AttentionBlock({ groups }: { groups: AttentionGroup[] }) {
   return (
     <Card>
-      <CardTitle icon={AlertCircle} iconClass="text-red-500" title="Требуют внимания" hint="Что нужно проверить сегодня" />
+      <CardTitle icon={AlertCircle} iconClass="text-red-500" title="Требуют внимания" />
       {groups.length === 0 ? (
         <p className="flex items-center gap-2 text-sm text-green-700 bg-green-50 rounded-lg px-3 py-2.5">
           <CheckCircle2 className="w-4 h-4" />Всё чисто — срочных дел нет
@@ -146,7 +145,7 @@ function AttentionBlock({ groups }: { groups: AttentionGroup[] }) {
 function MyTasksBlock({ tasks }: { tasks: MyTask[] }) {
   return (
     <Card>
-      <CardTitle icon={UserCheck} iconClass="text-blue-600" title="Мои задачи" hint="Назначены на меня · открытые" action={{ href: "/tasks", label: "Все задачи" }} />
+      <CardTitle icon={UserCheck} iconClass="text-blue-600" title="Мои задачи" action={{ href: "/tasks", label: "Все задачи" }} />
       {tasks.length === 0 ? (
         <p className="text-sm text-gray-400 px-3 py-2">На вас ничего не назначено</p>
       ) : (
@@ -177,30 +176,14 @@ function DealsDoneBlock({ deals }: { deals: DealItem[] }) {
       {deals.length === 0 ? (
         <p className="text-sm text-gray-400">Завершённых сделок пока нет</p>
       ) : (
-        <TableFrame scrollClassName="max-h-none">
-          <DataTable className="min-w-[560px] text-left">
-            <thead>
-              <tr className="text-left">
-                <th>Клиент</th>
-                <th>Тип недвижимости</th>
-                <th className="text-right">Комиссия</th>
-                <th>Дата завершения</th>
-                <th>Ответственный</th>
-              </tr>
-            </thead>
-            <tbody>
-              {deals.map(d => (
-                <tr key={d.type + d.id}>
-                  <td className="max-w-[160px] truncate"><Link href={d.href} className="font-medium text-gray-900 hover:text-blue-600">{d.client}</Link></td>
-                  <td className="text-gray-600">{d.type}</td>
-                  <td className="text-right font-semibold tabular-nums whitespace-nowrap">{d.commission ? formatMoney(d.commission) : "—"}</td>
-                  <td className="text-gray-600 whitespace-nowrap">{d.completion_date ? formatDateOnly(d.completion_date) : "—"}</td>
-                  <td className="text-gray-600 truncate max-w-[140px]">{d.responsible || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </DataTable>
-        </TableFrame>
+        <div className="divide-y divide-gray-100">
+          {deals.map(d => <Link key={d.type + d.id} href={d.href} className="flex items-center gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-gray-50">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-green-50 text-green-700"><CheckCircle2 className="size-4" /></span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{d.client}</span><span className="block truncate text-xs text-gray-500">{[d.type, d.responsible].filter(Boolean).join(" · ")}</span></span>
+            <span className="shrink-0 text-right"><span className="block text-sm font-semibold tabular-nums">{d.commission ? formatMoney(d.commission) : "—"}</span><span className="text-xs text-gray-500">{d.completion_date ? formatDateOnly(d.completion_date) : ""}</span></span>
+            <ChevronRight className="size-4 shrink-0 text-gray-400" />
+          </Link>)}
+        </div>
       )}
     </Card>
   );
@@ -209,16 +192,17 @@ function DealsDoneBlock({ deals }: { deals: DealItem[] }) {
 function ActivityBlock({ lines }: { lines: ActivityLine[] }) {
   return (
     <Card>
-      <CardTitle icon={History} iconClass="text-blue-600" title="Последние события" hint="Кто, что и с чем сделал" action={{ href: "/activity", label: "Весь журнал" }} />
+      <CardTitle icon={History} iconClass="text-blue-600" title="Последние события" action={{ href: "/activity", label: "Весь журнал" }} />
       {lines.length === 0 ? (
         <p className="text-sm text-gray-400">Событий пока нет</p>
       ) : (
-        <div className="space-y-1">
+        <div className="divide-y divide-gray-100">
           {lines.map(a => (
-            <Link key={a.id} href={a.href} className="block px-3 py-2.5 rounded-lg hover:bg-gray-50 transition-colors">
-              <p className="text-sm text-gray-900">{a.headline}</p>
-              {a.details.map((d, i) => <p key={i} className="text-sm text-gray-600 mt-0.5">{d}</p>)}
-              <p className="text-xs text-gray-400 mt-0.5">{formatTime(a.created_at)}</p>
+            <Link key={a.id} href={a.href} className="flex items-start gap-3 rounded-lg px-2 py-3 hover:bg-gray-50 transition-colors">
+              <span className="mt-1.5 size-2 shrink-0 rounded-full bg-blue-400" />
+              <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-gray-900">{a.headline}</span>
+                {a.details.map((d, i) => <span key={i} className="mt-0.5 block text-xs text-gray-500">{d}</span>)}
+              </span><time className="shrink-0 text-xs tabular-nums text-gray-500">{formatTime(a.created_at)}</time>
             </Link>
           ))}
         </div>
@@ -263,12 +247,11 @@ function OverviewContent() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-          <LayoutDashboard className="w-6 h-6 text-blue-600" />
+        <h1 className="text-2xl font-semibold tracking-tight text-gray-900">
           {greeting}{firstName ? ", " + firstName : ""}!
         </h1>
         <p className="text-sm text-gray-500 mt-1">
-          {new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })} · вот чем заняться сегодня
+          {new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}
         </p>
       </div>
 
@@ -282,26 +265,26 @@ function OverviewContent() {
         </div>
       ) : (
         <>
-          <div className={"grid grid-cols-2 gap-4 xl:grid-cols-3"}>
+          <div className="grid grid-cols-2 overflow-hidden rounded-xl border bg-card lg:grid-cols-4">
             {stats.map(s => (
               <button
                 key={s.label}
                 type="button"
                 onClick={() => router.push(s.href)}
-                className="bg-white rounded-xl shadow-sm border p-5 text-left hover:border-blue-200 transition-colors"
+                className="group min-w-0 border-b border-r border-gray-100 px-4 py-3 text-left transition-colors hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 lg:border-b-0 last:border-r-0"
               >
-                <div className="flex items-center gap-2 text-sm text-gray-500">
-                  <s.icon className={"w-4 h-4 shrink-0 " + (s.alert ? "text-red-500" : "text-blue-600")} />
-                  <span className="truncate">{s.label}</span>
+                <div className="flex items-center justify-between gap-2 text-xs font-medium text-gray-600">
+                  <span>{s.label}</span>
+                  <span className={"grid size-8 shrink-0 place-items-center rounded-lg " + (s.alert ? "bg-red-50 text-red-600" : "bg-blue-50 text-blue-600")}><s.icon className="size-4" /></span>
                 </div>
-                <p className={"text-3xl font-bold mt-1.5 tabular-nums " + (s.alert ? "text-red-600" : "text-gray-900")}>{s.value}</p>
+                <p className={"text-2xl font-semibold mt-1 tabular-nums " + (s.alert ? "text-red-600" : "text-gray-900")}>{s.value}</p>
               </button>
             ))}
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-            <AttentionBlock groups={data.attention} />
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-4 items-start">
             <MyTasksBlock tasks={data.myTasks} />
+            <AttentionBlock groups={data.attention} />
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">

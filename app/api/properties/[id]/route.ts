@@ -4,6 +4,7 @@ import { requireUser, requireAdmin, forbidden } from "@/lib/route-auth";
 import { serviceClient } from "@/lib/supabase/service";
 import { canAccessRecord, crmRole } from "@/lib/crm-access";
 import { propertyDetails } from "@/lib/property-details";
+import { propertyDisplayTitle } from "@/lib/property-title";
 import { assertAttachmentLinks } from "@/lib/attachment-access";
 import { notifyAll } from "@/lib/notify";
 import { propertyListLink } from "@/lib/notify-links";
@@ -21,6 +22,17 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (readError) return NextResponse.json({ error: readError.message }, { status: 500 });
   if (!existing) return NextResponse.json({ error: "Объект не найден" }, { status: 404 });
   const formData = await request.formData();
+  const selectedOwnerId = formData.get("owner_id");
+  let ownerLink = {};
+  if (selectedOwnerId !== null) {
+    if (existing.crm_owner_id != null) return NextResponse.json({ error: "Объект уже связан с собственником" }, { status: 409 });
+    const ownerId = Number(selectedOwnerId);
+    if (!Number.isSafeInteger(ownerId) || ownerId < 1) return NextResponse.json({ error: "Выберите собственника" }, { status: 400 });
+    const { data: owner, error } = await supabase.from("owners").select("id,status").eq("id", ownerId).maybeSingle();
+    if (error) return NextResponse.json({ error: "Не удалось проверить собственника" }, { status: 500 });
+    if (!owner || owner.status === "archived") return forbidden();
+    ownerLink = { crm_owner_table: "owners", crm_owner_id: owner.id };
+  }
   const isAdmin = await crmRole(user.id) === "admin";
   let details;
   try {
@@ -28,7 +40,6 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     assertAttachmentLinks(user.id, details.documents, existing.documents);
   }
   catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Проверьте данные объекта" }, { status: 400 }); }
-  const title = formData.get("title")?.toString() || "";
   const price = parseFloat(formData.get("price")?.toString() || "0");
   const propertyType = formData.get("property_type")?.toString() || "";
   const rooms = parseInt(formData.get("rooms")?.toString() || "0") || null;
@@ -39,6 +50,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const complexName = formData.get("complex_name")?.toString() || "";
   const yearBuilt = parseInt(formData.get("year_built")?.toString() || "0") || null;
   const area = parseFloat(formData.get("area")?.toString() || "0") || null;
+  const title = propertyDisplayTitle({ property_type: propertyType, rooms, area, address, district, city, complex_name: complexName, area_unit: details.area_unit });
   const bathroom = formData.get("bathroom")?.toString() || "";
   const ceilingHeight = parseFloat(formData.get("ceiling_height")?.toString() || "0") || null;
   const description = formData.get("description")?.toString() || "";
@@ -46,6 +58,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const previousStatus = formData.get("previous_status")?.toString();
   if (previousStatus !== undefined && previousStatus !== (existing.status || "")) {
     return NextResponse.json({ error: "Статус объекта изменился. Откройте карточку заново." }, { status: 409 });
+  }
+  if (existing.deal_type === "both" && existing.status === "Сдано" && (status !== existing.status || (details.deal_type !== undefined && details.deal_type !== "both"))) {
+    return NextResponse.json({ error: "Объект сдан. Сначала освободите его через карточку объекта." }, { status: 409 });
   }
   if (!isAdmin && status !== existing.status && (status === "Неактивно" || existing.status === "Неактивно")) return forbidden();
   const contractNumber = formData.get("contract_number")?.toString() || "";
@@ -57,6 +72,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const photosChanged = removed.size > 0 || uploaded.urls.length > 0;
   const updateData: Record<string, unknown> = { title, price, property_type: propertyType, rooms, address, district, city, building_type: buildingType, complex_name: complexName, year_built: yearBuilt, area, bathroom, ceiling_height: ceilingHeight, description, status, contract_number: contractNumber, payment_method: paymentMethod, contacts };
   Object.assign(updateData, details);
+  Object.assign(updateData, ownerLink);
   if (photosChanged) {
     const retained = propertyPhotoUrls(existing.image_url, existing.image_urls).filter(url => !removed.has(url));
     const photos = [...retained, ...uploaded.urls];
@@ -64,6 +80,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     updateData.image_urls = photos;
   }
   let update = serviceClient.from("properties").update(updateData).eq("id", id);
+  if (selectedOwnerId !== null) update = update.is("crm_owner_id", null);
   update = existing.status == null ? update.is("status", null) : update.eq("status", existing.status);
   if (photosChanged) {
     update = existing.image_url == null ? update.is("image_url", null) : update.eq("image_url", existing.image_url);
@@ -105,6 +122,19 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     ]);
   });
   return NextResponse.json(data);
+}
+
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const gate = await requireUser();
+  if (gate.denied) return gate.denied;
+  const { id } = await params;
+  const body = await request.json().catch(() => null);
+  if (body?.action !== "reopen" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return NextResponse.json({ error: "Некорректное действие" }, { status: 400 });
+  if (!await canAccessRecord(gate.supabase, "properties", id)) return forbidden();
+  const { data, error } = await serviceClient.rpc("crm_reopen_property", { p_id: id, p_owner_id: null });
+  if (error || !data) return NextResponse.json({ error: error?.message || "Объект уже освободился или недоступен" }, { status: error ? 500 : 409 });
+  after(() => logActivity({ client_table: "properties", client_id: id, client_name: data.title || "", action: "event", message: "Объект освободился" }));
+  return NextResponse.json({ success: true });
 }
 
 export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

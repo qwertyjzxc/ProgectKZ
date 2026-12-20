@@ -1,11 +1,17 @@
+import type { Metadata } from "next";
+import { cache } from "react";
 import { serviceClient } from "@/lib/supabase/service";
 import { notFound } from "next/navigation";
 import PropertyGallery from "@/components/PropertyGallery";
 import { formatMoney } from "@/lib/format";
+import { propertyPhotoUrls } from "@/lib/property-photos";
+import { propertyDisplayTitle } from "@/lib/property-title";
 
 interface PublicProperty {
   title: string;
   price: number;
+  deal_type?: string;
+  rental_price?: number | null;
   rooms: number | null;
   address: string;
   description: string;
@@ -20,27 +26,48 @@ interface PublicProperty {
   property_type?: string;
   bathroom?: string;
   ceiling_height?: number;
-  status?: string;
 }
 
-export default async function PublicPropertyPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+const getPublicProperty = cache(async (id: string) => {
   const { data: raw } = await serviceClient.from("properties")
-    .select("title,price,rooms,address,description,image_url,image_urls,city,building_type,complex_name,year_built,area,area_unit,bathroom,ceiling_height,status,property_type")
+    .select("title,price,rental_price,deal_type,rooms,address,description,image_url,image_urls,city,building_type,complex_name,year_built,area,area_unit,bathroom,ceiling_height,property_type")
     .eq("id", id).eq("status", "Активно").single();
   if (!raw) notFound();
-  const p = raw as unknown as PublicProperty;
-  // Публично показываем только активные объявления
-  if (p.status && p.status !== "Активно") notFound();
-  const images: string[] = p.image_urls?.length ? p.image_urls : p.image_url ? [p.image_url] : [];
+  return raw as unknown as PublicProperty;
+});
+
+function propertyImages(p: PublicProperty): string[] {
+  return propertyPhotoUrls(p.image_url, p.image_urls);
+}
+
+type Props = { params: Promise<{ id: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const p = await getPublicProperty((await params).id);
+  const title = propertyDisplayTitle(p);
+  const description = [p.price ? formatMoney(p.price) : "", p.deal_type === "both" && p.rental_price ? "Аренда " + formatMoney(p.rental_price) + "/мес" : "", p.complex_name, p.address]
+    .filter(Boolean).join(" · ") || "Объявление Romanov Estate";
+  const image = propertyImages(p).find(url => /^https?:\/\//i.test(url));
+
+  return {
+    title,
+    description,
+    openGraph: { title, description, images: image ? [image] : undefined, type: "website" },
+  };
+}
+
+export default async function PublicPropertyPage({ params }: Props) {
+  const p = await getPublicProperty((await params).id);
+  const images = propertyImages(p);
 
   return (
     <div className="min-h-screen bg-white">
       <div className="border-b"><div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center text-sm text-gray-500"><span className="text-gray-900 font-medium">Объявление</span></div></div>
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-2 gap-8">
         <div className="space-y-5 order-2 lg:order-1">
-          <h1 className="text-2xl sm:text-3xl font-semibold text-gray-900 leading-tight">{p.title}</h1>
-          <p className="text-3xl font-bold text-gray-900 dark:text-price">{formatMoney(p.price)}</p>
+          <h1 className="text-2xl sm:text-3xl font-semibold text-gray-900 leading-tight">{propertyDisplayTitle(p)}</h1>
+          <p className="text-3xl font-bold text-gray-900 dark:text-price">{formatMoney(p.price)}{p.deal_type === "arenda" && "/мес"}</p>
+          {p.deal_type === "both" && <p className="text-lg font-medium text-gray-700">Аренда {formatMoney(p.rental_price || 0)}/мес</p>}
           <div className="space-y-2 text-base text-gray-700">
             {p.property_type && <p><span className="text-gray-400 w-36 inline-block">Тип объекта:</span> {p.property_type}</p>}
             {p.rooms != null && <p><span className="text-gray-400 w-36 inline-block">Кол-во комнат:</span> {p.rooms}</p>}

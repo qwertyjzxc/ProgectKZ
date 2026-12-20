@@ -18,8 +18,9 @@ function ensureListening() {
 export function useEscapeKey(onClose: () => void, active = true) {
   const ref = useRef(onClose);
 
+  useEffect(() => { ref.current = onClose; }, [onClose]);
+
   useEffect(() => {
-    ref.current = onClose;
     if (!active) return;
     ensureListening();
     const close = () => ref.current();
@@ -28,5 +29,5 @@ export function useEscapeKey(onClose: () => void, active = true) {
       const i = stack.indexOf(close);
       if (i >= 0) stack.splice(i, 1);
     };
-  });
+  }, [active]);
 }

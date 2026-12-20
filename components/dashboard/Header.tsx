@@ -1,8 +1,9 @@
 "use client";
+import { useOpenLinkedCard } from "@/components/LinkedCardNavigation";
 import { menuSurface } from "@/components/ui/popover";
 import { useState, useEffect, useCallback, type Dispatch, type SetStateAction } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, X, Shield, Settings, LogOut, UserCog } from "lucide-react";
+import { Bell, X, Shield, Settings, LogOut, UserCog, Menu } from "lucide-react";
 import ThemeToggle from "@/components/dashboard/ThemeToggle";
 import { useProfile, profileName, profileInitials } from "@/lib/profile-context";
 import TaskModal from "./TaskModal";
@@ -20,10 +21,11 @@ interface Notification {
   created_at: string;
 }
 
-export default function DashboardHeader({ unreadCount, setUnreadCount }: {
-  unreadCount: number; setUnreadCount: Dispatch<SetStateAction<number>>;
+export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMenu }: {
+  unreadCount: number; setUnreadCount: Dispatch<SetStateAction<number>>; onOpenMenu: () => void;
 }) {
   const router = useRouter();
+  const openLinkedCard = useOpenLinkedCard();
   const { currentProfile, loading } = useProfile();
   const profileId = currentProfile?.id;
 
@@ -138,7 +140,7 @@ export default function DashboardHeader({ unreadCount, setUnreadCount }: {
   const openNotification = (n: Notification) => {
     if (!n.is_read) void markAsRead(n.id);
     if (n.related_to === "/tasks" && n.related_id) {
-      setTaskModal(n.related_id);
+      if (!openLinkedCard("/tasks?view=" + n.related_id)) setTaskModal(n.related_id);
       return;
     }
     if (n.type === "activity") {
@@ -148,7 +150,7 @@ export default function DashboardHeader({ unreadCount, setUnreadCount }: {
     }
     if (!n.related_to || n.related_to === "/tasks") return;
     setShowNotifications(false);
-    router.push(n.related_to);
+    if (!openLinkedCard(n.related_to)) router.push(n.related_to);
   };
 
   const formatTime = (dateStr: string) => {    const date = new Date(dateStr);
@@ -181,7 +183,10 @@ export default function DashboardHeader({ unreadCount, setUnreadCount }: {
   const profileAvatarClass = colorMap[avatarColor] || colorMap.blue;
 
   return (
-    <header className="relative z-30 bg-white border-b h-16 flex items-center px-6 gap-3 shrink-0">
+    <header className="relative z-30 bg-white border-b h-16 flex items-center px-3 sm:px-6 gap-2 sm:gap-3 shrink-0">
+      <button type="button" onClick={onOpenMenu} aria-label="Открыть меню" aria-controls="crm-navigation" className="lg:hidden flex size-10 shrink-0 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100">
+        <Menu className="size-5" />
+      </button>
       <GlobalSearch />
       <div className="flex items-center gap-2 ml-auto">
         <ThemeToggle />
@@ -189,6 +194,8 @@ export default function DashboardHeader({ unreadCount, setUnreadCount }: {
         <div className="relative">
           <button
             onClick={() => setShowNotifications(open => !open)}
+            aria-label="Уведомления"
+            aria-expanded={showNotifications}
             className="relative p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
           >
             <Bell className="w-5 h-5" />
@@ -202,7 +209,7 @@ export default function DashboardHeader({ unreadCount, setUnreadCount }: {
           {showNotifications && (
             <>
               <div className="fixed inset-0 z-30" onClick={() => setShowNotifications(false)} />
-              <div className={menuSurface + " absolute right-0 top-12 z-40 max-h-96 w-[min(24rem,calc(100vw-1rem))] overflow-x-hidden p-2"}>
+              <div className={menuSurface + " fixed left-2 right-2 top-16 z-40 max-h-96 overflow-x-hidden p-2 sm:absolute sm:left-auto sm:right-0 sm:top-12 sm:w-96"}>
                 <div className="flex items-center justify-between px-3 py-2 border-b mb-1 bg-white rounded-t-xl gap-2">
                   <span className="font-semibold text-sm shrink-0">Уведомления</span>
                   <div className="flex items-center gap-1.5">
@@ -286,7 +293,9 @@ export default function DashboardHeader({ unreadCount, setUnreadCount }: {
         <div className="relative">
           <button
             onClick={() => setShowProfileMenu(!showProfileMenu)}
-            className="flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-100 rounded-lg px-3 py-1.5"
+            aria-label="Меню профиля"
+            aria-expanded={showProfileMenu}
+            className="flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-100 rounded-lg px-2 sm:px-3 py-1.5"
           >
             {loading ? (
               <>

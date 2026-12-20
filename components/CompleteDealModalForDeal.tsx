@@ -9,6 +9,8 @@ import MoneyInput from "@/components/MoneyInput";
 import { useEscapeKey } from "@/lib/use-escape";
 import { todayLocalISO, todayRuAlmaty, toISODate } from "@/lib/format";
 import { readRentalPeriod } from "@/lib/rental-period";
+import { LinkedRecordLink } from "@/components/LinkedCardNavigation";
+import { ownerListLink } from "@/lib/notify-links";
 import DealObjectSelection, { useDealObjectPreview } from "@/components/DealObjectSelection";
 import { parseDealObjectRef, type DealObjectRef } from "@/lib/deal-object-catalog";
 
@@ -89,26 +91,29 @@ export default function CompleteDealModalForDeal({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[92vh] overflow-y-auto border" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-4 border-b">
-          <h2 className="text-lg font-bold">{isRental ? "Оформить аренду" : "Завершить сделку"}</h2>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
-        </div>
-        <form onSubmit={handleSubmit} className="p-4 space-y-4">
-          <p className="text-sm text-gray-500">
-            Сделка: <span className="font-medium text-gray-800">{deal.name || "Без имени"}</span>
-          </p>
-          <DealObjectSelection category={dealCategory} onSelect={setObject} disabled={loading} />
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="complete-existing-deal-title" className="flex h-dvh w-full max-w-4xl flex-col border bg-card sm:h-auto sm:max-h-[92dvh] sm:rounded-2xl shadow-xl" onClick={e => e.stopPropagation()}>
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b px-4 py-4 sm:px-6">
+          <div className="min-w-0"><h2 id="complete-existing-deal-title" className="text-xl font-semibold tracking-tight">Завершить сделку</h2>
+            <p className="mt-1 text-sm text-gray-500">{deal.name || "Без имени"}</p></div>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Закрыть окно"><X className="size-5" /></Button>
+        </header>
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-5 grid gap-4 lg:grid-cols-2 lg:items-start">
+          <section className="space-y-3 rounded-xl border bg-card p-4">
+          <h3 className="text-base font-semibold">Объект сделки</h3>
+          <DealObjectSelection category={dealCategory} selected={object} onSelect={setObject} disabled={loading} />
           {preview?.error && <p role="alert" className="text-sm text-red-600">{preview.error}</p>}
-          {preview?.data && <div className="rounded-lg bg-blue-50 p-2 text-sm">
+          {preview?.data && <div className="rounded-lg border border-blue-100 bg-blue-50/70 p-3 text-sm">
             <p className="font-medium">{preview.data.title}</p>
             {preview.data.address && <p>{preview.data.address}</p>}
-            <p>Собственник {preview.data.owner.name}</p>
+            <p>Собственник <LinkedRecordLink className="text-blue-700 hover:underline" href={ownerListLink("owners", preview.data.owner.id)}>{preview.data.owner.name}</LinkedRecordLink></p>
           </div>}
           {isRental && <RentalPeriodFields start={rentalStart} end={rentalEnd} onStart={setRentalStart} onEnd={setRentalEnd} />}
-
-{needContract && (
+          </section>
+          <section className="space-y-3 rounded-xl border bg-card p-4">
+          <h3 className="text-base font-semibold">Договор и даты</h3>
+          {needContract && (
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Номер договора, если присвоен</label>
               <Input value={contract} onChange={e => setContract(e.target.value)} placeholder="Например: ПК-2026-001" className="text-sm" />
@@ -130,15 +135,18 @@ export default function CompleteDealModalForDeal({
             <DatePicker aria-label={completionLabel} value={completionDate} onChange={setCompletionDate} placeholder="Выберите дату" />
           </div>
 
-          {error && <p className="text-sm text-red-600">{error}</p>}
-
-          <div className="flex justify-end gap-2 pt-2 border-t">
-            <Button variant="outline" type="button" onClick={onClose} size="sm">Отмена</Button>
-            <Button type="submit" size="sm" variant="blue" disabled={loading || !preview?.data}>
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-              {loading ? "Сохраняем…" : isRental ? "Оформить аренду" : "Завершить"}
-            </Button>
+          </section>
           </div>
+          <footer className="shrink-0 border-t bg-card px-4 py-3 sm:px-6">
+            {error && <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button variant="outline" type="button" onClick={onClose}>Отмена</Button>
+            <Button type="submit" variant="blue" disabled={loading || !preview?.data}>
+              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+              {loading ? "Сохраняем…" : "Завершить сделку"}
+            </Button>
+            </div>
+          </footer>
         </form>
       </div>
     </div>

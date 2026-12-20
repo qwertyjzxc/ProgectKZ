@@ -489,6 +489,7 @@ CREATE TABLE IF NOT EXISTS properties (
   id UUID DEFAULT gen_random_uuid(),
   title TEXT DEFAULT '',
   price NUMERIC DEFAULT 0,
+  rental_price NUMERIC,
   rooms INTEGER,
   address TEXT DEFAULT '',
   description TEXT DEFAULT '',

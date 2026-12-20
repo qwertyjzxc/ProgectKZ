@@ -38,10 +38,13 @@ export default function RentalPeriodFields({ start, end, onStart, onEnd }: {
           if (term) onEnd(rentalEndAfterMonths(value, term.months, true) ?? "");
         }} />
       </div>
-      <div className="sm:col-span-2"><RentalTermButtons base={start} end={end} onEnd={onEnd} includeStartDay /></div>
       <div>
         <p className="mb-1 text-xs text-muted-foreground">Окончание аренды включительно</p>
         <DatePicker aria-label="Окончание аренды" value={end} onChange={onEnd} />
+      </div>
+      <div className="sm:col-span-2">
+        <p className="mb-1 text-xs text-muted-foreground">Быстрый выбор срока</p>
+        <RentalTermButtons base={start} end={end} onEnd={onEnd} includeStartDay />
       </div>
     </fieldset>
   );
