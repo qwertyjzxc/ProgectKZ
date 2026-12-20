@@ -788,7 +788,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                 <th scope="col">Бюджет, ₸</th>
                 <th scope="col">Статус</th>
                 <th scope="col">Следующее действие</th>
-                <th scope="col">Брокер / Обращение</th>
+                <th scope="col">Брокер / Дата</th>
                 <th scope="col" aria-label="Действия" className="text-center">
                   {deleteMode && (
                     <button onClick={handleSelectAll} className="text-gray-600 hover:text-blue-600 transition-colors" aria-label={allVisibleSelected ? "Снять выделение" : "Выделить все"} title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
