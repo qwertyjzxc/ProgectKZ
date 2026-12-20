@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectOption } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/lib/format";
+import { propertyPhotoImageProps } from "@/lib/property-photos";
 import { recordOptionKey, type RecordOption } from "@/lib/crm-record-picker";
 
 type Category = { value: string; label: string; placeholder: string; records?: readonly RecordOption[]; emptyMessage?: string };
@@ -147,7 +148,7 @@ export default function RecordPicker({ endpoint, categories, categoryLabel, conf
                     }} className="size-4 shrink-0 accent-blue-600" />
                   {objectCatalogue && <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-md bg-gray-100 text-gray-400">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {item.imageUrl ? <img src={item.imageUrl} alt="" loading="lazy" className="size-full object-cover" /> : <Home className="size-5" />}
+                    {item.imageUrl ? <img src={propertyPhotoImageProps(item.imageUrl, "thumb").src} alt="" loading="lazy" className="size-full object-cover" /> : <Home className="size-5" />}
                   </span>}
                   <span className="min-w-0 flex-1">
                     {objectCatalogue && <span className="mb-0.5 flex flex-wrap items-baseline gap-x-2"><span className="font-semibold tabular-nums">{item.price ? formatMoney(item.price) : "Цена не указана"}</span><span className="text-xs text-blue-700">{item.direction}</span>{item.rentalPrice && <span className="w-full text-xs text-gray-600">Аренда {formatMoney(item.rentalPrice)}/мес</span>}</span>}

@@ -1,30 +1,40 @@
 import { createClient } from "@/lib/supabase/client";
 import { validateUploadFile } from "@/lib/upload-guard";
 
-async function preparePhoto(file: File): Promise<Blob> {
+// Leave room for multipart headers under the hosting platform's request size limit.
+const PHOTO_REQUEST_BYTES = 3_800_000;
+
+async function preparePhoto(file: File): Promise<File> {
+  if (file.size <= PHOTO_REQUEST_BYTES) {
+    const invalid = validateUploadFile(file);
+    if (invalid) throw new Error(invalid);
+    return file;
+  }
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
     image.src = url;
     await image.decode();
-    const scale = Math.min(1, 1920 / Math.max(image.naturalWidth, image.naturalHeight));
+    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Не удалось обработать фотографию");
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/webp", 0.82));
-    if (!blob) throw new Error("Не удалось сжать фотографию");
-    return blob;
-  } catch {
-    // Сохранить исходный файл, если браузер не умеет перекодировать этот формат.
-    const error = validateUploadFile(file);
-    if (error) throw new Error(error);
-    if (!/^image\/(jpeg|png|webp|gif|avif|heic|heif|bmp|tiff)$/.test(file.type)) {
-      throw new Error(`Не удалось открыть фото «${file.name}»`);
+    // Avoid unnecessary quality loss before the server produces the final AVIF versions.
+    for (const quality of [0.94, 0.85, 0.7]) {
+      let blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/webp", quality));
+      if (blob?.type !== "image/webp") {
+        blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+      }
+      if (blob && blob.size <= PHOTO_REQUEST_BYTES) {
+        return new File([blob], blob.type === "image/webp" ? "photo.webp" : "photo.jpg", { type: blob.type });
+      }
     }
-    return file;
+    throw new Error("Не удалось сжать фотографию");
+  } catch {
+    throw new Error(`Не удалось подготовить фото «${file.name}». Попробуйте JPG, PNG или WebP.`);
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -32,15 +42,13 @@ async function preparePhoto(file: File): Promise<Blob> {
 
 export async function uploadPropertyPhotoFiles(files: File[], onProgress: (count: number) => void) {
   if (!files.length) return { paths: [], discard: async () => {} };
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Войдите в CRM заново");
-  const bucket = supabase.storage.from("property-images");
+  const bucket = createClient().storage.from("property-images");
   const paths: string[] = [];
+  const names: string[] = [];
   const discard = async () => {
-    if (!paths.length) return;
+    if (!names.length) return;
     try {
-      const { error } = await bucket.remove(paths);
+      const { error } = await bucket.remove(names);
       if (error) console.error("[property-photos] cleanup:", error.message);
     } catch (error) {
       console.error("[property-photos] cleanup:", error);
@@ -48,14 +56,15 @@ export async function uploadPropertyPhotoFiles(files: File[], onProgress: (count
   };
   try {
     for (const file of files) {
-      const blob = await preparePhoto(file);
-      const extension = blob.type === "image/jpeg" ? "jpg" : blob.type.split("/")[1];
-      const name = `${user.id}_${crypto.randomUUID()}.${extension}`;
-      const { error } = await bucket.upload(name, blob, {
-        contentType: blob.type, cacheControl: "31536000", upsert: false,
-      });
-      if (error) throw new Error(`Не удалось загрузить фото «${file.name}»: ${error.message}`);
-      paths.push(name);
+      const form = new FormData();
+      form.append("photo", await preparePhoto(file));
+      const response = await fetch("/api/properties/photos", { method: "POST", body: form });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.path || !Array.isArray(data.names)) {
+        throw new Error(data?.error || `Не удалось загрузить фото «${file.name}»`);
+      }
+      paths.push(data.path);
+      names.push(...data.names);
       onProgress(paths.length);
     }
   } catch (error) {

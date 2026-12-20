@@ -1,4 +1,5 @@
 "use client";
+import { propertyPhotoImageProps } from "@/lib/property-photos";
 import DatePicker from "@/components/DatePicker";
 import RentalPeriodFields from "@/components/RentalPeriodFields";
 import { Select, SelectOption } from "@/components/ui/select";
@@ -82,7 +83,7 @@ function SelectedObjectFields({ entry, number, category, disabled, onChange, onR
       <div className="relative flex items-start gap-3 border-b bg-gray-50/60 p-3">
         <span className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-gray-100 text-gray-400">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {entry.record.imageUrl ? <img src={entry.record.imageUrl} alt="" className="size-full object-cover" /> : <Building2 className="size-5" />}
+          {entry.record.imageUrl ? <img src={propertyPhotoImageProps(entry.record.imageUrl, "thumb").src} alt="" className="size-full object-cover" /> : <Building2 className="size-5" />}
         </span>
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-xs text-gray-500">Объект {number} · {entry.object.source === "ours" ? "Наши объекты" : "Krisha.kz"}</p>

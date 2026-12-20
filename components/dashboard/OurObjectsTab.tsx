@@ -26,7 +26,7 @@ import { propertyDisplayTitle } from "@/lib/property-title";
 import PropertyWhatsAppButton from "@/components/PropertyWhatsAppButton";
 import PropertyPhotoViewer from "@/components/PropertyPhotoViewer";
 import PropertyPhotoSlides from "@/components/PropertyPhotoSlides";
-import { propertyPhotoUrls } from "@/lib/property-photos";
+import { propertyPhotoUrls, propertyPhotoImageProps } from "@/lib/property-photos";
 
 export interface Property {
   id: string; title: string; price: number; rental_price?: number | null; rooms: number | null;
@@ -119,7 +119,7 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
             <div className="flex gap-2 overflow-x-auto p-3 border-b bg-gray-50">
               {photos.map((u, i) => (
                 <button key={u + i} type="button" aria-label={"Фото " + (i + 1)} aria-pressed={i === idx} onClick={() => setIdx(i)} className={"relative w-20 h-14 shrink-0 rounded-md overflow-hidden border-2 bg-gray-200 " + (i === idx ? "border-blue-500" : "border-transparent hover:border-gray-300")}>
-                  <Image src={u} alt="" fill sizes="80px" className="object-contain" />
+                  <Image {...propertyPhotoImageProps(u, "thumb")} alt="" fill sizes="80px" className="object-contain" />
                 </button>
               ))}
             </div>
@@ -493,7 +493,7 @@ export default function OurObjectsTab() {
                 </div>
               )}
               <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-xl bg-muted">
-                {cover ? <Image src={cover} alt="" fill sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
+                {cover ? <Image {...propertyPhotoImageProps(cover, "card")} alt="" fill sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
                   className="object-cover transition-transform duration-300 group-hover:scale-[1.02]" /> : <Building2 className="size-12 text-slate-300" aria-hidden="true" />}
                 {cover && !deleteMode && <button type="button" aria-label="Открыть фотографии" className="absolute inset-0 z-10 cursor-zoom-in rounded-xl focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
                   onClick={() => setGallery(photos)} />}

@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { propertyPhotoImageProps } from "@/lib/property-photos";
 
 export default function PropertyPhotoSlides({ images, index, sizes, alt, fullscreen = false, cover = false }: {
   images: string[]; index: number; sizes: string; alt: string; fullscreen?: boolean; cover?: boolean;
@@ -10,10 +11,10 @@ export default function PropertyPhotoSlides({ images, index, sizes, alt, fullscr
   return images.map((src, i) => {
     if (!neighbors.has(i)) return null;
     const active = i === index;
-    // Uploaded WebP files are already resized; use them directly across all gallery sizes.
-    const ready = /\/storage\/v1\/object\/public\/property-images\/[^/?]+\.webp(?:\?|$)/i.test(src);
-    return <Image key={src + i} src={src} alt={active ? alt : ""} aria-hidden={!active}
-      {...(fullscreen ? { width: 1920, height: 1920 } : { fill: true })}
+    const image = propertyPhotoImageProps(src, fullscreen ? "full" : "card");
+    const ready = image.unoptimized || /\/storage\/v1\/object\/public\/property-images\/[^/?]+\.webp(?:\?|$)/i.test(src);
+    return <Image key={src + i} src={image.src} alt={active ? alt : ""} aria-hidden={!active}
+      {...(fullscreen ? { width: 1600, height: 1600 } : { fill: true })}
       sizes={sizes} unoptimized={ready ? true : undefined} loading="eager" fetchPriority={active ? "high" : "low"}
       className={(fullscreen ? "max-h-full max-w-full h-auto w-auto object-contain" : cover ? "object-cover" : "object-contain") + (active ? "" : " invisible absolute pointer-events-none")} />;
   });

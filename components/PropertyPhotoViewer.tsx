@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import { propertyPhotoImageProps } from "@/lib/property-photos";
 import PropertyPhotoSlides from "@/components/PropertyPhotoSlides";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEscapeKey } from "@/lib/use-escape";
@@ -44,7 +45,7 @@ export default function PropertyPhotoViewer({ images, initialIndex = 0, onClose 
         {images.map((image, i) => (
           <button type="button" key={image + i} onClick={() => setIndex(i)} aria-label={`Фото ${i + 1}`} aria-pressed={i === index}
             className={"relative size-16 shrink-0 overflow-hidden rounded border-2 sm:h-20 sm:w-24 " + (i === index ? "border-blue-400" : "border-transparent opacity-70")}>
-            <Image src={image} alt="" fill sizes="96px" className="object-cover" />
+            <Image {...propertyPhotoImageProps(image, "thumb")} alt="" fill sizes="96px" className="object-cover" />
           </button>
         ))}
       </div>}

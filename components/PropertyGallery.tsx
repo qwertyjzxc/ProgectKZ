@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Image from "next/image";
+import { propertyPhotoImageProps } from "@/lib/property-photos";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import PropertyPhotoViewer from "@/components/PropertyPhotoViewer";
 import PropertyPhotoSlides from "@/components/PropertyPhotoSlides";
@@ -24,7 +25,7 @@ export default function PropertyGallery({ images }: { images: string[] }) {
         <div className="flex gap-2 mt-2 overflow-x-auto pb-1">
           {images.map((url, i) => (
             <button key={i} onClick={() => setActive(i)} className={`shrink-0 w-24 h-20 rounded-lg overflow-hidden border-2 transition-colors relative ${i === active ? "border-blue-500" : "border-transparent opacity-60 hover:opacity-100"}`}>
-              <Image src={url} alt="" fill sizes="96px" className="object-cover" />
+              <Image {...propertyPhotoImageProps(url, "thumb")} alt="" fill sizes="96px" className="object-cover" />
             </button>
           ))}
         </div>

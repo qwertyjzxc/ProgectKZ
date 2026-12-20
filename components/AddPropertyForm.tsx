@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import Combobox from "@/components/Combobox";
 import PhoneInput from "@/components/PhoneInput";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import { propertyPhotoUrls } from "@/lib/property-photos";
+import { propertyPhotoUrls, propertyPhotoImageProps } from "@/lib/property-photos";
 import { uploadPropertyPhotoFiles } from "@/lib/property-photo-client";
 import { getReference } from "@/lib/ref-cache";
 import { SHYMKENT_DISTRICTS } from "@/lib/shymkent";
@@ -355,7 +355,7 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
         <div className="flex flex-wrap gap-3">
           {photos.map(({ url }, index) => (
             <div key={url} className="relative h-28 w-28 overflow-hidden rounded-xl border">
-              <img src={url} alt={`Фото ${index + 1}`} className="h-full w-full object-cover" />
+              <img src={propertyPhotoImageProps(url, "thumb").src} alt={`Фото ${index + 1}`} className="h-full w-full object-cover" />
               <button type="button" disabled={loading} onClick={() => setRemovePhoto(url)}
                 aria-label={`Удалить фото ${index + 1}`}
                 className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-red-600 text-xs text-white">✕</button>

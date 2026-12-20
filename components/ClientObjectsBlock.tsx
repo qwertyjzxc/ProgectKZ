@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { propertyPhotoImageProps } from "@/lib/property-photos";
 import { ExternalLink, Home, Loader2, Plus, Star, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -193,7 +194,7 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
               <div className="aspect-[16/10] w-full rounded-lg bg-muted overflow-hidden shrink-0">
                 {it.image_url ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={it.image_url} alt={it.title} className="w-full h-full object-cover" loading="lazy" />
+                  <img src={propertyPhotoImageProps(it.image_url, "thumb").src} alt={it.title} className="w-full h-full object-cover" loading="lazy" />
                 ) : <div className="w-full h-full flex items-center justify-center text-gray-300"><Home className="w-6 h-6" /></div>}
               </div>
               <div className="flex-1 min-w-0">
