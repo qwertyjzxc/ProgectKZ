@@ -8,7 +8,7 @@ import { propertyDisplayTitle } from "@/lib/property-title";
 import { assertAttachmentLinks } from "@/lib/attachment-access";
 import { notifyAll } from "@/lib/notify";
 import { propertyListLink } from "@/lib/notify-links";
-import { uploadPropertyPhotos } from "@/lib/property-photo-upload";
+import { uploadPropertyPhotos, propertyUploadedPhotoUrls } from "@/lib/property-photo-upload";
 import { propertyPhotoUrls } from "@/lib/property-photos";
 import { logActivity, buildChanges, buildUpdateMessage } from "@/lib/activity";
 
@@ -67,15 +67,22 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const paymentMethod = formData.get("payment_method")?.toString() || "";
   const contacts = formData.get("contacts")?.toString() || "";
   const removed = new Set(formData.getAll("removed_images"));
+  let photoUrls: string[];
+  try {
+    photoUrls = propertyUploadedPhotoUrls(supabase, user.id, formData.getAll("photo_paths"));
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Некорректные фотографии" }, { status: 400 });
+  }
   const uploaded = await uploadPropertyPhotos(supabase, user.id, formData.getAll("images"));
   if (uploaded.error) return NextResponse.json({ error: uploaded.error }, { status: uploaded.status });
-  const photosChanged = removed.size > 0 || uploaded.urls.length > 0;
+  const newPhotos = [...photoUrls, ...uploaded.urls];
+  const photosChanged = removed.size > 0 || newPhotos.length > 0;
   const updateData: Record<string, unknown> = { title, price, property_type: propertyType, rooms, address, district, city, building_type: buildingType, complex_name: complexName, year_built: yearBuilt, area, bathroom, ceiling_height: ceilingHeight, description, status, contract_number: contractNumber, payment_method: paymentMethod, contacts };
   Object.assign(updateData, details);
   Object.assign(updateData, ownerLink);
   if (photosChanged) {
     const retained = propertyPhotoUrls(existing.image_url, existing.image_urls).filter(url => !removed.has(url));
-    const photos = [...retained, ...uploaded.urls];
+    const photos = [...new Set([...retained, ...newPhotos])];
     updateData.image_url = photos[0] || "";
     updateData.image_urls = photos;
   }

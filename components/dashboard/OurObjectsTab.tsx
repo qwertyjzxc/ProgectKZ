@@ -25,6 +25,7 @@ import { propertyDirection, propertyDirectionLabel, propertyPriceFor } from "@/l
 import { propertyDisplayTitle } from "@/lib/property-title";
 import PropertyWhatsAppButton from "@/components/PropertyWhatsAppButton";
 import PropertyPhotoViewer from "@/components/PropertyPhotoViewer";
+import PropertyPhotoSlides from "@/components/PropertyPhotoSlides";
 import { propertyPhotoUrls } from "@/lib/property-photos";
 
 export interface Property {
@@ -104,7 +105,7 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
           <section className="min-w-0 overflow-hidden rounded-xl border bg-card" aria-label="Фотографии объекта">
           {cur ? <div className="relative aspect-[4/3] min-h-[220px] bg-gray-900 flex items-center justify-center">
-            {cur ? <Image src={cur} alt={title} fill sizes="(max-width: 768px) 100vw, 768px" className="object-contain" /> : <span className="text-gray-400 text-sm">Нет фото</span>}
+            <PropertyPhotoSlides images={photos} index={Math.min(idx, photos.length - 1)} sizes="(max-width: 768px) 100vw, 768px" alt={title} />
             <button type="button" className="absolute inset-0 cursor-zoom-in" aria-label="Увеличить фотографию" onClick={() => setExpandedPhotos(true)} />
             {photos.length> 1 && (
               <>

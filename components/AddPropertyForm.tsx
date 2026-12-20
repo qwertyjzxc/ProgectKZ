@@ -7,6 +7,7 @@ import Combobox from "@/components/Combobox";
 import PhoneInput from "@/components/PhoneInput";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { propertyPhotoUrls } from "@/lib/property-photos";
+import { uploadPropertyPhotoFiles } from "@/lib/property-photo-client";
 import { getReference } from "@/lib/ref-cache";
 import { SHYMKENT_DISTRICTS } from "@/lib/shymkent";
 import type { ActivityEntry } from "@/lib/activity";
@@ -115,7 +116,8 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
   const [status, setStatus] = useState<"idle"|"success"|"error">("idle");
   const [msg, setMsg] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
-  const btnText = loading ? "Загрузка..." : isEdit ? "Сохранить" : "Добавить";
+  const [photoProgress, setPhotoProgress] = useState("");
+  const btnText = loading ? photoProgress || "Сохранение..." : isEdit ? "Сохранить" : "Добавить";
   // Способ оплаты: старое значение из свободного ввода показываем, чтобы не пропадало
   const paymentOptions = paymentMethod && !PAYMENT_OPTIONS.includes(paymentMethod) ? [...PAYMENT_OPTIONS, paymentMethod] : PAYMENT_OPTIONS;
 
@@ -200,17 +202,20 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
     for (const url of propertyPhotoUrls(property?.image_url, property?.image_urls)) {
       if (!keptUrls.has(url)) fd.append("removed_images", url);
     }
-    for (const photo of photos) {
-      if (photo.file) fd.append("images", photo.file);
-    }
+    const files = photos.flatMap(photo => photo.file ? [photo.file] : []);
     const url = isEdit ? `/api/properties/${property.id}` : "/api/properties";
     try {
+      if (files.length) setPhotoProgress(`Фото: 0 / ${files.length}`);
+      const uploaded = await uploadPropertyPhotoFiles(files, count => setPhotoProgress(`Фото: ${count} / ${files.length}`));
+      for (const path of uploaded.paths) fd.append("photo_paths", path);
+      setPhotoProgress("");
       const res = await fetch(url, { method: isEdit ? "PUT" : "POST", body: fd });
       const data = await res.json().catch(() => null);
+      if (!res.ok && data?.error) await uploaded.discard();
       if (res.ok) { setStatus("success"); setMsg(isEdit ? "Обновлено!" : "Добавлено!"); if (!isEdit) { setPrice(""); setPropType(""); setRooms(""); setAddress(""); setDistrict(""); setCity(""); setBType(""); setComplex(""); setYear(""); setArea(""); setBath(""); setCeil(""); setContractNumber(""); setPaymentMethod(""); setContacts(""); setDesc(""); objectUrls.current.forEach(url => URL.revokeObjectURL(url)); objectUrls.current.clear(); setPhotos([]); if (fileRef.current) fileRef.current.value = ""; } onSuccess?.(); }
       else { setStatus("error"); setMsg(data?.error || (res.status === 413 ? "Фотографии слишком большие. Выберите более лёгкие файлы." : "Не удалось сохранить объект.")); }
-    } catch { setStatus("error"); setMsg("Сетевая ошибка"); }
-    finally { setLoading(false); }
+    } catch (error) { setStatus("error"); setMsg(error instanceof Error ? error.message : "Сетевая ошибка"); }
+    finally { setPhotoProgress(""); setLoading(false); }
   };
 
   return (

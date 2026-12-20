@@ -5,6 +5,17 @@ import { validateUploadFile } from "@/lib/upload-guard";
 
 const BUCKET = "property-images";
 
+export function propertyUploadedPhotoUrls(supabase: SupabaseClient, userId: string, entries: FormDataEntryValue[]): string[] {
+  const bucket = supabase.storage.from(BUCKET);
+  return [...new Set(entries.map(entry => {
+    if (typeof entry !== "string" || !entry.startsWith(userId + "_") ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(webp|jpg|png|gif|avif|heic|heif|bmp|tiff)$/i.test(entry.slice(userId.length + 1))) {
+      throw new Error("Некорректная ссылка на загруженную фотографию");
+    }
+    return bucket.getPublicUrl(entry).data.publicUrl;
+  }))];
+}
+
 export async function uploadPropertyPhotos(
   supabase: SupabaseClient, userId: string, entries: FormDataEntryValue[],
 ): Promise<{ urls: string[]; discard: () => Promise<void>; error?: string; status?: number }> {
@@ -37,6 +48,7 @@ export async function uploadPropertyPhotos(
       const { error } = await bucket.upload(name, converted.buffer, {
         contentType: converted.contentType || file.type || "application/octet-stream",
         upsert: false,
+        cacheControl: "31536000",
       });
       if (error) throw error;
       names.push(name);

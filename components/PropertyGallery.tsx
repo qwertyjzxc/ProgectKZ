@@ -3,6 +3,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import PropertyPhotoViewer from "@/components/PropertyPhotoViewer";
+import PropertyPhotoSlides from "@/components/PropertyPhotoSlides";
 
 export default function PropertyGallery({ images }: { images: string[] }) {
   const [active, setActive] = useState(0);
@@ -11,7 +12,7 @@ export default function PropertyGallery({ images }: { images: string[] }) {
   return (
     <div className="relative">
       <div className="relative w-full h-80 sm:h-[450px] md:h-[600px] bg-gray-900 rounded-xl overflow-hidden">
-        <Image src={images[active]} alt={`Фото ${active + 1}`} fill sizes="(max-width: 1024px) 100vw, 50vw" className="object-cover" priority />
+        <PropertyPhotoSlides images={images} index={active} alt={`Фото ${active + 1}`} sizes="(max-width: 1024px) 100vw, 50vw" cover />
         <button type="button" className="absolute inset-0 cursor-zoom-in" aria-label="Увеличить фотографию" onClick={() => setExpanded(true)} />
         {images.length > 1 && (<>
           <button onClick={() => setActive(p => p === 0 ? images.length - 1 : p - 1)} className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 bg-white/80 hover:bg-white rounded-full flex items-center justify-center shadow-lg"><ChevronLeft className="w-5 h-5" /></button>

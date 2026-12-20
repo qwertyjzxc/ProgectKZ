@@ -8,7 +8,7 @@ import { propertyDisplayTitle } from "@/lib/property-title";
 import { assertAttachmentLinks } from "@/lib/attachment-access";
 import { notifyAll, getActorUserId } from "@/lib/notify";
 import { propertyListLink } from "@/lib/notify-links";
-import { uploadPropertyPhotos } from "@/lib/property-photo-upload";
+import { uploadPropertyPhotos, propertyUploadedPhotoUrls } from "@/lib/property-photo-upload";
 import { logActivity, buildChanges } from "@/lib/activity";
 
 export async function GET(request: NextRequest) {
@@ -99,9 +99,15 @@ export async function POST(request: NextRequest) {
   const paymentMethod = formData.get("payment_method")?.toString() || "";
   const contacts = formData.get("contacts")?.toString() || "";
 
+  let photoUrls: string[];
+  try {
+    photoUrls = propertyUploadedPhotoUrls(supabase, user.id, formData.getAll("photo_paths"));
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Некорректные фотографии" }, { status: 400 });
+  }
   const uploaded = await uploadPropertyPhotos(supabase, user.id, formData.getAll("images"));
   if (uploaded.error) return NextResponse.json({ error: uploaded.error }, { status: uploaded.status });
-  const imageUrls = uploaded.urls;
+  const imageUrls = [...photoUrls, ...uploaded.urls];
   const mainImage = imageUrls[0] || "";
   const { data, error } = await serviceClient.from("properties").insert({ creator_id: user.id, ...details, ...ownerLink,
     title, price, property_type: propertyType, rooms, address, district, city, building_type: buildingType, complex_name: complexName, year_built: yearBuilt, area, bathroom, ceiling_height: ceilingHeight, description, status, contract_number: contractNumber, payment_method: paymentMethod, contacts, image_url: mainImage, image_urls: imageUrls }).select().single();
