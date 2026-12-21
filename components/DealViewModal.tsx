@@ -112,7 +112,7 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, rent
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-5xl h-dvh sm:h-auto sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
+      <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-7xl h-dvh sm:h-auto sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
         <div className="relative px-4 sm:px-6 py-4 border-b shrink-0 bg-card sm:rounded-t-2xl z-10">
           <div className="flex flex-wrap items-start justify-between gap-3 pr-9">
             <div className="min-w-0">

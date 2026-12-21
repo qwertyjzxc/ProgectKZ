@@ -8,12 +8,13 @@ import PhoneInput from "@/components/PhoneInput";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { propertyPhotoUrls, propertyPhotoImageProps } from "@/lib/property-photos";
 import { uploadPropertyPhotoFiles } from "@/lib/property-photo-client";
+import PropertyPhotoViewer from "@/components/PropertyPhotoViewer";
 import { getReference } from "@/lib/ref-cache";
 import { SHYMKENT_DISTRICTS } from "@/lib/shymkent";
 import type { ActivityEntry } from "@/lib/activity";
 import { getInitials } from "@/lib/client-types";
 import { useProfile } from "@/lib/profile-context";
-import { ImagePlus, Loader2, CheckCircle, AlertCircle, History, Trash2, X } from "lucide-react";
+import { ImagePlus, Loader2, CheckCircle, AlertCircle, History, Trash2, X, Maximize2 } from "lucide-react";
 import MoneyInput from "@/components/MoneyInput";
 import FileUploader, { type AttachmentFile } from "@/components/FileUploader";
 import RecordPicker from "@/components/RecordPicker";
@@ -28,7 +29,7 @@ function formatDateTime(dateStr: string): string {
   return d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-const PAYMENT_OPTIONS = ["QR", "Перечисление", "Наличные", "Удаленка"];
+import { PAYMENT_OPTIONS } from "@/lib/client-preferences";
 
 export interface Property {
   id: string;
@@ -107,6 +108,7 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
     propertyPhotoUrls(property?.image_url, property?.image_urls).map(url => ({ url }))
   );
   const [removePhoto, setRemovePhoto] = useState<string | null>(null);
+  const [viewPhotoIndex, setViewPhotoIndex] = useState<number | null>(null);
   const objectUrls = useRef(new Set<string>());
   useEffect(() => {
     const urls = objectUrls.current;
@@ -355,7 +357,11 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
         <div className="flex flex-wrap gap-3">
           {photos.map(({ url }, index) => (
             <div key={url} className="relative h-28 w-28 overflow-hidden rounded-xl border">
-              <img src={propertyPhotoImageProps(url, "thumb").src} alt={`Фото ${index + 1}`} className="h-full w-full object-cover" />
+              <button type="button" onClick={() => setViewPhotoIndex(index)} aria-label={`Открыть фото ${index + 1} на весь экран`}
+                className="block h-full w-full cursor-zoom-in focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500">
+                <img src={propertyPhotoImageProps(url, "thumb").src} alt={`Фото ${index + 1}`} className="h-full w-full object-cover" />
+                <span className="absolute bottom-1 left-1 rounded bg-black/60 p-1 text-white"><Maximize2 className="size-4" /></span>
+              </button>
               <button type="button" disabled={loading} onClick={() => setRemovePhoto(url)}
                 aria-label={`Удалить фото ${index + 1}`}
                 className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-red-600 text-xs text-white">✕</button>
@@ -381,6 +387,8 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
       {ownerEditor && <OwnerEditor owner={null} onClose={() => setOwnerEditor(false)}
         onSaved={created => { setOwner({ id: created.id, name: created.name }); setOwnerEditor(false); }} />}
 
+      {viewPhotoIndex !== null && <PropertyPhotoViewer images={photos.map(photo => photo.url)}
+        initialIndex={viewPhotoIndex} onClose={() => setViewPhotoIndex(null)} />}
       <ConfirmDialog open={confirmStatus} title="Изменить статус объекта?"
         message={`Статус изменится с «${property?.status}» на «${propStatus}».`}
         hint="Это влияет на доступность объекта и его отображение в каталоге." confirmLabel="Изменить статус"

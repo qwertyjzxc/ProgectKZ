@@ -10,11 +10,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { UserPlus, MoreHorizontal, Trash2, Edit3, Filter, Search, X, Eye, Check, ChevronDown, Loader2, ArrowLeft, ListTodo, Square, CheckSquare } from "lucide-react";
 import { getRentCategoryLabel, type RentCategory } from "@/components/RentCategorySelector";
 import Combobox from "@/components/Combobox";
+import RoomCountSelect from "@/components/RoomCountSelect";
 import DatePicker from "@/components/DatePicker";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { TableContact, TableWhatsApp } from "@/components/ui/table-people";
 import { formatMoney } from "@/lib/format";
-import { DEAL_DONE_STATUS } from "@/lib/client-status";
+import { DEAL_DONE_STATUS, CLIENT_FUNNEL_STATUSES, activeClientStatus } from "@/lib/client-status";
 import { formatBudgetRange } from "@/lib/budget-range";
 import { parseBudgetRange } from "@/lib/budget-range";
 import { useProfile, profileName } from "@/lib/profile-context";
@@ -92,20 +93,6 @@ const EMPTY = <span className="text-gray-400">—</span>;
 
 import { type Client, type ClientFormData } from "@/lib/client-types";
 
-const CLIENT_STATUSES = [
-  "Новый Клиент",
-  "Запрос уточняется",
-  "Подбор объектов",
-  "Варианты отправлены",
-  "Просмотр",
-  "Переговоры",
-  "Подготовка к сделке",
-  "Сделка в процессе",
-  "Сделка завершена",
-  "Заморожен",
-  "Приостановлен",
-  "Закрыт без сделки",
-];
 
 import { getInitials } from "@/lib/client-types";
 
@@ -186,6 +173,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const [filterDistrict, setFilterDistrict] = useState("");
   const [filterBroker, setFilterBroker] = useState("");
   const [filterRooms, setFilterRooms] = useState("");
+  const [dateOrder, setDateOrder] = useState<"created" | "desc" | "asc">("created");
   const [filterJk, setFilterJk] = useState("");
   const [filterAddress, setFilterAddress] = useState("");
   const [filterAreaMin, setFilterAreaMin] = useState("");
@@ -209,6 +197,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const hasActiveFilters = hasAdvancedFilters || filterCompleted;
 
   const resetAllFilters = () => {
+    setDateOrder("created");
     setFilterName("");
     setFilterCompleted("");
     setFilterDistrict("");
@@ -289,7 +278,6 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   // Опции фильтров на всю категорию — с distincts-endpoint (а не из загруженной страницы)
   const [uniqueDistricts, setUniqueDistricts] = useState<string[]>([]);
   const [uniqueJk, setUniqueJk] = useState<string[]>([]);
-  const roomsFilterOptions = ["1", "2", "3", "4", "5"];
   const brokerNames = useMemo(() => allProfiles.map(p => profileName(p)).filter(Boolean).sort(), [allProfiles]);
 
   // Тоталы с counts-endpoint: total — scope типа, totalAll — все фильтры кроме
@@ -311,12 +299,13 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     return "Квартира,Квартиры";
   }, [propertyType]);
 
-  const isDefaultView = !showArchive && !searchQuery.trim() && !filterName.trim() && !filterCompleted && !filterDistrict && !filterBroker && !filterRooms.trim() && !filterJk && !filterAddress.trim() && !filterAreaMin.trim() && !filterAreaMax.trim() && !filterAmountMin.trim() && !filterAmountMax.trim() && !filterDateFrom.trim() && !filterDateTo.trim();
+  const isDefaultView = dateOrder === "created" && !showArchive && !searchQuery.trim() && !filterName.trim() && !filterCompleted && !filterDistrict && !filterBroker && !filterRooms.trim() && !filterJk && !filterAddress.trim() && !filterAreaMin.trim() && !filterAreaMax.trim() && !filterAmountMin.trim() && !filterAmountMax.trim() && !filterDateFrom.trim() && !filterDateTo.trim();
 
   const buildListParams = useCallback((offset: number) => {
     const p = new URLSearchParams();
     p.set("limit", String(PAGE_SIZE));
     p.set("offset", String(offset));
+    p.set("dateOrder", dateOrder);
     if (typesParam) p.set("types", typesParam);
     if (filterCompleted) p.set("completed", filterCompleted);
     if (showArchive) p.set("activeOnly", "0");
@@ -334,7 +323,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     if (filterDateFrom.trim()) p.set("dateFrom", filterDateFrom.trim());
     if (filterDateTo.trim()) p.set("dateTo", filterDateTo.trim());
     return p;
-  }, [typesParam, filterCompleted, showArchive, searchQuery, filterName, filterDistrict, filterBroker, filterRooms, filterJk, filterAddress, filterAreaMin, filterAreaMax, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo]);
+  }, [typesParam, filterCompleted, showArchive, searchQuery, filterName, filterDistrict, filterBroker, filterRooms, filterJk, filterAddress, filterAreaMin, filterAreaMax, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo, dateOrder]);
 
   // Одна загрузка на всё: строки + тотал + разбивки приходят одним RPC.
   // keepPreviousData (как у react-query в живых CRM): при смене фильтра старые
@@ -457,7 +446,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   useEffect(() => {
     loadAll(true, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category, typesParam, filterCompleted, filterDistrict, filterBroker, filterRooms, filterJk]);
+  }, [category, typesParam, filterCompleted, filterDistrict, filterBroker, filterRooms, filterJk, dateOrder]);
 
   // Свободный ввод — с дебаунсом 350мс, чтобы не дёргать сервер на каждую букву
   useEffect(() => {
@@ -474,16 +463,13 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
 
   // Фильтрация — на сервере; здесь только серверные итоги для пилюль.
   // ТЗ §7: по умолчанию только активные; завершённые — через пилюлю «Сделка завершена»
-  const clientStatusList = useMemo(() => {
-    return Object.entries(statusCounts.byType)
-      .sort((a, b) => b[1] - a[1])
-      .map(([s]) => (s === "" ? "Без статуса" : s))
-      // Мусорные статусы (числа вроде "1" из старых импортов) пилюлями не показываем
-      .filter(s => s.trim() !== "" && isNaN(Number(s)));
-  }, [statusCounts.byType]);
+  const statusOptions = [...CLIENT_FUNNEL_STATUSES, "Без статуса"];
+  const statusFacet: Record<string, number> = {};
+  for (const [status, count] of Object.entries(statusCounts.byStatusAll ?? statusCounts.byType)) {
+    const active = activeClientStatus(status);
+    statusFacet[active] = (statusFacet[active] ?? 0) + count;
+  }
 
-  const statusOptions = [...new Set([...clientStatusList, ...CLIENT_STATUSES, "Без статуса", ...(filterCompleted ? [filterCompleted] : [])])];
-  const statusFacet = statusCounts.byStatusAll ?? statusCounts.byType;
   const selectedStatusCount = filterCompleted ? (statusFacet[filterCompleted === "Без статуса" ? "" : filterCompleted] ?? 0) : (totalAll ?? totalCount);
 
   const handleAdd = async (data: ClientFormData) => {
@@ -686,7 +672,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Комнат</label>
-              <Combobox value={filterRooms} onChange={setFilterRooms} options={roomsFilterOptions} placeholder="Любые" />
+              <RoomCountSelect value={filterRooms} onChange={setFilterRooms} />
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Площадь, м²</label>
@@ -788,7 +774,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                 <th scope="col">Бюджет, ₸</th>
                 <th scope="col">Статус</th>
                 <th scope="col">Следующее действие</th>
-                <th scope="col">Брокер / Дата</th>
+                <th scope="col" aria-sort={dateOrder === "created" ? "none" : dateOrder === "desc" ? "descending" : "ascending"}><span>Брокер / </span><button type="button" className="inline-flex items-center gap-1 hover:text-blue-600" onClick={() => setDateOrder(previous => previous === "desc" ? "asc" : "desc")}>Дата обращения <span aria-hidden="true">{dateOrder === "asc" ? "↑" : dateOrder === "desc" ? "↓" : "↕"}</span></button></th>
                 <th scope="col" aria-label="Действия" className="text-center">
                   {deleteMode && (
                     <button onClick={handleSelectAll} className="text-gray-600 hover:text-blue-600 transition-colors" aria-label={allVisibleSelected ? "Снять выделение" : "Выделить все"} title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
@@ -860,11 +846,11 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                     <div className="flex flex-col items-start gap-1">
                       {c.completed ? (
                         (() => {
-                          const p = STATUS_PILLS[c.completed] || STATUS_PILL_DEFAULT;
+                          const p = STATUS_PILLS[activeClientStatus(c.completed)] || STATUS_PILL_DEFAULT;
                           return (
                             <span className={"inline-flex max-w-full items-start gap-1.5 rounded-md px-2 py-1 text-xs leading-snug font-medium " + p.pill}>
                               <span aria-hidden="true" className={"mt-[5px] size-1.5 shrink-0 rounded-full " + p.dot} />
-                              <span className="break-words">{c.completed}</span>
+                              <span className="break-words">{activeClientStatus(c.completed)}</span>
                             </span>
                           );
                         })()
@@ -892,7 +878,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                           <span className="min-w-0 break-words text-xs font-medium text-gray-700">{c.broker}</span>
                         </span>
                       ) : EMPTY}
-                      <p className="text-xs text-gray-500 tabular-nums" title="Дата обращения">{c.date || "—"}</p>
+                      <button type="button" className="block text-left text-xs text-gray-500 tabular-nums hover:text-blue-600 hover:underline" title="Сортировать по дате обращения" onClick={event => { event.stopPropagation(); setDateOrder(previous => previous === "desc" ? "asc" : "desc"); }}>{c.date || "—"}</button>
                     </div>
                   </td>
                   <td className="px-1 text-center" onClick={e => e.stopPropagation()}>

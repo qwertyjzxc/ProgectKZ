@@ -116,7 +116,7 @@ export function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | nul
   return (
     <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/50 p-0 sm:p-4">
       <form role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={save}
-        className="flex h-dvh sm:h-auto sm:max-h-[92dvh] w-full max-w-4xl flex-col border bg-card sm:rounded-2xl shadow-xl">
+        className="flex h-dvh sm:h-auto sm:max-h-[92dvh] w-full max-w-6xl flex-col border bg-card sm:rounded-2xl shadow-xl">
         <header className="shrink-0 flex items-center justify-between gap-3 border-b bg-card px-4 sm:px-6 py-4">
           <h2 id={titleId} className="text-xl font-semibold tracking-tight">{owner ? "Редактировать собственника" : "Новый собственник"}</h2>
           <Button type="button" size="icon" variant="ghost" onClick={onClose} disabled={busy || uploading}
@@ -230,7 +230,7 @@ export function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-0 sm:p-4" onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label="Карточка собственника" className="flex h-dvh sm:h-auto sm:max-h-[92dvh] w-full max-w-5xl flex-col border bg-card sm:rounded-2xl shadow-xl">
+      <div role="dialog" aria-modal="true" aria-label="Карточка собственника" className="flex h-dvh sm:h-auto sm:max-h-[92dvh] w-full max-w-7xl flex-col border bg-card sm:rounded-2xl shadow-xl">
         <header className="relative shrink-0 flex flex-wrap items-start justify-between gap-3 border-b bg-card p-4 pr-12 sm:p-5 sm:pr-14">
           <div className="flex min-w-0 items-start gap-3">
             <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl bg-blue-50 font-semibold text-blue-700">{getInitials(owner.name)}</span>

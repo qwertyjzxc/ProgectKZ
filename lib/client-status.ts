@@ -6,13 +6,9 @@ export const CLIENT_FUNNEL_STATUSES = [
   NEW_CLIENT_STATUS,
   "Запрос уточняется",
   "Подбор объектов",
-  "Варианты отправлены",
-  "Просмотр",
   "Переговоры",
-  "Подготовка к сделке",
   "Сделка в процессе",
   "Сделка завершена",
-  "Заморожен",
   "Приостановлен",
   "Закрыт без сделки",
 ] as const;
@@ -148,11 +144,25 @@ export const CLIENT_TAGS = [
   "VIP",
   "Инвестор",
   "Повторный клиент",
-  "Рекомендация",
   "Срочный",
-  "Ипотека",
   "Требует внимания",
 ] as const;
+
+export function availableClientTags(type: string): string[] {
+  const commercial = ["Помещение", "Помещения"].includes(type);
+  return commercial ? [...CLIENT_TAGS.filter(tag => !["Инвестор", "Требует внимания"].includes(tag)), "Партнёры"] : [...CLIENT_TAGS];
+}
+
+export function activeClientStatus(status: string): string {
+  switch (status) {
+    case "Варианты отправлены":
+    case "Просмотр": return "Подбор объектов";
+    case "Подготовка к сделке": return "Сделка в процессе";
+    case "Заморожен":
+    case "Заморожено": return "Приостановлен";
+    default: return status;
+  }
+}
 
 export const PREMISE_TYPES = [
   "Отдельно стоящее здание",

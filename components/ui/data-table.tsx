@@ -18,5 +18,5 @@ export function TableFrame({ children, className, scrollClassName, footer, ...pr
 }
 
 export function DataTable({ className, ...props }: ComponentProps<"table">) {
-  return <table className={cn("crm-table w-full text-center text-sm", className)} {...props} />;
+  return <table className={cn("crm-table w-full text-left text-sm", className)} {...props} />;
 }

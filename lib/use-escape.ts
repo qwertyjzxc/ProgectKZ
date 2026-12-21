@@ -25,9 +25,11 @@ export function useEscapeKey(onClose: () => void, active = true) {
     ensureListening();
     const close = () => ref.current();
     stack.push(close);
+    document.documentElement.dataset.modalOpen = "true";
     return () => {
       const i = stack.indexOf(close);
       if (i >= 0) stack.splice(i, 1);
+      if (stack.length === 0) delete document.documentElement.dataset.modalOpen;
     };
   }, [active]);
 }

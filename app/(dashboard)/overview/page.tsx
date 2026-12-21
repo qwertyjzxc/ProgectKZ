@@ -1,4 +1,7 @@
 "use client";
+import { Exo_2 } from "next/font/google";
+
+const exo = Exo_2({ subsets: ["latin", "cyrillic"] });
 
 import { useState, useEffect, Suspense } from "react";
 import { LinkedRecordLink as Link } from "@/components/LinkedCardNavigation";
@@ -303,8 +306,10 @@ function OverviewContent() {
 
 export default function OverviewPage() {
   return (
-    <Suspense>
-      <OverviewContent />
-    </Suspense>
+    <div className={exo.className}>
+      <Suspense>
+        <OverviewContent />
+      </Suspense>
+    </div>
   );
 }

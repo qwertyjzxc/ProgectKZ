@@ -28,7 +28,7 @@ interface PartRow { kind: ParticipantKind; name: string; role: string; percent: 
 
 const pctOf = (v: string) => { const n = parseFloat(String(v).replace(",", ".")); return Number.isFinite(n) ? n : 0; };
 
-const PAYMENT_OPTIONS = ["Наличные", "Перечисление", "QR", "Удаленка"];
+import { PAYMENT_OPTIONS } from "@/lib/client-preferences";
 
 type SelectedDealObject = {
   key: string;
@@ -324,7 +324,6 @@ export default function CompleteDealModal({
                 <SelectOption value="">— Не указано —</SelectOption>
                 <SelectOption>Не подписан</SelectOption>
                 <SelectOption>Подписан</SelectOption>
-                <SelectOption>Истёк</SelectOption>
                 <SelectOption>Расторгнут</SelectOption>
               </Select>
             </div>

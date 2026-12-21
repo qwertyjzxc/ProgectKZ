@@ -347,3 +347,15 @@
 .table-scroll::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+/* Пока открыта хотя бы одна модалка, прокручивается только её содержимое. */
+html[data-modal-open] {
+  overflow: hidden;
+  overscroll-behavior: none;
+  scrollbar-gutter: stable;
+}
+
+html[data-modal-open] body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}

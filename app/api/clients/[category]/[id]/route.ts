@@ -93,6 +93,9 @@ export async function PUT(
       if (reasonError) return NextResponse.json({ error: reasonError }, { status: 400 });
     }
 
+    if ((body.payment_method || body.pet_details) && (!Object.hasOwn(existing, "payment_method") || !Object.hasOwn(existing, "pet_details"))) {
+      return NextResponse.json({ error: "Не удалось сохранить новые поля. Примените supabase-crm-client-preferences.sql" }, { status: 503 });
+    }
     const updateRow: Record<string, unknown> = {
       type: body.type,
       area: body.area,
@@ -105,6 +108,8 @@ export async function PUT(
       contract_comment: body.contract_comment,
       move_in_date: body.move_in_date,
       pets: body.pets,
+      pet_details: body.pet_details,
+      payment_method: body.payment_method,
       contract_status: body.contract_status,
       contract_date: body.contract_date,
       contract_valid_until: body.contract_valid_until,

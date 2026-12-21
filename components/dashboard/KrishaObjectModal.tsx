@@ -87,7 +87,7 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-0 sm:p-4" onClick={onClose}>
       <div role="dialog" aria-modal={!overlayOpen} aria-labelledby="krisha-object-title"
-        className={"flex h-dvh sm:max-h-[92dvh] w-full max-w-3xl flex-col sm:rounded-2xl border bg-card shadow-xl " + (linkedView ? "sm:h-[min(86dvh,44rem)]" : "sm:h-auto")} onClick={e => e.stopPropagation()}>
+        className={"flex h-dvh sm:max-h-[92dvh] w-full max-w-6xl flex-col sm:rounded-2xl border bg-card shadow-xl " + (linkedView ? "sm:h-[min(86dvh,44rem)]" : "sm:h-auto")} onClick={e => e.stopPropagation()}>
         <div className="flex shrink-0 items-start justify-between gap-3 px-4 sm:px-6 py-4 border-b">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-1">
@@ -101,7 +101,7 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
           <Button onClick={onClose} variant="ghost" size="icon" aria-label="Закрыть карточку"><X className="size-5" /></Button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-5 space-y-4">
+        <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-5 grid gap-4 lg:grid-cols-2 lg:items-start">
           {actionError && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{actionError}</p>}
           {status === "inactive" && (
             <div className="rounded-xl border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
@@ -109,7 +109,7 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 lg:col-span-2">
             <div>
               <p className="text-xs text-muted-foreground">Цена в базе</p>
               <p className="text-2xl font-semibold tracking-tight tabular-nums dark:text-price">{price || "Не указана"}</p>

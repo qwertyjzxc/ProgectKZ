@@ -14,7 +14,7 @@ import { toISODate } from "@/lib/format";
 import { fileViewHref } from "@/lib/file-links";
 import { Upload, Trash2, FileText, X, Loader2 } from "lucide-react";
 
-const PAYMENT_OPTIONS = ["Наличные", "Перечисление", "QR", "Удаленка"];
+import { PAYMENT_OPTIONS } from "@/lib/client-preferences";
 
 export default function DealFormModal({ deal, onClose, onSave, dealType }: {
   deal: Deal; onClose: () => void; onSave: (d: DealFormValues) => void | Promise<void>; dealType: string;
@@ -86,7 +86,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-4xl max-h-[100dvh] sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
+      <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-6xl max-h-[100dvh] sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b shrink-0">
           <h2 className="text-lg font-semibold tracking-tight">Редактировать сделку</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
@@ -112,7 +112,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
             <div><label className="text-xs text-gray-500 mb-1 block">Расходы по сделке, ₸</label><MoneyInput value={expenses} onChange={setExpenses} placeholder="Не внесены" /></div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label>
-              <Select aria-label="Способ оплаты" value={payment} onChange={setPayment}><SelectOption value="">Не указано</SelectOption>{PAYMENT_OPTIONS.map(o => <SelectOption key={o}>{o}</SelectOption>)}</Select>
+              <Select aria-label="Способ оплаты" value={payment} onChange={setPayment}><SelectOption value="">Не указано</SelectOption>{[...new Set([...PAYMENT_OPTIONS, ...(payment ? [payment] : [])])].map(o => <SelectOption key={o}>{o}</SelectOption>)}</Select>
             </div>
             <div className="md:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Документы</label>

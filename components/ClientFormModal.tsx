@@ -13,12 +13,14 @@ import FileUploader, { type AttachmentFile } from "@/components/FileUploader";
 import { getReference } from "@/lib/ref-cache";
 import {
   CLIENT_FUNNEL_STATUSES, DEAL_DONE_STATUS, reasonsFor, needsReason, needsResumeDate,
-  CLIENT_CATEGORIES, CLIENT_TAGS, PREMISE_TYPES, FINISHING_TYPES,
+  NEW_CLIENT_STATUS, activeClientStatus, availableClientTags, PREMISE_TYPES, FINISHING_TYPES,
   parseTags,
 } from "@/lib/client-status";
 import { SHYMKENT_DISTRICTS, SHYMKENT_JK } from "@/lib/shymkent";
 import { useProfile, profileName } from "@/lib/profile-context";
 import { type Client, type ClientFormData } from "@/lib/client-types";
+import { CLIENT_SOURCE_OPTIONS, normalizeClientSource } from "@/lib/client-source";
+import { PAYMENT_OPTIONS, isApartmentRental, contractTypeOptions, clientContractStatus } from "@/lib/client-preferences";
 import { todayLocalISO, formatNumber } from "@/lib/format";
 import { X } from "lucide-react";
 
@@ -71,6 +73,29 @@ function MultiCombobox({ value, onChange, options, placeholder }: { value: strin
   );
 }
 
+function MultiChoice({ label, options, value, onChange }: {
+  label: string;
+  options: readonly string[];
+  value: string[];
+  onChange: (value: string[]) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+      {[...new Set([...options, ...value])].map(option => {
+        const checked = value.includes(option);
+        return (
+          <label key={option} className={"flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer select-none transition-colors " +
+            (checked ? "bg-blue-50 border-blue-300 text-blue-700" : "bg-white border-gray-200 text-gray-600")}>
+            <input type="checkbox" checked={checked} className="size-3.5 accent-blue-600"
+              onChange={() => onChange(checked ? value.filter(item => item !== option) : [...value, option])} />
+            {option}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 function FormBlock({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
   return (
     <section className={"min-w-0 rounded-xl border bg-card p-3 sm:p-4 space-y-3 " + className}>
@@ -90,8 +115,7 @@ const FURNITURE_OPTIONS = ["Любая", "Полная", "Частичная", "
 const RENTAL_PERIOD_OPTIONS = ["Долгосрочно", "Краткосрочно", "Не определено"];
 const WHO_LIVES_OPTIONS = ["Один", "Пара", "Семья", "Сотрудники компании", "Другое"];
 const PETS_OPTIONS = ["Нет", "Есть", "Не указано"];
-const CONTRACT_STATUS_OPTIONS = ["Не подписан", "Подписан", "Истёк", "Расторгнут"];
-const CONTRACT_TYPE_OPTIONS = ["Подбор", "Аренда", "Покупка", "Иное"];
+const CONTRACT_STATUS_OPTIONS = ["Не подписан", "Подписан", "Расторгнут"];
 
 function splitMulti(v?: string): string[] {
   return (v || "").split(",").map(s => s.trim()).filter(Boolean);
@@ -109,10 +133,10 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   const [type, setType] = useState(client?.type || defaultType || "");
   const [date, setDate] = useState(client?.date ? toDateInputValue(client.date) : todayLocalISO());
   const [name, setName] = useState(client?.name || "");
-  const [source, setSource] = useState(client?.source || "");
+  const [source, setSource] = useState(() => normalizeClientSource(client?.source));
   const [phone, setPhone] = useState(client?.phone ? formatPhone(client.phone) : "");
   const [broker, setBroker] = useState(client ? client.broker : profileName(currentProfile));
-  const [completed, setCompleted] = useState(client?.completed || "");
+  const [completed, setCompleted] = useState(client ? activeClientStatus(client.completed) : NEW_CLIENT_STATUS);
   const [reason, setReason] = useState(client?.reason || "");
   const [statusComment, setStatusComment] = useState(client?.status_comment || "");
   const [resumeDate, setResumeDate] = useState(client?.resume_date || "");
@@ -130,7 +154,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   // ТЗ: «Бюджет от» + «Бюджет до»; одно число — только «до»
   const [amountFrom, setAmountFrom] = useState(client?.amount_min != null && client.amount_min> 0 ? formatNumber(client.amount_min) : "");
   const [amountTo, setAmountTo] = useState(client?.amount && client.amount> 0 ? formatNumber(client.amount) : "");
-  const [furniture, setFurniture] = useState(client?.furniture || "");
+  const [furniture, setFurniture] = useState<string[]>(() => splitMulti(client?.furniture));
   // Земля-специфика
   const [plotType, setPlotType] = useState(client?.plot_type || "");
   const [purpose, setPurpose] = useState(client?.purpose || "");
@@ -140,8 +164,8 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   const [relief, setRelief] = useState(client?.relief || "");
   const [restrictions, setRestrictions] = useState(client?.restrictions || "");
   // Помещение-специфика
-  const [premiseType, setPremiseType] = useState(client?.premise_type || "");
-  const [finishing, setFinishing] = useState(client?.finishing || "");
+  const [premiseType, setPremiseType] = useState(() => splitMulti(client?.premise_type));
+  const [finishing, setFinishing] = useState(() => splitMulti(client?.finishing));
 
   // --- Условия аренды / покупки ---
   const [rentalPeriod, setRentalPeriod] = useState(client?.rental_period || "");
@@ -149,11 +173,14 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   const [whoLives, setWhoLives] = useState(client?.who_lives || "");
   const [peopleCount, setPeopleCount] = useState(client?.people_count ? String(client.people_count) : "1");
   const [pets, setPets] = useState(client?.pets || "");
+  const [petDetails, setPetDetails] = useState(client?.pet_details || "");
+  const [paymentMethod, setPaymentMethod] = useState(client?.payment_method || "");
+  const apartmentRental = isApartmentRental(category, type);
 
   // --- Договор с клиентом ---
   const [contract, setContract] = useState(client?.contract || "");
   const [contractComment, setContractComment] = useState(client?.contract_comment || "");
-  const [contractStatus, setContractStatus] = useState(client?.contract_status || "");
+  const [contractStatus, setContractStatus] = useState(() => clientContractStatus(client?.contract_status, client?.contract_valid_until));
   const [contractType, setContractType] = useState(client?.contract_type || "");
   const [contractDate, setContractDate] = useState(client?.contract_date ? toDateInputValue(client.contract_date) : "");
   const [contractValidUntil, setContractValidUntil] = useState(client?.contract_valid_until ? toDateInputValue(client.contract_valid_until) : "");
@@ -169,7 +196,6 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   // --- Дополнительно ---
   const [preferences, setPreferences] = useState(client?.preferences || "");
   const [notes, setNotes] = useState(client?.notes || "");
-  const [clientCategory, setClientCategory] = useState(client?.client_category || "");
   const [tags, setTags] = useState<string[]>(() => parseTags(client?.tags));
   const [documents, setDocuments] = useState<AttachmentFile[]>(() => {
     try {
@@ -187,11 +213,8 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
     return opts;
   }, [completed, category, reason]);
 
-  // ТЗ: в аренде тега «Ипотека» нет
-  const tagOptions = useMemo(
-    () => (isArenda ? CLIENT_TAGS.filter(t => t !== "Ипотека") : [...CLIENT_TAGS]),
-    [isArenda]
-  );
+  const tagOptions = availableClientTags(type);
+  const contractTypes = contractTypeOptions(category, type);
 
   const toggleTag = (tag: string) => {
     setTags(prev => (prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]));
@@ -244,27 +267,29 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
       area_min: type === "Земля" ? null : aMin,
       area_max: type === "Земля" ? null : aMax,
       amount, amount_min: amountMin,
-      furniture,
+      furniture: furniture.join(", "),
       // Условия
       rental_period: rentalPeriod,
-      move_in_date: fromDateInputValue(moveInDate),
-      who_lives: whoLives,
-      people_count: parseInt(peopleCount) || 1,
-      pets,
+      move_in_date: apartmentRental ? fromDateInputValue(moveInDate) : (client?.move_in_date || ""),
+      who_lives: apartmentRental ? whoLives : (client?.who_lives || ""),
+      people_count: apartmentRental ? parseInt(peopleCount) || 1 : (client?.people_count || 1),
+      pets: apartmentRental ? pets : (client?.pets || ""),
+      pet_details: apartmentRental ? (pets === "Есть" ? petDetails.trim() : "") : (client?.pet_details || ""),
+      payment_method: paymentMethod,
       // Договор
       contract,
       source,
       contract_comment: contractComment,
       contract_status: contractStatus,
-      contract_type: contractType,
+      contract_type: contractTypes.includes(contractType) ? contractType : "",
       contract_date: fromDateInputValue(contractDate),
       contract_valid_until: fromDateInputValue(contractValidUntil),
       contract_file: contractFile.length ? JSON.stringify(contractFile[0]) : "",
       // Дополнительно
       notes,
       documents: JSON.stringify(documents),
-      preferences, client_category: clientCategory, tags: JSON.stringify(tags),
-      premise_type: premiseType, finishing,
+      preferences, tags: JSON.stringify(tags.filter(tag => tagOptions.includes(tag))),
+      premise_type: premiseType.join(", "), finishing: finishing.join(", "),
       reason: needsReason(completed) ? reason : "",
       status_comment: needsReason(completed) ? statusComment : "",
       resume_date: needsResumeDate(completed) ? resumeDate : "",
@@ -284,7 +309,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-6xl max-h-[100dvh] sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
+      <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-7xl max-h-[100dvh] sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-4 py-3 sm:px-6 border-b shrink-0 bg-card sm:rounded-t-2xl z-10">
           <h2 className="text-lg font-semibold tracking-tight">{client ? "Редактировать клиента" : "Новый клиент"}</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
@@ -300,18 +325,26 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
             <div><label className="text-xs text-gray-500 mb-1 block">Дата обращения</label><DatePicker aria-label="Дата обращения" value={date} onChange={setDate} /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Имя *</label><Input aria-required="true" aria-invalid={!!formError && !name.trim()} value={name} onChange={e => setName(e.target.value)} placeholder="Фамилия Имя" className="text-sm" /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Телефон</label><PhoneInput value={phone} onChange={setPhone} /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Источник обращения</label><Input value={source} onChange={e => setSource(e.target.value)} placeholder="Например, рекомендация" /></div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Источник обращения</label>
+              <PickerSelect aria-label="Источник обращения" value={source} onChange={setSource}>
+                <SelectOption value="">Не указано</SelectOption>
+                {withLegacy(CLIENT_SOURCE_OPTIONS, normalizeClientSource(client?.source)).map(option => (
+                  <SelectOption key={option} value={option}>{option}</SelectOption>
+                ))}
+              </PickerSelect>
+            </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Брокер</label>
               <Combobox value={broker} onChange={setBroker} options={brokerNames} placeholder={brokerNames.length ? "Выберите сотрудника" : "Нет сотрудников — введите имя"} />
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Статус</label>
-              <Select label="Без статуса" value={completed} onChange={v => { setCompleted(v); setReason(""); setStatusComment(""); }} options={
+              {!client ? <Input value={NEW_CLIENT_STATUS} readOnly /> : <Select label="Без статуса" value={completed} onChange={v => { setCompleted(v); setReason(""); setStatusComment(""); }} options={
                 // «Сделка завершена» вручную не ставится — только через «Завершить сделку».
                 // У уже завершённых показываем текущий статус, чтобы селект не пустел.
-                [...CLIENT_FUNNEL_STATUSES.filter(s => s !== DEAL_DONE_STATUS), ...(completed === DEAL_DONE_STATUS ? [DEAL_DONE_STATUS] : [])]
-              } />
+                CLIENT_FUNNEL_STATUSES.filter(s => s !== DEAL_DONE_STATUS || completed === DEAL_DONE_STATUS)
+              } />}
             </div>
             {needsReason(completed) && (
               <div>
@@ -340,6 +373,8 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
                 <Select label="Не указано" value={rentalPeriod} onChange={setRentalPeriod} options={withLegacy(RENTAL_PERIOD_OPTIONS, rentalPeriod)} />
               </div>
             )}
+            <div><label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label><Select label="Не указано" value={paymentMethod} onChange={setPaymentMethod} options={withLegacy(PAYMENT_OPTIONS, paymentMethod)} /></div>
+            {apartmentRental && <>
             <div><label className="text-xs text-gray-500 mb-1 block">Дата заезда</label><DatePicker aria-label="Дата заезда" value={moveInDate} onChange={setMoveInDate} /></div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Кто будет проживать</label>
@@ -350,15 +385,17 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
               <label className="text-xs text-gray-500 mb-1 block">Животные</label>
               <Select label="Не указано" value={pets} onChange={setPets} options={withLegacy(PETS_OPTIONS, pets)} />
             </div>
+            {pets === "Есть" && <div><label className="text-xs text-gray-500 mb-1 block">Какое животное</label><Input value={petDetails} onChange={event => setPetDetails(event.target.value)} placeholder="Например, кошка" /></div>}
+            </>}
           </FormBlock>
           <FormBlock title="Договор с клиентом" className="order-4">
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Статус договора</label>
-              <Select label="Не указано" value={contractStatus} onChange={setContractStatus} options={withLegacy(CONTRACT_STATUS_OPTIONS, contractStatus)} />
+              <Select label="Не указано" value={contractStatus} onChange={setContractStatus} options={CONTRACT_STATUS_OPTIONS} />
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Вид договора</label>
-              <Select label="Не указано" value={contractType} onChange={setContractType} options={withLegacy(CONTRACT_TYPE_OPTIONS, contractType)} />
+              <Select label="Не указано" value={contractTypes.includes(contractType) ? contractType : ""} onChange={setContractType} options={contractTypes} />
             </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contract} onChange={e => setContract(e.target.value)} placeholder="№ договора" className="text-sm" /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Дата подписания</label><DatePicker aria-label="Дата подписания договора" value={contractDate} onChange={setContractDate} /></div>
@@ -421,19 +458,19 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
             {type !== "Земля" && (
               <div>
                 <label className="text-xs text-gray-500 mb-1 block">Меблировка</label>
-                <Select label="Не указано" value={furniture} onChange={setFurniture} options={withLegacy(FURNITURE_OPTIONS, furniture)} />
+                <MultiChoice label="Меблировка" options={FURNITURE_OPTIONS} value={furniture} onChange={setFurniture} />
               </div>
             )}
             {type === "Помещение" || type === "Помещения" ? (
               <div>
                 <label className="text-xs text-gray-500 mb-1 block">Тип помещения</label>
-                <Select label="Не указано" value={premiseType} onChange={setPremiseType} options={[...PREMISE_TYPES]} />
+                <MultiChoice label="Тип помещения" options={PREMISE_TYPES} value={premiseType} onChange={setPremiseType} />
               </div>
             ) : null}
-            {!(category === "arenda" && (type === "Квартира" || type === "Квартиры")) && (
+            {type !== "Земля" && (
               <div>
                 <label className="text-xs text-gray-500 mb-1 block">Отделка</label>
-                <Select label="Не указано" value={finishing} onChange={setFinishing} options={[...FINISHING_TYPES]} />
+                <MultiChoice label="Отделка" options={FINISHING_TYPES} value={finishing} onChange={setFinishing} />
               </div>
             )}
             {type === "Земля" && (
@@ -480,10 +517,6 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
             )}
           </FormBlock>
           <FormBlock title="Дополнительно" className="order-5">
-            <div>
-              <label className="text-xs text-gray-500 mb-1 block">Категория клиента</label>
-              <Select label="Не указано" value={clientCategory} onChange={setClientCategory} options={[...CLIENT_CATEGORIES]} />
-            </div>
             <div className="sm:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Теги</label>
               <div className="flex flex-wrap gap-1.5">

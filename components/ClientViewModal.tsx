@@ -8,7 +8,9 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import { formatBudgetRange } from "@/lib/budget-range";
 import { formatDateOnly, todayRuAlmaty, toISODate } from "@/lib/format";
 import { formatPhone, phoneToWa } from "@/components/PhoneInput";
-import { DEAL_DONE_STATUS, parseTags } from "@/lib/client-status";
+import { DEAL_DONE_STATUS, parseTags, availableClientTags, activeClientStatus } from "@/lib/client-status";
+import { clientContractStatus, isApartmentRental, isCommercial, contractTypeOptions } from "@/lib/client-preferences";
+import { normalizeClientSource } from "@/lib/client-source";
 import { rentalStatus, RENTAL_STATUS_LABELS } from "@/lib/rental-period";
 import { fileViewHref } from "@/lib/file-links";
 import { type Client, completedColors, getInitials } from "@/lib/client-types";
@@ -131,6 +133,9 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
     return () => { controller.abort(); window.removeEventListener("crm-task-created", refresh); window.removeEventListener("crm-client-object-changed", refresh); };
   }, [taskKey, clientTable, client.id]);
   const isArenda = category !== "prodaja";
+  const apartmentRental = isApartmentRental(category, client.type);
+  const shownContractStatus = clientContractStatus(client.contract_status, client.contract_valid_until);
+  const shownTags = parseTags(client.tags).filter(tag => availableClientTags(client.type).includes(tag));
   const closed = client.completed === DEAL_DONE_STATUS;
   const [dealResult, setDealResult] = useState<{
     key: string; deals?: Array<{ href: string; address?: string } & Parameters<typeof rentalStatus>[0]>; error?: boolean;
@@ -254,7 +259,7 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-5xl h-dvh sm:h-auto sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
+      <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-7xl h-dvh sm:h-auto sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
         {/* Шапка: ФИО + статус + дата обращения с подписью (ТЗ §9) */}
         <div className="relative px-4 sm:px-6 py-4 border-b shrink-0 bg-card sm:rounded-t-2xl z-10">
           <div className="flex flex-wrap items-start justify-between gap-3 pr-9">
@@ -263,16 +268,13 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
               <div className="flex items-center gap-3 mt-2 flex-wrap">
                 <Badge className={"text-sm px-3 py-1 " + (rent === "active" || rent === "scheduled"
                   ? "bg-blue-100 text-blue-800" : completedColors[client.completed] || "bg-gray-100 text-gray-700")}>
-                  {rent ? RENTAL_STATUS_LABELS[rent] : closed && isArenda && dealResult?.key !== dealKey ? "Проверяем статус аренды…" : client.completed || "Без статуса"}
+                  {rent ? RENTAL_STATUS_LABELS[rent] : closed && isArenda && dealResult?.key !== dealKey ? "Проверяем статус аренды…" : activeClientStatus(client.completed) || "Без статуса"}
                 </Badge>
                 {linkedDeals.length === 1 && (rent === "active" || rent === "scheduled") && linkedDeal?.rental_end_date && (
                   <span className="text-sm text-muted-foreground">До {formatDateOnly(linkedDeal.rental_end_date)} включительно</span>
                 )}
                 {closed && dealResult?.key === dealKey && dealResult.error && (
                   <span className="text-xs text-muted-foreground">Не удалось загрузить статус договора</span>
-                )}
-                {client.client_category && (
-                  <Badge className="text-sm px-3 py-1 bg-violet-100 text-violet-800">{client.client_category}</Badge>
                 )}
                 {client.date && (
                   <span className="text-sm text-gray-500 flex items-center gap-1.5">
@@ -284,7 +286,7 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {linkedDeals.length === 1 && <LinkedRecordLink className={buttonVariants({ variant: "blue", size: "sm" })} href={linkedDeals[0].href}>Открыть сделку</LinkedRecordLink>}
-              {isAdmin && !closed && onComplete && (
+              {isAdmin && !closed && onComplete && !(isArenda && isCommercial(client.type)) && (
                 <Button variant="blue" size="sm" onClick={onComplete}>
                   <CheckCircle2 className="w-4 h-4 mr-1" />Завершить сделку
                 </Button>
@@ -378,7 +380,8 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
               <DetailItem icon={Briefcase} label="Меблировка" value={client.furniture} />
               {isArenda && <DetailItem icon={CalendarDays} label="Срок аренды" value={client.rental_period} />}
               <DetailItem icon={CalendarDays} label="Дата обращения" value={client.date} />
-              <DetailItem icon={CalendarDays} label="Дата заезда" value={client.move_in_date ? formatDateOnly(client.move_in_date) : null} />
+              <DetailItem icon={Banknote} label="Способ оплаты" value={client.payment_method} />
+              {apartmentRental && <DetailItem icon={CalendarDays} label="Дата заезда" value={client.move_in_date ? formatDateOnly(client.move_in_date) : null} />}
             </CardSection>
 
             <CardSection title="Контакт">
@@ -404,11 +407,13 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
               ) : (
                 <DetailItem icon={Phone} label="Телефон" value={client.phone_masked ? "Скрыт" : null} />
               )}
-              <DetailItem icon={User} label="Кто будет проживать" value={client.who_lives} />
-              <DetailItem icon={Users} label="Количество человек" value={client.people_count} />
-              <DetailItem icon={PawPrint} label="Животные" value={client.pets} />
+              {apartmentRental && <>
+                <DetailItem icon={User} label="Кто будет проживать" value={client.who_lives} />
+                <DetailItem icon={Users} label="Количество человек" value={client.people_count} />
+                <DetailItem icon={PawPrint} label="Животные" value={[client.pets, client.pets === "Есть" ? client.pet_details : ""].filter(Boolean).join(" · ")} />
+              </>}
               <DetailItem icon={User} label="Ответственный брокер" value={client.broker} />
-              <DetailItem icon={ArrowRightCircle} label="Источник обращения" value={client.source} />
+              <DetailItem icon={ArrowRightCircle} label="Источник обращения" value={normalizeClientSource(client.source)} />
             </CardSection>
             <DetailItem icon={FileText} label="Комментарий к договору" value={client.contract_comment} />
 
@@ -447,14 +452,14 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
               <div className="border border-gray-200 rounded-xl p-4">
                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3 flex items-center gap-1.5"><ListChecks className="w-3.5 h-3.5" />Договор с клиентом</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {client.contract_status && (
+                  {shownContractStatus && (
                     <div>
-                      <Badge className={client.contract_status === "Подписан" ? "bg-green-100 text-green-800" : client.contract_status === "Расторгнут" || client.contract_status === "Истёк" ? "bg-red-100 text-red-800" : "bg-gray-100 text-gray-700"}>
-                        {client.contract_status}
+                      <Badge className={shownContractStatus === "Подписан" ? "bg-green-100 text-green-800" : shownContractStatus === "Расторгнут" ? "bg-red-100 text-red-800" : "bg-gray-100 text-gray-700"}>
+                        {shownContractStatus}
                       </Badge>
                     </div>
                   )}
-                  <DetailItem icon={FileText} label="Вид договора" value={client.contract_type || client.contract_kind} />
+                  <DetailItem icon={FileText} label="Вид договора" value={client.contract_type && contractTypeOptions(category, client.type).includes(client.contract_type) ? client.contract_type : client.contract_kind} />
                   <DetailItem icon={FileText} label="Номер договора" value={client.contract} />
                   <DetailItem icon={CalendarDays} label="Дата подписания" value={client.contract_date ? formatDateOnly(client.contract_date) : null} />
                   <DetailItem icon={CalendarDays} label="Срок действия" value={client.contract_valid_until ? formatDateOnly(client.contract_valid_until) : null} />
@@ -475,9 +480,9 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
                 {client.resume_date && <p className="text-xs text-gray-500 mt-1">Повторный контакт: {client.resume_date}</p>}
               </div>
             )}
-            {parseTags(client.tags).length > 0 && (
+            {shownTags.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {parseTags(client.tags).map(tag => (
+                {shownTags.map(tag => (
                   <span key={tag} className="px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-xs text-blue-700">{tag}</span>
                 ))}
               </div>

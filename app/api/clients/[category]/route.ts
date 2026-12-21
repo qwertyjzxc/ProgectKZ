@@ -79,7 +79,8 @@ export async function GET(
     const limit = Math.min(LIST_MAX_LIMIT, Math.max(1, parseInt(sp.get("limit") || String(LIST_DEFAULT_LIMIT), 10) || LIST_DEFAULT_LIMIT));
     const offset = Math.max(0, parseInt(sp.get("offset") || "0", 10) || 0);
 
-    const { data, error } = await serviceClient.rpc("crm_clients_page", {
+    const dateOrder = sp.get("dateOrder") === "asc" ? "asc" : sp.get("dateOrder") === "desc" ? "desc" : "created";
+    const pageArgs = {
       p_user: gate.user.id,
       p_table: table,
       p_limit: limit,
@@ -102,8 +103,12 @@ export async function GET(
       p_area_max: numOrNull(sp.get("areaMax")),
       p_date_from: toRuDate(sp.get("dateFrom")),
       p_date_to: toRuDate(sp.get("dateTo")),
-    });
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    };
+    const result = await serviceClient.rpc("crm_clients_page_v2", { ...pageArgs, p_date_order: dateOrder });
+    const { data, error } = result.error?.code === "PGRST202" && dateOrder === "created"
+      ? await serviceClient.rpc("crm_clients_page", pageArgs)
+      : result;
+    if (error) return NextResponse.json({ error: error.code === "PGRST202" ? "Для сортировки по дате примените supabase-crm-client-preferences.sql" : error.message }, { status: 500 });
     // «Следующее действие» — ближайшая открытая задача каждого клиента страницы
     const rows = (data?.rows || []) as Array<Record<string, unknown> & { id?: number; broker?: string; phone?: string }>;
     const nextActions = await fetchNextActions(gate.supabase, table, rows.map(r => Number(r.id)).filter(Boolean));
@@ -135,15 +140,14 @@ export async function POST(
     if (gate.denied) return gate.denied;
     const body = await request.json();
     assertAttachmentLinks(gate.user.id, [body.documents, body.contract_file]);
-    const status = typeof body.completed === "string" && body.completed.trim()
-      ? body.completed.trim()
-      : NEW_CLIENT_STATUS;
-    if (status === DEAL_DONE_STATUS) {
-      return NextResponse.json({ error: "Создайте клиента, затем завершите сделку из его карточки" }, { status: 400 });
-    }
+    const status = NEW_CLIENT_STATUS;
     const reasonError = clientStatusReasonError(status, body.reason, body.status_comment);
     if (reasonError) return NextResponse.json({ error: reasonError }, { status: 400 });
 
+    if (body.payment_method || body.pet_details) {
+      const { error } = await serviceClient.from(table).select("payment_method,pet_details").limit(0);
+      if (error) return NextResponse.json({ error: "Не удалось сохранить новые поля. Примените supabase-crm-client-preferences.sql" }, { status: 503 });
+    }
     const insertRow: Record<string, unknown> = {
       creator_id: gate.user.id,
       type: body.type || "",
@@ -157,6 +161,8 @@ export async function POST(
       contract_comment: body.contract_comment || "",
       move_in_date: body.move_in_date || "",
       pets: body.pets || "",
+      pet_details: body.pet_details || "",
+      payment_method: body.payment_method || "",
       contract_status: body.contract_status || "",
       contract_date: body.contract_date || "",
       contract_valid_until: body.contract_valid_until || "",
