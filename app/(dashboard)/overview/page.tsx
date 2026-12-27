@@ -1,11 +1,13 @@
 "use client";
 
+import { ReportSkeleton } from "@/components/ui/report-skeleton";
+
 import { useState, useEffect, Suspense } from "react";
 import { LinkedRecordLink as Link } from "@/components/LinkedCardNavigation";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle, CalendarDays, UserPlus, UserCheck,
-  History, ChevronRight, Loader2, CheckCircle2,
+  History, ChevronRight, CheckCircle2,
 } from "lucide-react";
 import { useProfile, profileName } from "@/lib/profile-context";
 import { formatMoney, formatDateOnly } from "@/lib/format";
@@ -44,7 +46,8 @@ interface ActivityLine {
 }
 
 interface OverviewData {
-  stats: { newClientsToday: number; dueToday: number; overdue: number; activeDeals: number | null };
+  partial: boolean;
+  stats: { newClientsToday: number | null; dueToday: number | null; overdue: number | null; activeDeals: number | null };
   attention: AttentionGroup[];
   myTasks: MyTask[];
   dealsDone: DealItem[];
@@ -81,7 +84,7 @@ function formatTime(s: string): string {
 }
 
 function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={"bg-card rounded-xl border p-4 " + className}>{children}</div>;
+  return <div className={"crm-panel p-4 " + className}>{children}</div>;
 }
 
 function CardTitle({ icon: Icon, iconClass, title, hint, action }: {
@@ -232,7 +235,7 @@ function OverviewContent() {
     return () => controller.abort();
   }, [currentProfile?.id, profileLoading]);
 
-  const hour = new Date().getHours();
+  const hour = Number(new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Almaty", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
   const greeting = hour < 5 ? "Доброй ночи" : hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
   const firstName = (profileName(currentProfile) || "").split(" ")[0];
   const showDeals = ["admin", "manager"].includes(currentProfile?.role || "") || !!data?.dealsDone.length;
@@ -251,31 +254,30 @@ function OverviewContent() {
           {greeting}{firstName ? ", " + firstName : ""}!
         </h1>
         <p className="text-sm text-gray-500 mt-1">
-          {new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}
+          {new Date().toLocaleDateString("ru-RU", { timeZone: "Asia/Almaty", weekday: "long", day: "numeric", month: "long" })}
         </p>
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-24 text-gray-400">
-          <Loader2 className="w-6 h-6 animate-spin mr-2" />Загрузка обзора…
-        </div>
+        <ReportSkeleton />
       ) : !data ? (
-        <div className="bg-white rounded-xl shadow-sm border p-8 text-center text-sm text-gray-500">
+        <div className="crm-panel p-8 text-center text-sm text-gray-500">
           Не удалось загрузить обзор
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 overflow-hidden rounded-xl border bg-card lg:grid-cols-4">
+          {data.partial && <p role="status" className="text-sm text-amber-700">Часть данных не загрузилась. Обновите страницу, чтобы увидеть полный обзор.</p>}
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             {stats.map(s => (
               <button
                 key={s.label}
                 type="button"
                 onClick={() => router.push(s.href)}
-                className="group min-w-0 border-b border-r border-gray-100 px-4 py-3 text-left transition-colors hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 lg:border-b-0 last:border-r-0"
+                className="crm-tile group p-3 text-left sm:p-5"
               >
-                <div className="flex items-center justify-between gap-2 text-xs font-medium text-gray-600">
+                <div className="flex flex-wrap-reverse items-center justify-between gap-2 text-sm font-medium text-gray-600">
                   <span>{s.label}</span>
-                  <span className={"grid size-8 shrink-0 place-items-center rounded-lg " + (s.alert ? "bg-red-50 text-red-600" : "bg-blue-50 text-blue-600")}><s.icon className="size-4" /></span>
+                  {s.alert && <s.icon className="size-5 shrink-0 text-red-600" />}
                 </div>
                 <p className={"text-2xl font-semibold mt-1 tabular-nums " + (s.alert ? "text-red-600" : "text-gray-900")}>{s.value}</p>
               </button>
@@ -283,15 +285,12 @@ function OverviewContent() {
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-4 items-start">
-            <MyTasksBlock tasks={data.myTasks} />
-            <AttentionBlock groups={data.attention} />
-          </div>
-
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-            {showDeals ? (
-              <DealsDoneBlock deals={data.dealsDone} />
-            ) : null}
-            <div className={showDeals ? "" : "xl:col-span-2"}>
+            <div className="min-w-0 space-y-4">
+              <MyTasksBlock tasks={data.myTasks} />
+              {showDeals && <DealsDoneBlock deals={data.dealsDone} />}
+            </div>
+            <div className="min-w-0 space-y-4">
+              <AttentionBlock groups={data.attention} />
               <ActivityBlock lines={data.recentActivity} />
             </div>
           </div>

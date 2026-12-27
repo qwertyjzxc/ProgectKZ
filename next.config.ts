@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
   },
   // Фото объектов лежат в Supabase Storage — next/image отдаёт ресайз + WebP
   images: {
+    unoptimized: process.env.NEXT_PUBLIC_SUPABASE_URL === "http://127.0.0.1:54381",
     remotePatterns: [{ protocol: "https", hostname: "*.supabase.co" }],
   },
 };

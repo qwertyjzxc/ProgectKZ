@@ -1,4 +1,6 @@
 "use client";
+import { almatyDateTimeInput } from "@/lib/almaty";
+import { useClearListState, useListState } from "@/lib/list-memory";
 import DatePicker from "@/components/DatePicker";
 import { Select, SelectOption } from "@/components/ui/select";
 import { useState } from "react";
@@ -22,47 +24,54 @@ export interface NewTaskData {
   entity_id?: string;
 }
 
-function nowLocalDateTime(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
-}
 
-export default function AddTaskModal({ onClose, onAdd }: { onClose: () => void; onAdd: (t: NewTaskData) => void }) {
-  useEscapeKey(onClose);
-  const [title, setTitle] = useState("");
+export default function AddTaskModal({ onClose, onAdd }: { onClose: () => void; onAdd: (t: NewTaskData) => Promise<void> }) {
+  const [saving, setSaving] = useState(false);
+  const clearDraft = useClearListState("draft.task.");
+  const dismiss = () => { if (!saving) onClose(); };
+  useEscapeKey(dismiss);
+  const [title, setTitle] = useListState("draft.task.title", "");
   const [error, setError] = useState("");
-  const [linked, setLinked] = useState<DealCatalogHit | null>(null);
-  const [description, setDescription] = useState("");
-  const [createdDate, setCreatedDate] = useState(nowLocalDateTime());
-  const [dueDate, setDueDate] = useState("");
-  const [priority, setPriority] = useState("Средний");
-  const [assigneeIds, setAssigneeIds] = useState<number[]>([]);
+  const [linked, setLinked] = useListState<DealCatalogHit | null>("draft.task.linked", null);
+  const [description, setDescription] = useListState("draft.task.description", "");
+  const [createdDate, setCreatedDate] = useListState("draft.task.createdDate", almatyDateTimeInput());
+  const [dueDate, setDueDate] = useListState("draft.task.dueDate", "");
+  const [priority, setPriority] = useListState("draft.task.priority", "Средний");
+  const [assigneeIds, setAssigneeIds] = useListState<number[]>("draft.task.assigneeIds", []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const context = linked && parseTaskContext(linked.ref.table, linked.ref.id);
     if (!title.trim() || !context || !linked) { setError("Заполните " + [!title.trim() && "название задачи", (!context || !linked) && "связанную карточку"].filter(Boolean).join(" и ")); return; }
-    onAdd({
-      title,
-      client: linked.title,
-      entity_table: context.table,
-      entity_id: context.id,
-      description,
-      created_date: createdDate,
-      due_date: dueDate,
-      priority,
-      assignee_ids: assigneeIds,
-    });
-    onClose();
+    setSaving(true);
+    setError("");
+    try {
+      await onAdd({
+        title,
+        client: linked.title,
+        entity_table: context.table,
+        entity_id: context.id,
+        description,
+        created_date: createdDate,
+        due_date: dueDate,
+        priority,
+        assignee_ids: assigneeIds,
+      });
+      clearDraft();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ошибка сохранения");
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) dismiss(); }}>
       <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-3xl max-h-[100dvh] sm:max-h-[92dvh] overflow-auto border" onClick={e => e.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center justify-between p-4 border-b bg-card">
           <h2 className="text-lg font-semibold tracking-tight">Новая задача</h2>
-          <Button variant="ghost" size="icon" aria-label="Закрыть окно" onClick={onClose}><X className="w-4 h-4" /></Button>
+          <Button variant="ghost" size="icon" aria-label="Закрыть окно" onClick={dismiss}><X className="w-4 h-4" /></Button>
         </div>
         <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-gray-50/50 p-4 sm:p-5">
           <div className="sm:col-span-2">
@@ -107,8 +116,8 @@ export default function AddTaskModal({ onClose, onAdd }: { onClose: () => void; 
           </div>
           <div className="sticky bottom-0 z-10 -mx-4 -mb-4 sm:-mx-5 sm:-mb-5 sm:col-span-2 flex flex-wrap justify-end gap-2 border-t bg-card p-4 sm:px-5">
             {error && <p role="alert" className="w-full rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p>}
-            <Button variant="outline" type="button" onClick={onClose} size="sm">Отмена</Button>
-            <Button type="submit" variant="blue"><Save className="w-3.5 h-3.5 mr-1" />Добавить</Button>
+            <Button variant="outline" type="button" onClick={() => { if (!saving) { clearDraft(); onClose(); } }} size="sm">Сбросить и закрыть</Button>
+            <Button type="submit" disabled={saving} variant="blue"><Save className="w-3.5 h-3.5 mr-1" />Добавить</Button>
           </div>
         </form>
       </div>

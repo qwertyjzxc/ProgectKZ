@@ -1,29 +1,41 @@
 "use client";
 
 import { MessageCircle } from "lucide-react";
-import { phoneToWa } from "@/components/PhoneInput";
+import { useState } from "react";
+import WhatsAppRecipient, { openClientChat, whatsAppNumber } from "@/components/WhatsAppRecipient";
+import { krishaListingUrl } from "@/lib/krisha-links";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/format";
 
-export default function PropertyWhatsAppButton({ propertyId, title, price, rentalPrice, phone, compact = false }: {
-  propertyId: string;
+type PropertyRef = { propertyId: string; krishaId?: never } | { propertyId?: never; krishaId: number };
+
+export default function PropertyWhatsAppButton({ propertyId, krishaId, title, price, rentalPrice, phone, compact = false }: PropertyRef & {
   title: string;
   price?: number | null;
   rentalPrice?: number | null;
   phone?: string | null;
   compact?: boolean;
 }) {
-  const number = phoneToWa(phone ?? "");
-  const recipient = /^[1-9]\d{6,14}$/.test(number) ? number : "";
+  const [draft, setDraft] = useState("");
+  const number = whatsAppNumber(phone);
+  const unavailable = phone !== undefined && !number;
+  const label = unavailable ? "Номер клиента недоступен" : "В WhatsApp";
 
   return (
-    <Button size={compact ? "icon-sm" : "sm"} variant={compact ? "ghost" : "blue"} aria-label="В WhatsApp" title="В WhatsApp" className={compact ? "text-green-600 hover:bg-green-50 hover:text-green-700" : undefined} onClick={event => {
-      event.stopPropagation();
-      const cardUrl = new URL("/p/" + encodeURIComponent(propertyId), window.location.origin);
-      const message = [title, price ? formatMoney(price) : "", rentalPrice ? "Аренда " + formatMoney(rentalPrice) + "/мес" : "", cardUrl.href].filter(Boolean).join("\n");
-      window.open("https://wa.me/" + recipient + "?text=" + encodeURIComponent(message), "_blank", "noopener,noreferrer");
-    }}>
-      <MessageCircle aria-hidden="true" />{!compact && "В WhatsApp"}
-    </Button>
+    <>
+      <Button type="button" disabled={unavailable} size={compact ? "icon-sm" : "sm"} variant={compact ? "ghost" : "blue"}
+        aria-label={label} title={label} className={compact ? "relative size-9 cursor-pointer text-green-600 hover:bg-green-50 hover:text-green-700" : undefined}
+        onClick={event => {
+          event.stopPropagation();
+          const url = krishaId !== undefined ? krishaListingUrl(krishaId)
+            : new URL("/p/" + encodeURIComponent(propertyId), window.location.origin).href;
+          const message = [title, price ? formatMoney(price) : "", rentalPrice ? "Аренда " + formatMoney(rentalPrice) + "/мес" : "", url].filter(Boolean).join("\n");
+          if (number) openClientChat(number, message);
+          else setDraft(message);
+        }}>
+        <MessageCircle aria-hidden="true" />{!compact && label}
+      </Button>
+      {draft && <WhatsAppRecipient title={title} message={draft} onClose={() => setDraft("")} />}
+    </>
   );
 }

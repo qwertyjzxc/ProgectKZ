@@ -20,7 +20,7 @@ interface ClientOption {
 
 export default function SendToClientModal({ object, onClose, onDone }: {
   object: { source: "krisha"; krisha_id: number; listing: Record<string, unknown> }
-    | { source: "krisha"; krisha_url: string }
+    | { source: "krisha"; krisha_url: string; preview?: Record<string, string> }
     | { source: "ours"; property_id: string; title: string };
   onClose: () => void;
   onDone: (clientName: string) => void;

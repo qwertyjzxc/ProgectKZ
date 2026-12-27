@@ -9,7 +9,7 @@ import { useProfile, profileName, profileInitials } from "@/lib/profile-context"
 import { useRouter } from "next/navigation";
 import { useEscapeKey } from "@/lib/use-escape";
 import { adminCreateUser, adminDeleteUser, adminUpdateProfile, getAllProfiles, getProfilePassword } from "./actions";
-import { UserPlus, Trash2, Edit3, Shield, X, Loader2, ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { KeyRound, Lock, Phone, UserPlus, Trash2, Edit3, Shield, X, Loader2, ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { formatPhone } from "@/components/PhoneInput";
 
 interface Profile {
@@ -75,7 +75,7 @@ function CreateUserModal({ onClose, onSave }: { onClose: () => void; onSave: () 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-card rounded-xl w-full max-w-md max-h-[92dvh] overflow-y-auto border shadow-xl" onClick={e => e.stopPropagation()}>
+      <div className="bg-card rounded-xl sm:rounded-2xl w-full max-w-md max-h-[92dvh] overflow-y-auto border shadow-xl" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b">
           <h2 className="text-lg font-semibold tracking-tight">Новый пользователь</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
@@ -137,7 +137,7 @@ function ProfileFormModal({ profile, onClose, onSave }: { profile: Profile; onCl
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
-      <div className="bg-card rounded-xl shadow-xl border w-full max-w-md max-h-[92dvh] overflow-y-auto mx-4 p-5" onClick={e => e.stopPropagation()}>
+      <div className="bg-card rounded-xl sm:rounded-2xl shadow-xl border w-full max-w-md max-h-[92dvh] overflow-y-auto mx-4 p-5" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold">Редактировать профиль</h2>
           <button onClick={onClose}><X className="w-5 h-5 text-gray-400" /></button>
@@ -208,7 +208,7 @@ function DeleteProfileModal({ profile, onClose, onDeleted }: { profile: Profile;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
-      <div className="bg-card rounded-xl shadow-xl border w-full max-w-md max-h-[92dvh] overflow-y-auto mx-4 p-5" onClick={e => e.stopPropagation()}>
+      <div className="bg-card rounded-xl sm:rounded-2xl shadow-xl border w-full max-w-md max-h-[92dvh] overflow-y-auto mx-4 p-5" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-gray-900">Удалить пользователя</h2>
           <button onClick={onClose}><X className="w-5 h-5 text-gray-400 hover:text-gray-600" /></button>
@@ -270,10 +270,10 @@ function ProfileCard({ profile, onEdit, onDelete }: { profile: Profile; onEdit: 
   };
 
   return (
-    <div className="bg-white rounded-xl border p-5 hover:shadow-md transition-shadow">
-      <div className="flex items-start justify-between mb-3">
+    <div className="crm-panel flex flex-col p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-2 mb-3 [overflow-wrap:anywhere]">
         <div className="flex items-center gap-3">
-          <div className={"w-12 h-12 rounded-full flex items-center justify-center text-lg font-semibold tracking-tight " + avatarClass}>{initials}</div>
+          <div className={"size-12 shrink-0 rounded-2xl flex items-center justify-center text-lg font-semibold tracking-tight " + avatarClass}>{initials}</div>
           <div>
             <p className="font-semibold text-gray-900">{profileName(profile) || profile.username}</p>
             <p className="text-xs text-gray-500">{profile.role === "admin" ? "Администратор" : profile.role === "manager" ? "Руководитель" : "Брокер"}</p>
@@ -282,13 +282,13 @@ function ProfileCard({ profile, onEdit, onDelete }: { profile: Profile; onEdit: 
         {profile.role === "admin" && <Shield className="w-5 h-5 text-yellow-500" />}
       </div>
 
-      <div className="space-y-1 text-sm text-gray-600 mb-4">
-        {profile.username && <p>🔑 Логин: {profile.username}</p>}
-        {profile.phone && <p>📱 {formatPhone(profile.phone)}</p>}
+      <div className="mb-4 flex-1 space-y-2 text-sm text-gray-600 [overflow-wrap:anywhere]">
+        {profile.username && <p className="flex items-center gap-2"><KeyRound className="size-4 shrink-0 text-gray-500" /> Логин: {profile.username}</p>}
+        {profile.phone && <p className="flex items-center gap-2"><Phone className="size-4 shrink-0 text-gray-500" /> {formatPhone(profile.phone)}</p>}
         {profile.has_password && (
           <>
             <p className="flex items-center gap-1.5">
-              🔒 Пароль:{" "}
+              <Lock className="size-4 shrink-0 text-gray-500" /> Пароль:{" "}
               <span className="font-mono">{showPassword ? password : "••••••"}</span>
               <button
                 type="button"
@@ -376,7 +376,7 @@ export default function ProfilesPage() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="sm" onClick={() => router.back()}><ArrowLeft className="w-4 h-4" /></Button>
           <div>
@@ -384,17 +384,17 @@ export default function ProfilesPage() {
             <p className="text-sm text-gray-500 mt-1">Создание и редактирование профилей сотрудников</p>
           </div>
         </div>
-        <Button className="gap-2 bg-blue-600 hover:bg-blue-700" onClick={() => setShowAdd(true)}>
+        <Button variant="blue" className="gap-2" onClick={() => setShowAdd(true)}>
           <UserPlus className="w-4 h-4" />Создать пользователя
         </Button>
       </div>
 
       {!loading && <AccessGrantsPanel profiles={profiles.filter(p => p.is_active && p.user_id && !["admin", "manager"].includes(p.role))
         .map(p => ({ id: p.id, name: [p.first_name, p.last_name].filter(Boolean).join(" ") || p.username }))} />}
-      {loading && <div className="bg-card rounded-xl border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /></div>}
+      {loading && <div className="crm-panel p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /></div>}
 
       {!loading && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {profiles.map(p => (
             <ProfileCard
               key={p.id}

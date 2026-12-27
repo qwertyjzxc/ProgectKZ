@@ -33,6 +33,70 @@ export function detectTotalPages(html: string): number {
   return max;
 }
 
+// Сырые поля карточки выдачи. Из них строится объявление, поэтому один и тот же
+// сборщик используют HTML-парсер и локальная выгрузка (lib/krisha-export.ts):
+// при смене разметки Krisha правится только этот файл.
+export interface KrishaCardInput {
+  krisha_id: number;
+  owner_id?: number | null;
+  deal_type: string;
+  prop_type: string;
+  title?: string;
+  price_text?: string;
+  address?: string;
+  description?: string;
+  image_url?: string;
+  krisha_url?: string;
+  listing_updated?: string;
+}
+
+const cardText = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+
+export function buildKrishaListing(card: KrishaCardInput): KrishaListing {
+  const title = cardText(card.title);
+  const address = cardText(card.address);
+  const description = cardText(card.description);
+
+  // Цена: «45 000 000 〒» → 45000000. Первое число от четырёх цифр, как на Krisha.
+  const priceText = cardText(card.price_text).replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
+  const priceCompact = priceText.replace(/&nbsp;|\s+/g, "");
+  const price = parseInt((priceCompact.match(/\d{4,}/) || ["0"])[0], 10) || 0;
+
+  // Район: «Абайский р-н» в адресе; ЖК: «ЖК Otau City» в заголовке/описании/адресе
+  const districtMatch = address.match(/([А-ЯЁA-Zа-яё\-]+ский\s*р-?н(?:\.|айон)?)/i);
+  const complexMatch = (title + " " + address + " " + description).match(/ЖК\s*[«"]?([^,.;·«»"<\n]{2,40})/i);
+
+  const roomsMatch = title.match(/(\d+)\s*-?\s*комнат/);
+  const areaMatch = title.match(/·\s*([\d.,]+)\s*м²/);
+  // Этаж бывает «в 5/9 этаже» и «2/5 этаж» — предлог «в» не обязателен.
+  const floorMatch =
+    title.match(/(?:в\s+)?(\d+)\s*\/\s*(\d+)\s*(?:этаж|эт\.?)/i) ||
+    title.match(/в\s+(\d+)\s*\/\s*(\d+)/);
+
+  const imageUrl = cardText(card.image_url).replace(/-full\.(webp|jpe?g)$/i, "-400x300.jpg");
+  const ownerId = Number(card.owner_id);
+
+  return {
+    krisha_id: card.krisha_id,
+    owner_id: Number.isSafeInteger(ownerId) && ownerId > 0 ? ownerId : null,
+    deal_type: card.deal_type,
+    prop_type: card.prop_type,
+    title,
+    price,
+    price_text: priceText,
+    rooms: roomsMatch ? roomsMatch[1] + "-комн." : "",
+    area: areaMatch ? areaMatch[1].replace(",", ".") + " м²" : "",
+    floor: floorMatch ? floorMatch[1] + "/" + floorMatch[2] : "",
+    address,
+    description,
+    image_url: imageUrl,
+    krisha_url: cardText(card.krisha_url),
+    district: districtMatch ? districtMatch[1].trim() : "",
+    complex_name: complexMatch ? complexMatch[1].trim() : "",
+    listing_updated: cardText(card.listing_updated).slice(0, 40),
+  };
+}
+
 export function parseKrishaListings(
   html: string,
   dealType: string,
@@ -52,49 +116,23 @@ export function parseKrishaListings(
     const imageMatch = chunk.match(/data-full-src="([^"]+)"/);
     const urlMatch = chunk.match(/href="(\/a\/show\/\d+)"/);
     const ownerMatch = chunk.match(/href="[^"]*\/a\/users\/(\d+)"/) || chunk.match(/data-user-id="(\d+)"/);
-
-    const title = titleMatch ? titleMatch[1].trim() : "";
-    const priceRaw = priceMatch
-      ? priceMatch[1].replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim()
-      : "";
-    const priceNum = priceMatch
-      ? parseInt((priceMatch[1].replace(/&nbsp;|\s+/g, "").match(/\d{4,}/) || ["0"])[0], 10) || 0
-      : 0;
-
-    const stripTags = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
-    const address = subtitleMatch ? subtitleMatch[1].trim() : "";
-    // Район: «Абайский р-н» в адресе; ЖК: «ЖК Otau City» в заголовке/описании/адресе
-    const districtMatch = address.match(/([А-ЯЁA-Zа-яё\-]+ский\s*р-?н(?:\.|айон)?)/i);
-    const complexMatch = (title + " " + address + " " + stripTags(descMatch ? descMatch[1] : "")).match(/ЖК\s*[«"]?([^,.;·«»"<\n]{2,40})/i);
     // Дата обновления в карточке выдачи (блок статистики/даты) — если Krisha её отдаёт
     const statsMatch = chunk.match(/class="(?:card-stats__item|a-card__stats-item|a-card__date)[^"]*"[^>]*>([\s\S]*?)<\/(?:div|span)>/);
+    const stripTags = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 
-    const roomsMatch = title.match(/(\d+)-комнатн/);
-    const areaMatch = title.match(/·\s*([\d.,]+)\s*м²/);
-    const floorMatch = title.match(/в\s+(\d+)\s*\/\s*(\d+)/);
-
-    let imageUrl = imageMatch ? imageMatch[1] : "";
-    imageUrl = imageUrl.replace(/-full\.(webp|jpe?g)$/i, "-400x300.jpg");
-
-    results.push({
+    results.push(buildKrishaListing({
       krisha_id: parseInt(idMatch[1], 10),
       owner_id: ownerMatch ? parseInt(ownerMatch[1], 10) : null,
       deal_type: dealType,
       prop_type: propType,
-      title,
-      price: priceNum,
-      price_text: priceRaw,
-      rooms: roomsMatch ? roomsMatch[1] + "-комн." : "",
-      area: areaMatch ? areaMatch[1].replace(",", ".") + " м²" : "",
-      floor: floorMatch ? floorMatch[1] + "/" + floorMatch[2] : "",
-      address,
+      title: titleMatch ? titleMatch[1].trim() : "",
+      price_text: priceMatch ? stripTags(priceMatch[1]) : "",
+      address: subtitleMatch ? subtitleMatch[1].trim() : "",
       description: descMatch ? descMatch[1].replace(/<[^>]+>/g, "").trim() : "",
-      image_url: imageUrl,
+      image_url: imageMatch ? imageMatch[1] : "",
       krisha_url: urlMatch ? "https://krisha.kz" + urlMatch[1] : "",
-      district: districtMatch ? districtMatch[1].trim() : "",
-      complex_name: complexMatch ? complexMatch[1].trim() : "",
-      listing_updated: statsMatch ? stripTags(statsMatch[1]).slice(0, 40) : "",
-    });
+      listing_updated: statsMatch ? stripTags(statsMatch[1]) : "",
+    }));
   }
 
   return results;

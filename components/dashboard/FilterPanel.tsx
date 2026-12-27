@@ -79,7 +79,7 @@ export default function FilterPanel() {
   const advancedCount = [f.areaFrom, f.areaTo, f.floorFrom, f.floorTo, f.yearFrom, f.yearTo, f.condition, f.buildingType, f.seller].filter(Boolean).length;
 
   return (
-    <div className="rounded-xl border bg-card px-4 py-4 sm:px-5">
+    <div className="crm-panel p-4">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-foreground">Поиск объявлений в Шымкенте</h2>

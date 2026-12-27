@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Bell, X, Shield, Settings, LogOut, UserCog, Menu } from "lucide-react";
 import ThemeToggle from "@/components/dashboard/ThemeToggle";
 import { useProfile, profileName, profileInitials } from "@/lib/profile-context";
+import { useMatchPreferences } from "@/lib/match-preferences";
 import TaskModal from "./TaskModal";
 import GlobalSearch from "./GlobalSearch";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -28,6 +29,45 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
   const openLinkedCard = useOpenLinkedCard();
   const { currentProfile, loading } = useProfile();
   const profileId = currentProfile?.id;
+  const { threshold, alerts } = useMatchPreferences(profileId);
+
+  useEffect(() => {
+    if (!profileId || !alerts) return;
+    const controller = new AbortController();
+    let pending = false;
+    let available = true;
+    const refreshMatches = async () => {
+      if (!available || pending || document.hidden) return;
+      pending = true;
+      try {
+        const response = await fetch("/api/notifications/matches", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profileId, threshold }),
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const result = await response.json();
+        available = result.available !== false;
+        if (result.created > 0 && !controller.signal.aborted) {
+          window.dispatchEvent(new Event("notifications-updated"));
+          window.dispatchEvent(new Event("match-alerts-created"));
+        }
+      } catch {
+        // При потере связи следующая попытка использует последний сохранённый снимок.
+      } finally {
+        pending = false;
+      }
+    };
+    void refreshMatches();
+    const timer = window.setInterval(refreshMatches, 120_000);
+    document.addEventListener("visibilitychange", refreshMatches);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshMatches);
+    };
+  }, [profileId, threshold, alerts]);
 
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -56,7 +96,8 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
 
   useEffect(() => {
     const controller = new AbortController();
-    const refreshCount = () => fetchUnread(controller.signal);
+    const refreshCount = () => { if (!document.hidden) fetchUnread(controller.signal); };
+    document.addEventListener("visibilitychange", refreshCount);
     refreshCount();
     const timer = setInterval(refreshCount, 60000);
     window.addEventListener("notifications-updated", refreshCount);
@@ -64,16 +105,24 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
       controller.abort();
       clearInterval(timer);
       window.removeEventListener("notifications-updated", refreshCount);
+      document.removeEventListener("visibilitychange", refreshCount);
     };
   }, [fetchUnread]);
 
   useEffect(() => {
     if (!showNotifications) return;
     const controller = new AbortController();
-    const refreshList = () => fetchNotifications(controller.signal);
+    const refreshList = () => { if (!document.hidden) fetchNotifications(controller.signal); };
+    document.addEventListener("visibilitychange", refreshList);
     refreshList();
     const timer = setInterval(refreshList, 60000);
-    return () => { controller.abort(); clearInterval(timer); };
+    window.addEventListener("match-alerts-created", refreshList);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      window.removeEventListener("match-alerts-created", refreshList);
+      document.removeEventListener("visibilitychange", refreshList);
+    };
   }, [fetchNotifications, showNotifications]);
 
   const refreshNotifications = () => { fetchNotifications(); fetchUnread(); };

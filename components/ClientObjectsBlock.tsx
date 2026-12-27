@@ -99,7 +99,7 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
   };
   useEscapeKey(close, !removeTarget);
 
-  const add = async (object: { source: "ours"; property_id: string } | { source: "krisha"; krisha_url: string } | { source: "krisha"; krisha_id: number }) => {
+  const add = async (object: { source: "ours"; property_id: string } | { source: "krisha"; krisha_url: string; preview?: Record<string, string> } | { source: "krisha"; krisha_id: number }) => {
     const response = await fetch("/api/client-objects", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ client_table: clientTable, client_id: clientId, ...object }),
@@ -148,7 +148,7 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-0 sm:p-4" onClick={close}>
-      <div role="dialog" aria-modal="true" aria-label="Предложенные объекты" className="flex h-dvh sm:h-auto sm:max-h-[92dvh] w-full max-w-5xl flex-col border bg-card sm:rounded-2xl shadow-xl" onClick={e => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label="Предложенные объекты" className={"flex max-h-[100dvh] sm:max-h-[92dvh] w-full flex-col border bg-card sm:rounded-2xl shadow-xl " + (items.length || showPicker ? "max-w-5xl" : "max-w-2xl")} onClick={e => e.stopPropagation()}>
         <div className="flex shrink-0 items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b">
           <div>
             <h2 className="text-xl font-semibold tracking-tight text-gray-900">Предложенные объекты</h2>
@@ -164,7 +164,7 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
               onClick={() => { setShowPicker(true); setAddSource("krisha"); setError(""); }}>По ссылке с Крыши</Button>
           </div>
           {showPicker && (addSource === "krisha" ? <KrishaLinkForm buttonLabel="Добавить в подборку"
-            disabled={busyId !== null} onAdd={url => add({ source: "krisha", krisha_url: url })} /> : (
+            disabled={busyId !== null} onAdd={(url, preview) => add({ source: "krisha", krisha_url: url, preview })} /> : (
             <RecordPicker endpoint={"/api/client-objects?" + new URLSearchParams({
               client_table: clientTable, client_id: String(clientId), section: "object-options", category: clientTable === "clients_arenda" ? "arenda" : "pokupka",
             })} categories={DEAL_OBJECT_CATEGORIES} categoryLabel="Источник объекта"
@@ -186,7 +186,7 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
           {loadError ? <p role="alert" className="text-sm text-red-600">{loadError}</p> : loading ? (
             <p className="text-sm text-gray-500">Загрузка…</p>
           ) : items.length === 0 ? (
-            <p className="text-sm text-gray-400 text-center py-8">
+            <p className="text-sm text-gray-400 text-center py-2">
               Пока нет предложенных объектов.
             </p>
           ) : items.map(it => (
@@ -219,7 +219,10 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
                 </dl>
                 <div className="flex flex-wrap items-center gap-2 mt-3 border-t pt-3 [&>button]:relative [&>button]:z-10 [&>a]:relative [&>a]:z-10">
                   {it.source === "ours" && it.is_active && it.property_id && (
-                    <PropertyWhatsAppButton propertyId={it.property_id} title={it.title} price={it.price} phone={clientPhone} />
+                    <PropertyWhatsAppButton propertyId={it.property_id} title={it.title} price={it.price} phone={clientPhone ?? null} />
+                  )}
+                  {it.source === "krisha" && it.is_active && it.krisha_id != null && (
+                    <PropertyWhatsAppButton krishaId={it.krisha_id} title={it.title} price={it.price} phone={clientPhone ?? null} />
                   )}
                   {it.status === "picked" && <Button size="sm" variant="outline" disabled={busyId !== null} onClick={() => void save(it, { status: "sent" })}>Отметить отправленным</Button>}
                   <Button size="sm" variant="outline" disabled={busyId !== null} onClick={() => {

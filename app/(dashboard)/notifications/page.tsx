@@ -1,8 +1,9 @@
 "use client";
 
 import { useOpenLinkedCard } from "@/components/LinkedCardNavigation";
-import { useState, useEffect, useCallback, Suspense } from "react";
+import { useState, useRef, useEffect, useCallback, Suspense } from "react";
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
 import { Bell, X, Loader2, Trash2 } from "lucide-react";
 import { useProfile } from "@/lib/profile-context";
 import TaskModal from "@/components/dashboard/TaskModal";
@@ -39,24 +40,33 @@ function NotificationsContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const request = useRef<AbortController | null>(null);
   const fetchAll = useCallback(async () => {
-    // Профиль ещё грузится — не вешаем вечный спиннер, useEffect перезапустит
-    // функцию, когда профиль появится.
+    request.current?.abort();
     if (!currentProfile?.id) { setLoading(false); return; }
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
     try {
-      const res = await fetch("/api/notifications?profile_id=" + currentProfile.id + "&all=1");
+      const res = await fetch("/api/notifications?profile_id=" + currentProfile.id + "&all=1", { signal });
       const data = await res.json();
+      if (signal.aborted) return;
       if (!res.ok) throw new Error((data.error as string) || "Не удалось загрузить уведомления");
       setNotifications(Array.isArray(data) ? data : []);
       setError("");
     } catch (err) {
+      if (signal.aborted) return;
       setError(err instanceof Error ? err.message : "Не удалось загрузить уведомления");
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [currentProfile]);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => {
+    const start = setTimeout(fetchAll, 0);
+    window.addEventListener("match-alerts-created", fetchAll);
+    return () => { clearTimeout(start); request.current?.abort(); window.removeEventListener("match-alerts-created", fetchAll); };
+  }, [fetchAll]);
 
   const unread = notifications.filter(n => !n.is_read).length;
 
@@ -123,7 +133,7 @@ function NotificationsContent() {
   };
 
   return (
-    <div className="max-w-3xl space-y-4">
+    <div className="space-y-5">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-gray-900 flex items-center gap-2">
@@ -134,34 +144,19 @@ function NotificationsContent() {
           </p>
         </div>
         {notifications.length > 0 && (
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={markAllAsRead}
-              disabled={unread === 0}
-              title={unread === 0 ? "Непрочитанных нет" : "Отметить все как прочитанные"}
-              className={
-                "px-3.5 py-1.5 rounded-lg text-sm font-medium bg-white border shadow-sm " +
-                (unread === 0
-                  ? "text-gray-300 cursor-default"
-                  : "text-blue-600 hover:bg-blue-50")
-              }
-            >
+          <div className="flex flex-wrap gap-2">
+            <Button variant="blue" onClick={markAllAsRead} disabled={unread === 0}>
               Прочитать все
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmClear(true)}
-              className="px-3.5 py-1.5 rounded-lg text-sm font-medium bg-white border shadow-sm text-gray-500 hover:text-red-600 flex items-center gap-1.5"
-            >
-              <Trash2 className="w-4 h-4" />Удалить все
-            </button>
+            </Button>
+            <Button variant="outline" className="text-red-600 hover:text-red-700" onClick={() => setConfirmClear(true)}>
+              <Trash2 />Удалить все
+            </Button>
           </div>
         )}
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-24 text-gray-400">
+        <div className="crm-panel flex items-center justify-center p-12 text-gray-400">
           <Loader2 className="w-6 h-6 animate-spin mr-2" />Загрузка…
         </div>
       ) : error ? (
@@ -176,12 +171,12 @@ function NotificationsContent() {
           </button>
         </div>
       ) : notifications.length === 0 ? (
-        <div className="bg-card rounded-xl border p-12 text-center">
+        <div className="crm-panel p-12 text-center">
           <Bell className="w-8 h-8 mx-auto mb-2 text-gray-300" />
           <p className="text-sm text-gray-400">Уведомлений пока нет</p>
         </div>
       ) : (
-        <div className="bg-card rounded-xl border divide-y divide-gray-100">
+        <div className="crm-panel overflow-hidden divide-y divide-gray-100">
           {notifications.map(n => (
             <div
               key={n.id}

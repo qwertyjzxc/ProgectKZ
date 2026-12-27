@@ -6,26 +6,24 @@ import { Input } from "@/components/ui/input";
 import PhoneInput from "@/components/PhoneInput";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { invalidateReference } from "@/lib/ref-cache";
+import { saveMatchPreferences, thresholds, useMatchPreferences } from "@/lib/match-preferences";
 import { useProfile, profileName, profileInitials, type Profile } from "@/lib/profile-context";
 import { updateMyProfile, changeMyPassword, updateNotificationSettings } from "./actions";
-import { CheckCircle2, Loader2, Shield, UserRound, Phone, Mail, AtSign, Lock, KeyRound, Bell, Plus, Trash2, MapPin, Building } from "lucide-react";
+import { CheckCircle2, Loader2, Shield, UserRound, Phone, Mail, AtSign, Lock, KeyRound, Bell, Plus, Trash2, MapPin, Building, Users, ListChecks, Handshake } from "lucide-react";
 
 const NOTIFICATION_ENTITIES = [
-  { key: "clients", label: "Клиенты" },
-  { key: "tasks", label: "Задачи" },
-  { key: "objects", label: "Объекты" },
+  { key: "clients", label: "Клиенты", icon: Users },
+  { key: "tasks", label: "Задачи", icon: ListChecks },
+  { key: "objects", label: "Объекты", icon: Building },
 ];
 const NOTIFICATION_ADMIN_ENTITIES = [
-  { key: "deals", label: "Сделки" },
+  { key: "deals", label: "Сделки", icon: Handshake },
 ];
 const NOTIFICATION_ACTIONS = [
   { suffix: "create", label: "Добавление" },
   { suffix: "update", label: "Изменение" },
   { suffix: "delete", label: "Удаление" },
 ];
-const ALL_NOTIFICATION_KEYS = NOTIFICATION_ENTITIES.flatMap(e =>
-  NOTIFICATION_ACTIONS.map(a => `${e.key}_${a.suffix}`)
-);
 
 function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
   return (
@@ -36,17 +34,54 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
       aria-label={label}
       onClick={() => onChange(!checked)}
       className={
-        "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none " +
+        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 " +
         (checked ? "bg-blue-600" : "bg-gray-300")
       }
     >
       <span
         className={
-          "absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform " +
+          "absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-[#fff] shadow-sm transition-transform " +
           (checked ? "translate-x-5" : "translate-x-0")
         }
       />
     </button>
+  );
+}
+
+function MatchSettings({ profileId }: { profileId: number }) {
+  const preferences = useMatchPreferences(profileId);
+  const [error, setError] = useState("");
+  function update(values: Partial<typeof preferences>) {
+    try {
+      saveMatchPreferences(profileId, { ...preferences, ...values });
+      setError("");
+    } catch {
+      setError("Браузер не разрешил сохранить настройки подбора.");
+    }
+  }
+
+  return (
+    <section className="crm-panel mt-4 space-y-4 p-4 sm:p-5">
+      <div>
+        <h2 className="font-semibold text-gray-900">Подбор объектов и клиентов</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Настройки сохраняются автоматически для вашего профиля в этом браузере.</p>
+      </div>
+      <fieldset className="flex flex-wrap gap-2">
+        <legend className="mb-2 text-sm font-medium">Минимальное совпадение</legend>
+        {thresholds.map(value => (
+          <Button type="button" key={value} aria-pressed={preferences.threshold === value}
+            variant={preferences.threshold === value ? "blue" : "outline"}
+            onClick={() => update({ threshold: value })}>
+            От {value}%
+          </Button>
+        ))}
+      </fieldset>
+      <div className="flex items-center justify-between gap-3 border-t pt-4 text-sm">
+        Уведомления о новых совпадениях
+        <Toggle label="Уведомления о новых совпадениях" checked={preferences.alerts} onChange={alerts => update({ alerts })} />
+      </div>
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+    </section>
   );
 }
 
@@ -169,15 +204,15 @@ function ReferenceBooks() {
 
   if (loading) {
     return (
-      <div className="bg-card rounded-xl border overflow-hidden mt-6">
-        <div className="p-6 border-b bg-gray-50/50">
+      <div className="crm-panel overflow-hidden mt-4">
+        <div className="p-4 sm:p-5 border-b">
           <div className="flex items-center gap-2">
             <MapPin className="w-5 h-5 text-gray-400" />
             <h2 className="font-semibold text-gray-900">Справочники</h2>
           </div>
           <p className="text-sm text-gray-500 mt-1">Управление районами и жилыми комплексами</p>
         </div>
-        <div className="p-6 space-y-3">
+        <div className="p-4 sm:p-5 space-y-3">
           {[0, 1, 2].map(i => <div key={i} className="h-9 bg-gray-100 rounded-lg animate-pulse" />)}
         </div>
       </div>
@@ -185,19 +220,19 @@ function ReferenceBooks() {
   }
 
   return (
-    <div className="bg-card rounded-xl border overflow-hidden mt-6">
-      <div className="p-6 border-b bg-gray-50/50">
+    <div className="crm-panel overflow-hidden mt-4">
+      <div className="p-4 sm:p-5 border-b">
         <div className="flex items-center gap-2">
           <MapPin className="w-5 h-5 text-gray-400" />
           <h2 className="font-semibold text-gray-900">Справочники</h2>
         </div>
         <p className="text-sm text-gray-500 mt-1">Управление районами и жилыми комплексами</p>
       </div>
-      <div className="p-6">
+      <div className="p-4 sm:p-5">
         {error && (
           <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700 mb-4">{error}</div>
         )}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div>
             <h3 className="text-sm font-medium text-gray-700 mb-3 flex items-center gap-2">
               <MapPin className="w-4 h-4" /> Районы ({districts.length})
@@ -264,22 +299,26 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
   const [pwdError, setPwdError] = useState("");
   const [pwdSuccess, setPwdSuccess] = useState("");
 
+  const isAdmin = currentProfile.role === "admin";
+  const entities = isAdmin ? [...NOTIFICATION_ENTITIES, ...NOTIFICATION_ADMIN_ENTITIES] : NOTIFICATION_ENTITIES;
+  const notificationKeys = entities.flatMap(entity =>
+    NOTIFICATION_ACTIONS.map(action => `${entity.key}_${action.suffix}`)
+  );
   const [notifSettings, setNotifSettings] = useState<Record<string, boolean>>(() => {
     const base: Record<string, boolean> = {};
-    ALL_NOTIFICATION_KEYS.forEach(k => { base[k] = false; });
+    notificationKeys.forEach(k => { base[k] = false; });
     return { ...base, ...(currentProfile.notification_settings || {}) };
   });
   const [notifSaving, setNotifSaving] = useState(false);
   const [notifError, setNotifError] = useState("");
   const [notifSuccess, setNotifSuccess] = useState(false);
 
-  const isAdmin = currentProfile.role === "admin";
-
-  const notifAllOn = ALL_NOTIFICATION_KEYS.every(k => notifSettings[k]);
+  const enabledCount = notificationKeys.filter(key => notifSettings[key]).length;
+  const notifAllOn = enabledCount === notificationKeys.length;
   const toggleNotifAll = (v: boolean) => {
     setNotifSettings(prev => {
       const next = { ...prev };
-      ALL_NOTIFICATION_KEYS.forEach(k => { next[k] = v; });
+      notificationKeys.forEach(k => { next[k] = v; });
       return next;
     });
   };
@@ -289,20 +328,25 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
     setError("");
     setSuccess(false);
     setSaving(true);
-    const result = await updateMyProfile({
-      profileId: currentProfile.id,
-      first_name: firstName.trim(),
-      last_name: lastName.trim(),
-      username: username.trim(),
-      phone,
-      email: email.trim(),
-    });
-    setSaving(false);
-    if (result?.success) {
-      setSuccess(true);
-      refreshProfiles();
-    } else {
-      setError(result?.error || "Не удалось сохранить");
+    try {
+      const result = await updateMyProfile({
+        profileId: currentProfile.id,
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        username: username.trim(),
+        phone,
+        email: email.trim(),
+      });
+      if (result?.success) {
+        setSuccess(true);
+        refreshProfiles();
+      } else {
+        setError(result?.error || "Не удалось сохранить");
+      }
+    } catch {
+      setError("Сервер не подтвердил сохранение. Проверьте соединение и повторите попытку.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -319,14 +363,19 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
       return;
     }
     setPwdSaving(true);
-    const result = await changeMyPassword(newPassword);
-    setPwdSaving(false);
-    if (result?.success) {
-      setPwdSuccess("Пароль изменён");
-      setNewPassword("");
-      setConfirmPassword("");
-    } else {
-      setPwdError(result?.error || "Не удалось изменить пароль");
+    try {
+      const result = await changeMyPassword(newPassword);
+      if (result?.success) {
+        setPwdSuccess("Пароль изменён");
+        setNewPassword("");
+        setConfirmPassword("");
+      } else {
+        setPwdError(result?.error || "Не удалось изменить пароль");
+      }
+    } catch {
+      setPwdError("Сервер не подтвердил сохранение. Проверьте соединение и повторите попытку.");
+    } finally {
+      setPwdSaving(false);
     }
   };
 
@@ -335,13 +384,18 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
     setNotifError("");
     setNotifSuccess(false);
     setNotifSaving(true);
-    const result = await updateNotificationSettings(currentProfile.id, notifSettings);
-    setNotifSaving(false);
-    if (result?.success) {
-      setNotifSuccess(true);
-      refreshProfiles();
-    } else {
-      setNotifError(result?.error || "Не удалось сохранить настройки");
+    try {
+      const result = await updateNotificationSettings(currentProfile.id, notifSettings);
+      if (result?.success) {
+        setNotifSuccess(true);
+        refreshProfiles();
+      } else {
+        setNotifError(result?.error || "Не удалось сохранить настройки");
+      }
+    } catch {
+      setNotifError("Сервер не подтвердил сохранение. Проверьте соединение и повторите попытку.");
+    } finally {
+      setNotifSaving(false);
     }
   };
 
@@ -350,16 +404,16 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
 
   return (
     <div className="max-w-[90rem]">
-      <div className="mb-6">
+      <div className="mb-5">
         <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Настройки профиля</h1>
         <p className="text-sm text-gray-500 mt-1">Ваши контактные данные в системе</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div>
-          <div className="bg-card rounded-xl border overflow-hidden">
-        <div className="flex items-center gap-4 p-6 border-b bg-gray-50/50">
-          <div className="w-14 h-14 rounded-full bg-gradient-to-br from-blue-500 to-blue-700 text-white flex items-center justify-center text-lg font-bold shrink-0">
+      <div className="grid grid-cols-1 items-start lg:grid-cols-2 gap-4">
+        <div className="min-w-0">
+          <div className="crm-panel overflow-hidden">
+        <div className="flex items-center gap-4 p-4 sm:p-5 border-b">
+          <div className="w-14 h-14 rounded-full bg-blue-700 text-white flex items-center justify-center text-lg font-bold shrink-0">
             {initials}
           </div>
           <div className="min-w-0">
@@ -373,7 +427,7 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
           {success && (
             <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-4 py-3 text-sm text-green-700">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -444,17 +498,62 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
           </div>
         </form>
       </div>
+          <div className="crm-panel overflow-hidden mt-4">
+            <div className="p-4 sm:p-5 border-b">
+              <h2 className="font-semibold text-gray-900">Смена пароля</h2>
+              <p className="text-sm text-gray-500 mt-1">Обновление пароля для входа в систему</p>
+            </div>
+            <form onSubmit={handlePasswordSubmit} className="p-4 sm:p-5 space-y-4">
+              {pwdSuccess && (
+                <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-4 py-3 text-sm text-green-700">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  {pwdSuccess}
+                </div>
+              )}
+              {pwdError && (
+                <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">
+                  {pwdError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs text-gray-500 mb-1 block">Новый пароль</label>
+                  <div className="relative">
+                    <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                    <Input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Минимум 6 символов" className="pl-9 text-sm" />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs text-gray-500 mb-1 block">Повторите пароль</label>
+                  <div className="relative">
+                    <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                    <Input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Повторите пароль" className="pl-9 text-sm" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t">
+                <Button type="submit" disabled={pwdSaving} className="bg-blue-600 px-8">
+                  {pwdSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Сменить пароль"}
+                </Button>
+              </div>
+            </form>
+          </div>
         </div>
 
-        <div className="bg-card rounded-xl border overflow-hidden h-full">
-          <div className="p-6 border-b bg-gray-50/50">
-            <div className="flex items-center gap-2">
-              <Bell className="w-5 h-5 text-gray-400" />
+        <div className="min-w-0">
+        <div className="crm-panel @container overflow-hidden">
+          <div className="flex items-center gap-3 border-b p-4 sm:p-5">
+            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600">
+              <Bell className="size-5" />
+            </span>
+            <div>
               <h2 className="font-semibold text-gray-900">Уведомления</h2>
+              <p className="mt-0.5 text-sm text-muted-foreground">О действиях других сотрудников</p>
             </div>
-          <p className="text-sm text-gray-500 mt-1">Получайте оповещения о действиях других сотрудников</p>
-        </div>
-        <form onSubmit={handleNotifSubmit} className="p-6 space-y-4">
+          </div>
+        <form onSubmit={handleNotifSubmit} className="flex flex-col gap-3 p-4">
           {notifSuccess && (
             <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-4 py-3 text-sm text-green-700">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -467,87 +566,51 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
             </div>
           )}
 
-            <div className="flex items-center justify-between gap-4 rounded-lg border border-gray-200 px-4 py-3">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 dark:border-border">
               <div>
                 <p className="text-sm font-medium text-gray-800">Все изменения</p>
-                <p className="text-xs text-gray-400">Добавление, изменение и удаление клиентов, сделок, задач и объектов</p>
+                <p className="mt-0.5 text-xs text-gray-600">Включено {enabledCount} из {notificationKeys.length}</p>
               </div>
               <Toggle checked={notifAllOn} onChange={toggleNotifAll} label="Все изменения" />
             </div>
 
-            <div className="rounded-lg border border-gray-200 divide-y divide-gray-100">
-              {[...NOTIFICATION_ENTITIES, ...(isAdmin ? NOTIFICATION_ADMIN_ENTITIES : [])].map(entity => (
-              <div key={entity.key} className="grid grid-cols-1 sm:grid-cols-4 items-center gap-2 px-4 py-3">
-                <p className="text-sm font-medium text-gray-700 sm:col-span-1">{entity.label}</p>
-                <div className="sm:col-span-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+            <div className="divide-y overflow-hidden rounded-xl border">
+              <div className="hidden grid-cols-4 bg-muted/50 px-3 py-3 text-center text-xs font-medium text-muted-foreground @min-[32rem]:grid">
+                <span className="text-left">Раздел</span>
+                {NOTIFICATION_ACTIONS.map(action => <span key={action.suffix}>{action.label}</span>)}
+              </div>
+              {entities.map(entity => (
+              <div key={entity.key} className="grid grid-cols-3 items-center gap-y-3 px-2 py-3 transition-colors hover:bg-muted/30 @min-[32rem]:grid-cols-4 @min-[32rem]:px-3">
+                <p className="col-span-3 flex items-center gap-2 text-sm font-medium text-gray-800 @min-[32rem]:col-span-1">
+                  <entity.icon className="size-4 shrink-0 text-gray-500" />
+                  {entity.label}
+                </p>
                   {NOTIFICATION_ACTIONS.map(action => {
                     const k = `${entity.key}_${action.suffix}`;
                     return (
-                      <label key={k} className="flex items-center gap-2 cursor-pointer">
+                      <label key={k} className="flex cursor-pointer flex-col items-center gap-2">
+                        <span className="text-[11px] text-muted-foreground @min-[32rem]:hidden">{action.label}</span>
                         <Toggle
                           checked={!!notifSettings[k]}
                           onChange={v => setNotifSettings(prev => ({ ...prev, [k]: v }))}
                           label={`${entity.label} — ${action.label}`}
                         />
-                        <span className="text-sm text-gray-600">{action.label}</span>
                       </label>
                     );
                   })}
-                </div>
               </div>
             ))}
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t">
-            <Button type="submit" disabled={notifSaving} className="bg-blue-600 px-8">
+          <div className="flex justify-end border-t pt-3">
+            <Button type="submit" variant="blue" disabled={notifSaving} className="w-full px-8 @sm:w-auto">
               {notifSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Сохранить"}
             </Button>
           </div>
           </form>
         </div>
-      </div>
-
-      <div className="bg-card rounded-xl border overflow-hidden mt-6">
-        <div className="p-6 border-b bg-gray-50/50">
-          <h2 className="font-semibold text-gray-900">Смена пароля</h2>
-          <p className="text-sm text-gray-500 mt-1">Обновление пароля для входа в систему</p>
+        <MatchSettings profileId={currentProfile.id} />
         </div>
-        <form onSubmit={handlePasswordSubmit} className="p-6 space-y-4">
-          {pwdSuccess && (
-            <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-4 py-3 text-sm text-green-700">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              {pwdSuccess}
-            </div>
-          )}
-          {pwdError && (
-            <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">
-              {pwdError}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="text-xs text-gray-500 mb-1 block">Новый пароль</label>
-              <div className="relative">
-                <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <Input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Минимум 6 символов" className="pl-9 text-sm" />
-              </div>
-            </div>
-            <div>
-              <label className="text-xs text-gray-500 mb-1 block">Повторите пароль</label>
-              <div className="relative">
-                <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <Input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Повторите пароль" className="pl-9 text-sm" />
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-3 border-t">
-            <Button type="submit" disabled={pwdSaving} className="bg-blue-600 px-8">
-              {pwdSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Сменить пароль"}
-            </Button>
-          </div>
-        </form>
       </div>
 
       {isAdmin && <ReferenceBooks />}
@@ -561,19 +624,19 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <div className="max-w-2xl">
-        <div className="mb-6">
+        <div className="mb-5">
           <div className="w-56 h-7 bg-gray-200 rounded animate-pulse" />
           <div className="w-72 h-4 bg-gray-100 rounded mt-2 animate-pulse" />
         </div>
-        <div className="bg-card rounded-xl border overflow-hidden">
-          <div className="flex items-center gap-4 p-6 border-b bg-gray-50/50">
+        <div className="crm-panel overflow-hidden">
+          <div className="flex items-center gap-4 p-4 sm:p-5 border-b">
             <div className="w-14 h-14 rounded-full bg-gray-200 animate-pulse" />
             <div className="space-y-2">
               <div className="w-40 h-4 bg-gray-200 rounded animate-pulse" />
               <div className="w-24 h-3 bg-gray-100 rounded animate-pulse" />
             </div>
           </div>
-          <div className="p-6 space-y-4">
+          <div className="p-4 sm:p-5 space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {[0, 1, 2, 3, 4].map(i => (
                 <div key={i} className="h-9 bg-gray-100 rounded-lg animate-pulse" />
@@ -587,7 +650,7 @@ export default function SettingsPage() {
 
   if (!currentProfile) {
     return (
-      <div className="max-w-2xl bg-card rounded-xl border p-10 text-center text-gray-500">
+      <div className="max-w-2xl crm-panel p-10 text-center text-gray-500">
         Не удалось загрузить профиль. Обновите страницу.
       </div>
     );

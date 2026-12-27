@@ -92,10 +92,10 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
           <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
         </div>
         <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto bg-gray-50/50 p-3 sm:p-5 space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div><label className="text-xs text-gray-500 mb-1 block">Имя</label><Input value={name} onChange={e => setName(e.target.value)} placeholder="Фамилия Имя" required className="text-sm" /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Телефон</label><PhoneInput value={phone} onChange={setPhone} className="h-9" /></div>
-            <div className="rounded-lg bg-blue-50 p-3 text-sm md:col-span-2 xl:col-span-4">
+            <div className="min-w-0 break-words rounded-lg bg-blue-50 px-3 py-2 text-sm sm:col-span-2">
               <p className="font-medium">{[deal.type, deal.address].filter(Boolean).join(" · ") || "Объект не указан"}</p>
               {deal.owner_name && <p>Собственник {deal.owner_name}</p>}
             </div>
@@ -114,7 +114,9 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
               <label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label>
               <Select aria-label="Способ оплаты" value={payment} onChange={setPayment}><SelectOption value="">Не указано</SelectOption>{PAYMENT_OPTIONS.map(o => <SelectOption key={o}>{o}</SelectOption>)}</Select>
             </div>
-            <div className="md:col-span-2">
+            <div><label className="text-xs text-gray-500 mb-1 block">Дата завершения</label><DatePicker aria-label="Дата завершения сделки" value={completionDate} onChange={setCompletionDate} /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Брокер</label><Input value={broker} onChange={e => setBroker(e.target.value)} placeholder="Имя брокера" className="text-sm" /></div>
+            <div className="min-w-0 sm:col-span-1 lg:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Документы</label>
               <div className="border-2 border-dashed border-gray-200 rounded-lg p-3 space-y-2">
                 {documents.length> 0 && (
@@ -136,10 +138,8 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
                 </label>
               </div>
             </div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Дата завершения</label><DatePicker aria-label="Дата завершения сделки" value={completionDate} onChange={setCompletionDate} /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Брокер</label><Input value={broker} onChange={e => setBroker(e.target.value)} placeholder="Имя брокера" className="text-sm" /></div>
+            <div className="min-w-0 lg:col-span-2"><label className="text-xs text-gray-500 mb-1 block">Заметки</label><textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3} placeholder="Заметки..." className="w-full rounded-lg border px-3 py-2 text-sm resize-y" /></div>
           </div>
-          <div><label className="text-xs text-gray-500 mb-1 block">Заметки</label><textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3} placeholder="Заметки..." className="w-full rounded-lg border px-3 py-2 text-sm resize-y" /></div>
           <div className="sticky bottom-0 z-10 -mx-3 sm:-mx-5 -mb-3 sm:-mb-5 flex flex-wrap justify-end gap-2 border-t bg-card p-3 sm:px-5">
             <Button variant="outline" type="button" onClick={onClose} size="sm">Отмена</Button>
             <Button type="submit" variant="blue" disabled={saving || docUploading}>{saving && <Loader2 className="w-4 h-4 animate-spin inline mr-1" />}Сохранить</Button>

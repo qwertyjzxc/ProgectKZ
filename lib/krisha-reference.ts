@@ -1,17 +1,55 @@
 import { serviceClient } from "@/lib/supabase/service";
 import type { PropertyTitleFields } from "@/lib/property-title";
+import { krishaPreview } from "@/lib/krisha-preview";
+import type { KrishaListing } from "@/lib/krisha";
 
 const text = (value: unknown, max: number) => String(value ?? "").slice(0, max);
-type SavedListing = PropertyTitleFields & { title: string; owner_id: number | null; is_active?: boolean; crm_deal_status?: string };
+type SavedListing = PropertyTitleFields & { title: string; owner_id: number | null; is_active?: boolean; crm_deal_status?: string; price?: number; image_url?: string; deal_type?: string };
+
+const columns = "title,owner_id,is_active,crm_deal_status,krisha_id,prop_type,address,complex_name,district,rooms,area,price,price_text,deal_type,image_url,description,floor";
+
+function findListing(id: number) {
+  return serviceClient.from("objects").select(columns).eq("krisha_id", id).order("id").limit(1).maybeSingle();
+}
+
+// RPC создаёт запись только один раз. Заполнить пробелы можно и при повторной
+// вставке ссылки. Сравнение со старым значением защищает параллельные правки.
+async function completeListing(preview: KrishaListing) {
+  const id = preview.krisha_id;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: row, error } = await findListing(id);
+    if (error || !row || row.is_active === false) return { object: row, error };
+    const patch: Record<string, string | number> = {};
+    const fields = ["title", "prop_type", "address", "complex_name", "district", "rooms", "area",
+      "price", "price_text", "deal_type", "image_url", "description", "floor"] as const;
+    for (const key of fields) {
+      const placeholder = key === "title" && row.title === "Объявление Krisha №" + id;
+      if (row[key] && !placeholder) continue;
+      if (preview[key] && preview[key] !== row[key]) patch[key] = preview[key];
+    }
+    if (!Object.keys(patch).length) return { object: row, error: null };
+    let update = serviceClient.from("objects").update(patch).eq("krisha_id", id).eq("is_active", true);
+    for (const field of fields) {
+      if (!(field in patch)) continue;
+      update = row[field] == null ? update.is(field, null) : update.eq(field, row[field]);
+    }
+    const saved = await update.select(columns).maybeSingle();
+    if (saved.error || saved.data) return { object: saved.data, error: saved.error };
+  }
+  return { object: null, error: { message: "Карточка изменилась. Обновите каталог и повторите попытку." } };
+}
 
 export async function resolveKrishaReference(id: number, listing: unknown): Promise<{
   object: SavedListing | null | undefined; error: { message: string } | null;
 }> {
-  const current = await serviceClient.from("objects").select("title,owner_id,is_active,crm_deal_status,krisha_id,prop_type,address,complex_name,district,rooms,area").eq("krisha_id", id).order("id").limit(1);
+  const current = await serviceClient.from("objects").select(columns).eq("krisha_id", id).order("id").limit(1);
   if (current.error || !listing || typeof listing !== "object") {
     return { object: current.data?.[0], error: current.error };
   }
-  const l = listing as Record<string, unknown>;
+  const input = listing as Record<string, unknown>;
+  const preview = Number(input.krisha_id) === id ? krishaPreview(id, input.preview) : null;
+  if (preview && current.data?.length) return completeListing(preview);
+  const l: Record<string, unknown> = preview ? { ...preview } : input;
   const published = typeof l.published_at === "string" ? text(l.published_at.trim(), 100) : "";
   if (current.data?.length && !published) return { object: current.data[0], error: null };
   if (Number(l.krisha_id) !== id) return { object: undefined, error: null };
@@ -28,6 +66,7 @@ export async function resolveKrishaReference(id: number, listing: unknown): Prom
       published_at: published || null,
     },
   });
+  if (preview && !error && data) return completeListing(preview);
   const incomingDetails: PropertyTitleFields = { krisha_id: id, prop_type: text(l.prop_type, 40), address: text(l.address, 300),
     complex_name: text(l.complex_name, 150), district: text(l.district, 100), rooms: text(l.rooms, 40), area: text(l.area, 40) };
   return { object: data ? { ...incomingDetails, ...current.data?.[0], ...data as SavedListing } : null, error };

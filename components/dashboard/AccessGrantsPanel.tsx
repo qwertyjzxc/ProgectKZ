@@ -62,7 +62,7 @@ export default function AccessGrantsPanel({ profiles }: { profiles: Array<{ id: 
   }
 
   return (
-    <section className="mb-5 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+    <section className="mb-5 space-y-4 crm-panel p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 space-y-2">
           <h2 className="font-semibold">Доступ брокеров к карточкам</h2>

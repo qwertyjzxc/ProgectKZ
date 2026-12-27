@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { almatyDateTimeInput } from "@/lib/almaty";
 import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { logActivity, buildChanges, TASK_LABELS } from "@/lib/activity";
@@ -9,6 +10,7 @@ import { canAccessRecord, crmRole } from "@/lib/crm-access";
 import { resolveKrishaReference } from "@/lib/krisha-reference";
 import { propertyDisplayTitle } from "@/lib/property-title";
 import { isTaskStatus } from "@/lib/task-status";
+import { parseAssignees, readAssignees } from "./assignees";
 
 export async function GET(request: NextRequest) {
   const gate = await requireUser();
@@ -28,42 +30,32 @@ export async function GET(request: NextRequest) {
   if (context && !await canAccessRecord(gate.supabase, context.table, context.id)) {
     return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
   }
-  let query = supabase.from("tasks").select("*").order("created_at", { ascending: false }).limit(limit);
+  const offset = Number(request.nextUrl.searchParams.get("offset") || 0);
+  if (!Number.isSafeInteger(offset) || offset < 0) return NextResponse.json({ error: "Неверная страница" }, { status: 400 });
+  let query = supabase.from("tasks").select("*", offset ? {} : { count: "exact" })
+    .order("created_at", { ascending: false }).order("id").range(offset, offset + limit - 1);
   if (taskId !== null) query = query.eq("id", taskId);
   if (context) {
     query = context.table.startsWith("clients_")
       ? query.eq("client_table", context.table).eq("client_id", context.id)
       : query.eq("entity_table", context.table).eq("entity_id", context.id);
   }
-  const { data, error } = await query;
+  const { data, error, count } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   // Исполнителей докачиваем отдельно (без FK-embed: работает на любой схеме)
   const ids = (data || []).map(t => t.id as number);
-  let links: Array<{ task_id: number; assignee_id: number }> = [];
-  if (ids.length > 0) {
-    const { data: linkRows } = await supabase
-      .from("task_assignees")
-      .select("task_id,assignee_id")
-      .in("task_id", ids);
-    links = (linkRows || []) as Array<{ task_id: number; assignee_id: number }>;
-  }
-  const assigneesByTask = new Map<number, number[]>();
-  for (const { task_id, assignee_id } of links) {
-    const assignees = assigneesByTask.get(task_id);
-    if (assignees) assignees.push(assignee_id);
-    else assigneesByTask.set(task_id, [assignee_id]);
-  }
+  const assigneesByTask = await readAssignees(supabase, ids);
+  if (!assigneesByTask) return NextResponse.json({ error: "Не удалось загрузить исполнителей" }, { status: 500 });
   const normalized = (data || []).map(t => ({
     ...t,
     assignee_ids: assigneesByTask.get(t.id as number) ?? [],
   }));
-  return NextResponse.json(normalized);
+  return NextResponse.json(normalized, { headers: count == null ? undefined : { "X-Total-Count": String(count) } });
 }
 
 export async function POST(request: NextRequest) {
   const gate = await requireUser();
   if (gate.denied) return gate.denied;
-  const supabase = await createClient();
   const body = await request.json().catch(() => null);
   if (!await crmRole(gate.user.id)) return NextResponse.json({ error: "Нет активного профиля" }, { status: 403 });
   if (!body || typeof body.title !== "string" || !body.title.trim()) {
@@ -71,9 +63,8 @@ export async function POST(request: NextRequest) {
   }
   const status = body.status ?? "Новая";
   if (!isTaskStatus(status)) return NextResponse.json({ error: "Выберите статус задачи" }, { status: 400 });
-  const assigneeIds = Array.isArray(body.assignee_ids)
-    ? [...new Set<number>(body.assignee_ids.map(Number).filter((id: number) => Number.isSafeInteger(id) && id > 0))]
-    : [];
+  const assigneeIds = body.assignee_ids === undefined ? [] : parseAssignees(body.assignee_ids);
+  if (!assigneeIds) return NextResponse.json({ error: "Некорректный список исполнителей" }, { status: 400 });
   const table = body.entity_table ?? body.client_table;
   const id = body.entity_id ?? body.client_id;
   const context = parseTaskContext(table, id);
@@ -98,7 +89,7 @@ export async function POST(request: NextRequest) {
     title: body.title.trim(),
     client: contextName,
     description: body.description || "",
-    created_date: body.created_date || "",
+    created_date: body.created_date || almatyDateTimeInput(),
     due_date: body.due_date || "",
     priority: body.priority || "Средний",
     status,

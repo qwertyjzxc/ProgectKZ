@@ -1,5 +1,8 @@
 "use client";
 import ContextTasks from "@/components/ContextTasks";
+import MatchPanel from "@/components/MatchPanel";
+import KrishaPhoto from "@/components/dashboard/KrishaPhoto";
+import PropertyWhatsAppButton from "@/components/PropertyWhatsAppButton";
 import type { ReactNode } from "react";
 
 import { ExternalLink, ListTodo, Plus, X } from "lucide-react";
@@ -58,16 +61,6 @@ function prettyDate(v: string): string {
   return v;
 }
 
-function Fact({ label, value }: { label: string; value?: string | null }) {
-  if (!value) return null;
-  return (
-    <div>
-      <p className="text-xs text-gray-500">{label}</p>
-      <p className="text-sm font-medium text-gray-900">{value}</p>
-    </div>
-  );
-}
-
 export default function KrishaObjectModal({ item, onClose, onSendToClient, onCreateTask, overlayOpen = false, manage, actionError, linkedView = false }: {
   item: KrishaObject;
   onClose: () => void;
@@ -82,12 +75,18 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
   const status = krishaCatalogueStatus(item.is_active);
   const dealStatus = krishaDealStatus(item);
   const statusDate = formatRemovedDate(item.removed_at || item.last_seen_at);
+  const facts = [
+    ["Адрес", item.address], ["Район", item.district], ["ЖК", item.complex_name],
+    ["Комнаты", item.rooms], ["Площадь", item.area], ["Этаж", item.floor],
+    ["Дата публикации", prettyDate(item.published_at || "")],
+    ["Обновлено в архиве", prettyDate(item.listing_updated || "")],
+  ].filter(([, value]) => String(value ?? "").trim());
   const price = item.price ? formatMoney(item.price) + (item.deal_type === "Аренда" ? "/мес" : "") : item.price_text;
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-0 sm:p-4" onClick={onClose}>
       <div role="dialog" aria-modal={!overlayOpen} aria-labelledby="krisha-object-title"
-        className={"flex h-dvh sm:max-h-[92dvh] w-full max-w-3xl flex-col sm:rounded-2xl border bg-card shadow-xl " + (linkedView ? "sm:h-[min(86dvh,44rem)]" : "sm:h-auto")} onClick={e => e.stopPropagation()}>
+        className={"flex max-h-dvh w-full max-w-3xl flex-col sm:rounded-2xl border bg-card shadow-xl " + (linkedView ? "sm:max-h-[86dvh]" : "sm:max-h-[92dvh]")} onClick={e => e.stopPropagation()}>
         <div className="flex shrink-0 items-start justify-between gap-3 px-4 sm:px-6 py-4 border-b">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-1">
@@ -96,12 +95,12 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
               {dealStatus && <Badge variant="secondary">{dealStatus} в CRM</Badge>}
               <span className="text-xs text-gray-400">Krisha №{item.krisha_id}</span>
             </div>
-            <h2 id="krisha-object-title" className="text-xl font-semibold tracking-tight text-foreground">{propertyDisplayTitle(item)}</h2>
+            <h2 id="krisha-object-title" className="text-xl font-semibold tracking-tight text-foreground">{item.prop_type ? propertyDisplayTitle(item) : item.title || propertyDisplayTitle(item)}</h2>
           </div>
           <Button onClick={onClose} variant="ghost" size="icon" aria-label="Закрыть карточку"><X className="size-5" /></Button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-5 space-y-4">
+        <div className="min-h-0 overflow-y-auto bg-gray-50/50 p-3 sm:p-4 space-y-3">
           {actionError && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{actionError}</p>}
           {status === "inactive" && (
             <div className="rounded-xl border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
@@ -109,6 +108,7 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
             </div>
           )}
 
+          <KrishaPhoto url={item.image_url} large />
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
             <div>
               <p className="text-xs text-muted-foreground">Цена в базе</p>
@@ -119,29 +119,28 @@ export default function KrishaObjectModal({ item, onClose, onSendToClient, onCre
               Открыть на Krisha.kz <ExternalLink className="size-4" />
             </a>
           </div>
-          <section className="rounded-xl border bg-card p-4 space-y-3">
+          {facts.length > 0 && <section className="rounded-xl border bg-card p-4 space-y-3">
             <h3 className="font-semibold">Характеристики</h3>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3">
-            <Fact label="Адрес" value={item.address} />
-            <Fact label="Район" value={item.district} />
-            <Fact label="ЖК" value={item.complex_name} />
-            <Fact label="Комнаты" value={item.rooms} />
-            <Fact label="Площадь" value={item.area} />
-            <Fact label="Этаж" value={item.floor} />
-            <Fact label="Дата публикации" value={prettyDate(item.published_at || "")} />
-            <Fact label="Обновлено в архиве" value={prettyDate(item.listing_updated || "")} />
-            </div>
-          </section>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+              {facts.map(([label, value]) => <div key={label} className="min-w-0">
+                <dt className="text-xs text-gray-500">{label}</dt>
+                <dd className="break-words text-sm font-medium text-gray-900">{value}</dd>
+              </div>)}
+            </dl>
+          </section>}
           {item.crm_owner_table === "owners" && item.crm_owner_id && (
             <section className="rounded-xl border bg-card p-4"><OwnerSummary id={item.crm_owner_id} /></section>
           )}
           {item.description && <section className="rounded-xl border bg-card p-4 space-y-2"><h3 className="text-sm font-semibold">Описание</h3><p className="whitespace-pre-wrap text-sm">{item.description}</p></section>}
+          {status === "saved" && !dealStatus && <MatchPanel source="krisha" id={String(item.krisha_id)} />}
           <ContextTasks context={{ table: "objects", id: String(item.krisha_id) }}
             name={propertyDisplayTitle(item)} canAssign={false} />
         </div>
 
         <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 sm:rounded-b-2xl border-t bg-card px-4 sm:px-6 py-3">
           {manage}
+          {status === "saved" && !dealStatus && <PropertyWhatsAppButton krishaId={item.krisha_id}
+            title={item.prop_type ? propertyDisplayTitle(item) : item.title || propertyDisplayTitle(item)} price={item.price} />}
           <Button variant="outline" onClick={() => onCreateTask(item)}><ListTodo className="size-4" />Создать задачу</Button>
           {status === "saved" && !dealStatus &&
             <Button variant="blue" onClick={() => onSendToClient(item)}><Plus className="size-4" />В подборку</Button>}

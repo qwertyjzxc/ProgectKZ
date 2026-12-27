@@ -27,6 +27,7 @@ export default function AssignTaskModal({ clientName, clientId, clientTable, con
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     if (!title.trim()) { setError("Укажите название задачи"); return; }
     setLoading(true);
     setError(null);
@@ -106,7 +107,7 @@ export default function AssignTaskModal({ clientName, clientId, clientTable, con
                 </div>
               </div>
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Ответственные</label>
               <AssigneePicker value={assigneeIds} onChange={setAssigneeIds} />
             </div>

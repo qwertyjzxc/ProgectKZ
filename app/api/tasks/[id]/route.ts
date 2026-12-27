@@ -7,6 +7,8 @@ import { taskContextOf } from "@/lib/task-context";
 import { serviceClient } from "@/lib/supabase/service";
 import { isTaskStatus } from "@/lib/task-status";
 
+import { parseAssignees, readAssignees } from "../assignees";
+
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireUser();
   if (gate.denied) return gate.denied;
@@ -14,77 +16,63 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const { id } = await params;
   const { data, error } = await supabase.from("tasks").select("*").eq("id", id).single();
   if (error) return NextResponse.json({ error: error.message }, { status: 404 });
-  return NextResponse.json(data);
+  const links = await readAssignees(supabase, [data.id]);
+  if (!links) return NextResponse.json({ error: "Не удалось загрузить исполнителей" }, { status: 500 });
+  return NextResponse.json({ ...data, assignee_ids: links.get(data.id) ?? [] });
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireUser();
   if (gate.denied) return gate.denied;
-  const supabase = await createClient();
   const { id } = await params;
-  const body = await request.json();
+  if (!/^\d+$/.test(id) || !Number.isSafeInteger(Number(id)) || Number(id) < 1) {
+    return NextResponse.json({ error: "Неверный номер задачи" }, { status: 400 });
+  }
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Неверные данные задачи" }, { status: 400 });
+  }
   if (body.status !== undefined && !isTaskStatus(body.status)) {
     return NextResponse.json({ error: "Выберите статус задачи" }, { status: 400 });
   }
-
-  const { data: existing } = await supabase.from("tasks").select("*").eq("id", id).single();
-  if (!existing) return NextResponse.json({ error: "Задача не найдена или недоступна" }, { status: 404 });
-  // Исполнители отдельно (без FK-embed: работает на любой схеме)
-  const { data: existingLinks } = await supabase
-    .from("task_assignees")
-    .select("assignee_id")
-    .eq("task_id", id);
-
-  const existingAssignees = Array.isArray(existingLinks)
-    ? (existingLinks as Array<{ assignee_id: number }>).map(a => a.assignee_id)
-    : [];
-
-  const newStatus = body.status ?? existing?.status;
-  const completedAt =
-    newStatus === "Завершено"
-      ? existing?.status === "Завершено"
-        ? existing.completed_at
-        : new Date().toISOString()
-      : null;
-
-  const { data, error } = await supabase.from("tasks").update({
-    title: body.title ?? existing?.title,
-    client: body.client ?? existing?.client,
-    description: body.description ?? existing?.description,
-    created_date: body.created_date ?? existing?.created_date,
-    due_date: (body.dueDate || body.due_date) ?? existing?.due_date,
-    priority: body.priority ?? existing?.priority,
-    status: newStatus,
-    completed_at: completedAt,
-  }).eq("id", id).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  let newAssignees = existingAssignees;
-  if (body.assignee_ids !== undefined) {
-    newAssignees = Array.isArray(body.assignee_ids)
-      ? [...new Set((body.assignee_ids as unknown[]).map(a => Number(a)).filter((n): n is number => Boolean(n)))]
-      : [];
-    await serviceClient.from("task_assignees").delete().eq("task_id", id);
-    if (newAssignees.length) {
-      const { error: linkError } = await serviceClient.from("task_assignees").insert(
-        newAssignees.map(aid => ({ task_id: Number(id), assignee_id: aid }))
-      );
-      if (linkError) console.error("Ошибка назначения исполнителей:", linkError.message);
-    }
+  if (body.title !== undefined && (typeof body.title !== "string" || !body.title.trim())) {
+    return NextResponse.json({ error: "Введите название задачи" }, { status: 400 });
   }
-
+  const assignees = parseAssignees(body.assignee_ids);
+  const expected = parseAssignees(body.expected_assignee_ids);
+  if ((body.assignee_ids !== undefined && !assignees) || (body.expected_assignee_ids !== undefined && !expected)) {
+    return NextResponse.json({ error: "Некорректный список исполнителей" }, { status: 400 });
+  }
+  const { data: result, error } = await serviceClient.rpc("crm_update_task", {
+    p_user: gate.user.id, p_id: Number(id), p_assignees: assignees, p_expected: expected,
+    p_patch: {
+      title: body.title?.trim(), client: body.client, description: body.description,
+      created_date: body.created_date, due_date: body.dueDate ?? body.due_date,
+      priority: body.priority, status: body.status,
+    },
+  });
+  if (error) {
+    const status = error.code === "P0002" ? 404 : error.code === "PT409" ? 409 : error.code === "P0001" ? 400 : 500;
+    if (status === 500) console.error("[tasks] Ошибка изменения задачи", error.code);
+    const message = error.code === "PGRST202" ? "Выполните миграцию supabase-task-integrity.sql"
+      : status === 500 ? "Не удалось сохранить задачу" : error.message;
+    return NextResponse.json({ error: message }, { status });
+  }
+  const { original: existing, saved: data } = result;
+  const existingAssignees: number[] = result.old_ids;
+  const newAssignees: number[] = result.new_ids;
   const newlyAdded = newAssignees.filter(aid => !existingAssignees.includes(aid));
-  for (const aid of newlyAdded) {
-    void (async () => {
-      const { error: notifyError } = await serviceClient.from("notifications").insert({
+  if (newlyAdded.length) {
+    after(async () => {
+      const { error: notifyError } = await serviceClient.from("notifications").insert(newlyAdded.map(aid => ({
         profile_id: aid,
         message: "Вам назначена задача: «" + (data.title || "") + "»",
         type: "task",
         related_to: "/tasks",
         related_id: Number(id),
-      });
+      })));
       if (notifyError) console.error("Ошибка уведомления о задаче:", notifyError.message);
-    })();
+    });
   }
 
   const oldRow = { ...existing, assignee_ids: existingAssignees };

@@ -16,6 +16,11 @@ describe("parseDueMs", () => {
 });
 
 describe("dueTime / dueDateLabel", () => {
+  it("переводит дату и время из UTC и распознаёт старый формат задачи", () => {
+    expect(dueTime("2026-10-14T22:15:00Z")).toBe("03:15");
+    expect(dueDateLabel("2026-10-14T22:15:00Z", true)).toBe("15.10.2026");
+    expect(parseDueMs("15.10.2026, 3:15")).toBe(Date.parse("2026-10-14T22:15:00Z"));
+  });
   it("достаёт время и дату", () => {
     expect(dueTime("2026-10-15T12:00")).toBe("12:00");
     expect(dueTime("2026-10-15")).toBe("");

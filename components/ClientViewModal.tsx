@@ -13,6 +13,7 @@ import { rentalStatus, RENTAL_STATUS_LABELS } from "@/lib/rental-period";
 import { fileViewHref } from "@/lib/file-links";
 import { type Client, completedColors, getInitials } from "@/lib/client-types";
 import ClientObjectsBlock from "@/components/ClientObjectsBlock";
+import MatchPanel from "@/components/MatchPanel";
 import ContextTasks from "@/components/ContextTasks";
 import { LinkedRecordLink } from "@/components/LinkedCardNavigation";
 import { taskListLink } from "@/lib/notify-links";
@@ -24,9 +25,9 @@ import { type LucideIcon, CalendarDays, CheckCircle2, Edit3, X, History, Loader2
 
 function CardSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border bg-card p-4">
-      <h3 className="mb-4 text-sm font-semibold text-gray-900">{title}</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4">{children}</div>
+    <section className="rounded-xl border bg-card p-3 sm:p-4 has-[>div:empty]:hidden">
+      <h3 className="mb-3 text-sm font-semibold text-gray-900">{title}</h3>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">{children}</div>
     </section>
   );
 }
@@ -84,12 +85,14 @@ function WhatsAppIcon() {
   );
 }
 
-export default function ViewClientModal({ client, category, isAdmin, onClose, onEdit, onAssign, onComplete }: { client: Client; category: string; isAdmin: boolean; onClose: () => void; onEdit?: () => void; onAssign: () => void; onComplete?: () => void }) {
+export default function ViewClientModal({ client, category, isAdmin, onClose, onEdit, onAssign, onComplete, showMatches }: { client: Client; category: string; isAdmin: boolean; onClose: () => void; onEdit?: () => void; onAssign: () => void; onComplete?: () => void; showMatches?: boolean }) {
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [activityLoading, setActivityLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<ActivityEntry | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [objectsOpen, setObjectsOpen] = useState(false);
+  const [objectsVersion, setObjectsVersion] = useState(0);
+  const [matchesVersion, setMatchesVersion] = useState(0);
   const [replaceTask, setReplaceTask] = useState<number | null>(null);
   const [taskBusy, setTaskBusy] = useState(false);
   const [taskError, setTaskError] = useState("");
@@ -251,10 +254,11 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
   })();
 
   const hasContract = !!(client.contract || client.contract_status || client.contract_type || client.contract_date || client.contract_valid_until || contractFileObj);
+  const journalSidebar = activity.length > 3;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-5xl h-dvh sm:h-auto sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
+      <div className={"bg-card sm:rounded-2xl shadow-xl w-full h-dvh sm:h-auto sm:max-h-[92dvh] flex flex-col border " + (journalSidebar ? "max-w-5xl" : "max-w-3xl")} onClick={e => e.stopPropagation()}>
         {/* Шапка: ФИО + статус + дата обращения с подписью (ТЗ §9) */}
         <div className="relative px-4 sm:px-6 py-4 border-b shrink-0 bg-card sm:rounded-t-2xl z-10">
           <div className="flex flex-wrap items-start justify-between gap-3 pr-9">
@@ -294,19 +298,17 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
             </div>
           </div>
         </div>
-        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-          {/* Слева: журнал действий (ТЗ §10) */}
-          <div className="order-2 lg:order-none w-full lg:w-[300px] shrink-0 border-t lg:border-t-0 lg:border-r bg-gray-50/80 flex flex-col">
-            <div className="px-4 py-3 border-b shrink-0">
+        <div className={"flex-1 min-h-0 flex flex-col overflow-y-auto " + (journalSidebar ? "lg:flex-row lg:overflow-hidden" : "")}>
+          {/* Короткий журнал занимает только высоту записей под карточкой. */}
+          <div className={"order-2 w-full shrink-0 border-t bg-gray-50/80 flex flex-col " + (journalSidebar ? "lg:order-none lg:w-[280px] lg:border-t-0 lg:border-r" : "")}>
+            <div className="flex flex-wrap items-center gap-2 px-4 py-3 shrink-0">
               <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-1.5"><History className="w-3.5 h-3.5" />Журнал действий</h3>
+              {activityLoading ? <Loader2 aria-label="Загрузка журнала" className="size-4 animate-spin text-muted-foreground" /> :
+                activity.length === 0 && <span className="text-xs text-muted-foreground">Действий пока нет</span>}
             </div>
-            <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto p-4 space-y-4">
-              {activityLoading ? (
-                <div className="text-sm text-gray-400 flex items-center gap-2 py-2"><Loader2 className="w-4 h-4 animate-spin" />Загрузка...</div>
-              ) : activity.length === 0 ? (
-                <p className="text-sm text-gray-400 py-2">Действий пока нет</p>
-              ) : (
-                activity.map(a => {
+            {!activityLoading && activity.length > 0 && (
+              <div className={"px-4 pb-3 space-y-3 " + (journalSidebar ? "lg:flex-1 lg:min-h-0 lg:overflow-y-auto" : "")}>
+                {activity.map(a => {
                   const line = journalLine(a);
                   return (
                     <div key={a.id} className="flex items-start gap-2.5 group">
@@ -349,12 +351,17 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
                       </div>
                     </div>
                   );
-                })
-              )}
-            </div>
+                })}
+              </div>
+            )}
           </div>
           {/* Справа: Запрос клиента → Условия → Контакт → Следующее действие (ТЗ) */}
-          <div className="order-1 lg:order-none flex-1 min-w-0 lg:overflow-y-auto bg-gray-50/50 p-3 sm:p-5 space-y-4">
+          <div className={"order-1 min-w-0 shrink-0 bg-gray-50/50 p-3 sm:p-4 space-y-3 " + (journalSidebar ? "lg:flex-1 lg:overflow-y-auto" : "")}>
+            {!closed && <MatchPanel key={taskKey + ":" + matchesVersion} source={clientTable} id={String(client.id)}
+              initialOpen={showMatches} phone={phoneVisible ? client.phone : null} onAdded={() => {
+                setObjectsVersion(value => value + 1);
+                refreshObjectActivity();
+              }} />}
             <CardSection title="Запрос клиента">
               <DetailItem icon={Home} label="Тип недвижимости" value={client.type === "Земля" ? client.type : client.type === "Дома" ? "Дом" : client.type === "Помещения" ? "Помещение" : client.type} />
               <DetailItem icon={MapPin} label="Район" value={client.district} />
@@ -412,7 +419,7 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
             </CardSection>
             <DetailItem icon={FileText} label="Комментарий к договору" value={client.contract_comment} />
 
-            <section className="w-full max-w-md rounded-xl border bg-card p-3">
+            <section className="w-full rounded-xl border bg-card p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-1.5 text-sm font-semibold text-blue-700"><ArrowRightCircle className="size-4" />Следующее действие</h3>
                 <Button size="sm" variant="outline" className="text-blue-700" onClick={onAssign} disabled={taskBusy}><Plus className="size-3.5" />Добавить</Button>
@@ -516,9 +523,12 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
             })())}
 
             {/* Предложенные объекты: связь с разделом Krisha (ТЗ п.16) — внизу справа */}
-            <ClientObjectsBlock clientTable={clientTable} clientId={client.id} open={objectsOpen}
+            <ClientObjectsBlock key={objectsVersion} clientTable={clientTable} clientId={client.id} open={objectsOpen}
               clientPhone={phoneVisible ? client.phone : null}
-              onOpenChange={setObjectsOpen} onChanged={refreshObjectActivity} />
+              onOpenChange={setObjectsOpen} onChanged={() => {
+                setMatchesVersion(value => value + 1);
+                refreshObjectActivity();
+              }} />
             {linkedDeals.length > 1 && <section className="space-y-2 rounded-xl border p-4">
               <h3 className="text-sm font-semibold">Оформленные сделки ({linkedDeals.length})</h3>
               {linkedDeals.map((deal, i) => <LinkedRecordLink key={deal.href} href={deal.href} className="block rounded-lg bg-blue-50 p-2 text-sm text-blue-700 hover:underline">

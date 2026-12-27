@@ -25,7 +25,7 @@ export interface KrishaParams {
 
 const CITY = "shymkent";
 
-const PROP_CATEGORIES: Record<string, string> = {
+export const KRISHA_PROP_CATEGORIES: Record<string, string> = {
   "Квартира": "kvartiry",
   "Дом": "doma-dachi",
   "Участок": "uchastkov",
@@ -52,7 +52,7 @@ const DISTRICTS: Record<string, string> = {
 
 export function buildKrishaUrl(params: KrishaParams, page = 1): string {
   const section = params.dealType === "Аренда" ? "arenda" : "prodazha";
-  const category = PROP_CATEGORIES[params.propType || ""] || "kvartiry";
+  const category = KRISHA_PROP_CATEGORIES[params.propType || ""] || "kvartiry";
 
   const search = new URLSearchParams();
   if (page > 1) search.set("page", String(page));

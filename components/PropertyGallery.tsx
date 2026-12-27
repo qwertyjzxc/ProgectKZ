@@ -9,7 +9,7 @@ import PropertyPhotoSlides from "@/components/PropertyPhotoSlides";
 export default function PropertyGallery({ images }: { images: string[] }) {
   const [active, setActive] = useState(0);
   const [expanded, setExpanded] = useState(false);
-  if (images.length === 0) return <div className="w-full h-72 sm:h-96 bg-gradient-to-br from-gray-100 to-gray-200 flex items-center justify-center rounded-xl"><span className="text-gray-400 text-lg">Нет фото</span></div>;
+  if (images.length === 0) return <div className="w-full h-72 sm:h-96 bg-muted flex items-center justify-center rounded-xl"><span className="text-muted-foreground">Нет фото</span></div>;
   return (
     <div className="relative">
       <div className="relative w-full h-80 sm:h-[450px] md:h-[600px] bg-gray-900 rounded-xl overflow-hidden">

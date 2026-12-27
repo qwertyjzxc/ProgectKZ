@@ -116,7 +116,7 @@ export function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | nul
   return (
     <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/50 p-0 sm:p-4">
       <form role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={save}
-        className="flex h-dvh sm:h-auto sm:max-h-[92dvh] w-full max-w-4xl flex-col border bg-card sm:rounded-2xl shadow-xl">
+        className="flex max-h-dvh sm:max-h-[92dvh] w-full max-w-4xl flex-col border bg-card sm:rounded-2xl shadow-xl">
         <header className="shrink-0 flex items-center justify-between gap-3 border-b bg-card px-4 sm:px-6 py-4">
           <h2 id={titleId} className="text-xl font-semibold tracking-tight">{owner ? "Редактировать собственника" : "Новый собственник"}</h2>
           <Button type="button" size="icon" variant="ghost" onClick={onClose} disabled={busy || uploading}
@@ -124,7 +124,7 @@ export function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | nul
             <X aria-hidden="true" />
           </Button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-5 grid gap-3 lg:grid-cols-2 lg:items-start">
+        <div className="min-h-0 overflow-y-auto bg-gray-50/50 p-3 sm:p-4 grid content-start items-start gap-3 lg:grid-cols-2">
         <section className="rounded-xl border bg-card p-4 space-y-3">
         <h3 className="text-base font-semibold">Контактные данные</h3>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -136,7 +136,7 @@ export function OwnerEditor({ owner, onClose, onSaved }: { owner: CrmOwner | nul
             </Select>
           </label>
           <label className="grid gap-1 text-sm">Источник<Input value={source} onChange={e => setSource(e.target.value)} /></label>
-          <label className="grid gap-1 text-sm">Брокер
+          <label className="grid gap-1 text-sm sm:col-span-2">Брокер
             <Select aria-label="Брокер" value={broker} onChange={setBroker}>
               <SelectOption value="">{owner?.broker && !owner.broker_id ? owner.broker : "Не назначен"}</SelectOption>
               {owner?.broker_id && !allProfiles.some(p => p.id === owner.broker_id && p.is_active) &&
@@ -230,7 +230,7 @@ export function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-0 sm:p-4" onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label="Карточка собственника" className="flex h-dvh sm:h-auto sm:max-h-[92dvh] w-full max-w-5xl flex-col border bg-card sm:rounded-2xl shadow-xl">
+      <div role="dialog" aria-modal="true" aria-label="Карточка собственника" className="flex max-h-dvh sm:max-h-[92dvh] w-full max-w-5xl flex-col border bg-card sm:rounded-2xl shadow-xl">
         <header className="relative shrink-0 flex flex-wrap items-start justify-between gap-3 border-b bg-card p-4 pr-12 sm:p-5 sm:pr-14">
           <div className="flex min-w-0 items-start gap-3">
             <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl bg-blue-50 font-semibold text-blue-700">{getInitials(owner.name)}</span>
@@ -246,11 +246,11 @@ export function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged
           </div>
           <Button size="icon" variant="ghost" disabled={busy} onClick={onClose} aria-label="Закрыть карточку" className="absolute right-2 top-2 sm:right-4 sm:top-4"><X className="size-5" /></Button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-5">
-        <div className="grid gap-4 lg:grid-cols-[minmax(240px,1fr)_minmax(0,2fr)] lg:items-start">
-          <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-start-1">
-          {owner.notes && <div className="rounded-xl border bg-white p-4"><h3 className="mb-2 text-base font-semibold text-gray-900">Рабочая информация</h3><p className="whitespace-pre-wrap text-sm">{owner.notes}</p></div>}
-          <section className="space-y-3 rounded-xl border bg-white p-4">
+        <div className="min-h-0 overflow-y-auto bg-gray-50/50 p-3 sm:p-4">
+        <div className="grid gap-3 lg:grid-cols-[minmax(240px,1fr)_minmax(0,2fr)] lg:items-start">
+          <div className="min-w-0 space-y-3 lg:col-start-2 lg:row-start-1">
+          {owner.notes && <div className="rounded-xl border bg-card p-4"><h3 className="mb-2 text-base font-semibold text-gray-900">Рабочая информация</h3><p className="whitespace-pre-wrap text-sm">{owner.notes}</p></div>}
+          <section className="space-y-3 rounded-xl border bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-semibold">Связанные объекты{relations && <span className="ml-2 rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-600 tabular-nums">{relations.objects.length}</span>}</h3>
               {!linking && <Button size="sm" variant="blue" disabled={busy} onClick={() => { setLinking(true); setError(""); }}>
                 <Link2 className="size-4" />Связать объект
@@ -280,7 +280,7 @@ export function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged
               : !relations?.objects.length && <p className="text-sm text-gray-500">{relations ? "Связанных объектов пока нет" : "Загрузка…"}</p>}
             {!!relations?.objects.length && !visibleObjects?.length && <p className="text-sm text-gray-500">По этим фильтрам объектов нет</p>}
             {visibleObjects?.map(object => (
-              <div key={object.source + object.id} className="relative cursor-pointer space-y-3 rounded-xl border bg-card p-3 text-sm transition-colors hover:border-blue-200">
+              <div key={object.source + object.id} className="crm-tile relative cursor-pointer space-y-3 p-4 text-sm focus-within:border-blue-500">
                 <div className="flex min-w-0 items-start gap-3">
                   <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-gray-50 text-gray-500"><Building2 className="size-5" /></span>
                   <div className="min-w-0 flex-1">
@@ -310,12 +310,13 @@ export function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged
             ))}
           </section>
           <ContextTasks context={{ table: "owners", id: String(owner.id) }} name={owner.name} />
-          <section className="space-y-2 rounded-xl border bg-white p-4">
+          <div className="grid items-start gap-3 sm:grid-cols-2">
+          <section className="min-w-0 space-y-2 rounded-xl border bg-card p-3">
             <h3 className="text-base font-semibold">Документы</h3>
             {documents.length ? documents.map((doc, index) => <a key={index} className="flex items-center gap-2 rounded-lg border border-gray-100 px-3 py-2 text-sm text-blue-700 hover:bg-gray-50"
               href={fileViewHref(doc.url)} target="_blank" rel="noreferrer"><FileText className="size-4 shrink-0" /><span className="min-w-0 flex-1 break-words">{doc.name}</span><ArrowUpRight className="size-3.5 shrink-0" /></a>) : <p className="text-sm text-gray-500">Документов пока нет</p>}
           </section>
-          <section className="space-y-2 rounded-xl border bg-white p-4">
+          <section className="min-w-0 space-y-2 break-words rounded-xl border bg-card p-3">
             <h3 className="text-base font-semibold">Сделки</h3>
             {relationsError ? <p role="alert" className="text-sm text-red-600">{relationsError}</p>
               : !relations?.deals.length && <p className="text-sm text-gray-500">{relations ? "Связанных сделок пока нет" : "Загрузка…"}</p>}
@@ -323,17 +324,18 @@ export function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged
               className="block text-sm text-blue-700 hover:underline">{[deal.title, formatDateOnly(deal.date), formatMoney(deal.amount)].filter(Boolean).join(" · ")}</LinkedRecordLink>)}
           </section>
           </div>
-          <aside className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">
+          </div>
+          <aside className="min-w-0 space-y-3 lg:col-start-1 lg:row-start-1">
           <section className="space-y-3 rounded-xl border bg-card p-4">
             <h3 className="text-base font-semibold">Контакт и сопровождение</h3>
-            <dl className="space-y-3 text-sm">
+            <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2 text-sm">
               <div><dt className="text-xs text-gray-500">Телефон</dt><dd className="mt-1 font-medium">{owner.phone ? formatPhone(owner.phone) : "—"}</dd></div>
               <div><dt className="text-xs text-gray-500">Тип собственника</dt><dd className="mt-1 font-medium">{owner.party_type || "—"}</dd></div>
               <div><dt className="text-xs text-gray-500">Источник</dt><dd className="mt-1 font-medium break-words">{owner.source || "—"}</dd></div>
               <div><dt className="text-xs text-gray-500">Ответственный брокер</dt><dd className="mt-1 font-medium break-words">{owner.broker || "—"}</dd></div>
             </dl>
           </section>
-          <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
+          <section className="min-w-0 max-h-[42dvh] overflow-y-auto space-y-2 break-words rounded-xl border bg-card p-3">
             <h3 className="text-base font-semibold">Журнал действий</h3>
             {historyError ? <p role="alert" className="text-sm text-red-600">{historyError}</p>
               : !history?.length ? <p className="text-sm text-gray-500">{history ? "Записей пока нет" : "Загрузка…"}</p>
@@ -413,16 +415,16 @@ export default function OwnersWorkspace() {
     window.history.replaceState(null, "", "/dashboard/owners");
   };
   return (
-    <main className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+    <main className="space-y-3">
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Собственники</h1>
         <Button variant="blue" onClick={() => setEditor(null)}><Plus className="size-4" /> Добавить собственника</Button>
       </header>
-      <section className="rounded-xl border bg-card p-3" aria-label="Фильтры собственников">
-        <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 flex-1 basis-48">
+      <section className="crm-toolbar" aria-label="Фильтры собственников">
+        <div className="flex w-full flex-wrap items-center gap-2">
+        <div className="relative min-w-0 basis-full sm:flex-1 sm:basis-48">
           <Search aria-hidden="true" className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-500" />
-          <Input aria-label="Поиск собственника" placeholder="ФИО, телефон или адрес" className="w-full pl-9"
+          <Input aria-label="Поиск собственника" placeholder="ФИО, телефон или адрес" className="h-9 bg-white pl-10 text-sm"
             value={query} onChange={e => { setOffset(0); setQuery(e.target.value); }} />
         </div>
         <Select className="w-auto max-w-full shrink-0" aria-label="Направление сделки" value={direction} onChange={next => { setOffset(0); setDirection(next); }}>
@@ -442,7 +444,7 @@ export default function OwnersWorkspace() {
         </Select>
         <Button variant={showFilters || kind || broker ? "blue" : "outline"} aria-expanded={showFilters} onClick={() => setShowFilters(v => !v)} className="gap-1.5 shrink-0"><Filter className="size-4" /> Фильтры{(kind || broker) && <span className="size-1.5 rounded-full bg-current" />}</Button>
         </div>
-        {showFilters && <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+        {showFilters && <div className="flex w-full flex-wrap items-center gap-2 border-t pt-3">
         <Select className="w-auto max-w-full" aria-label="Тип объекта" value={kind} onChange={next => { setOffset(0); setKind(next); }}>
           <SelectOption value="">Все типы объектов</SelectOption>
           {OWNER_OBJECT_TYPES.map(type => <SelectOption key={type}>{type}</SelectOption>)}

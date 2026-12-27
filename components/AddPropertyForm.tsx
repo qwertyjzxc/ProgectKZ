@@ -220,164 +220,174 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
 
   return (
     <div className="bg-card sm:rounded-2xl">
-      <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b bg-card px-4 py-4 sm:px-6">
+      <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b bg-card px-4 py-3">
         <div><h2 className="text-xl font-semibold tracking-tight text-gray-900">{isEdit ? "Редактировать объект" : "Добавить объект"}</h2>
           {isEdit && property && <p className="mt-1 text-sm text-gray-500">{propertyDisplayTitle(property)}</p>}
         </div>
         {onClose && <Button variant="ghost" size="icon" onClick={onClose} disabled={loading} aria-label="Закрыть форму"><X className="size-5" /></Button>}
       </header>
-      <div className="flex flex-col lg:flex-row">
-      <div className={isEdit ? "order-2 lg:order-none w-full lg:w-[270px] shrink-0 border-t lg:border-t-0 lg:border-r bg-gray-50/80 flex flex-col" : "hidden"}>
-        <div className="px-4 py-3 border-b shrink-0">
-          <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-1.5"><History className="w-3.5 h-3.5" />Журнал действий</h3>
-        </div>
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
-          {activityLoading ? (
-            <div className="text-sm text-gray-400 flex items-center gap-2 py-2"><Loader2 className="w-4 h-4 animate-spin" />Загрузка...</div>
-          ) : activity.length === 0 ? (
-            <p className="text-sm text-gray-400 py-2">{isEdit ? "Действий пока нет" : "Записи появятся после создания объекта"}</p>
-          ) : (
-            activity.map(a => (
-              <div key={a.id} className="flex items-start gap-2.5 group">
-                <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-[10px] font-bold shrink-0">{getInitials(a.actor_name)}</div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs text-gray-800 leading-relaxed">
-                    <span className="font-medium">{a.actor_name || "Сотрудник"}</span>{" "}{a.message}
-                    {isAdmin && (
-                      <button
-                        onClick={() => setDeleteTarget(a)}
-                        title="Удалить"
-                        className="ml-1 p-0.5 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors align-middle opacity-0 group-hover:opacity-100"
->
-                        <Trash2 className="w-3 h-3" />
-                      </button>
+      {isEdit && (
+        <details className="border-b bg-gray-50/80">
+          <summary className="cursor-pointer px-4 py-2 text-sm font-medium text-gray-700">
+            <History className="mr-1 inline size-4" /> Журнал действий {activityLoading ? "…" : "(" + activity.length + ")"}
+          </summary>
+          <div className="max-h-[32dvh] space-y-3 overflow-y-auto border-t p-3">
+            {activityLoading ? (
+              <div className="text-sm text-gray-400 flex items-center gap-2 py-2"><Loader2 className="w-4 h-4 animate-spin" />Загрузка...</div>
+            ) : activity.length === 0 ? (
+              <p className="text-sm text-gray-400 py-2">{isEdit ? "Действий пока нет" : "Записи появятся после создания объекта"}</p>
+            ) : (
+              activity.map(a => (
+                <div key={a.id} className="flex items-start gap-2.5 group">
+                  <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-[10px] font-bold shrink-0">{getInitials(a.actor_name)}</div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs text-gray-800 leading-relaxed">
+                      <span className="font-medium">{a.actor_name || "Сотрудник"}</span>{" "}{a.message}
+                      {isAdmin && (
+                        <button
+                          onClick={() => setDeleteTarget(a)}
+                          title="Удалить"
+                          className="ml-1 p-0.5 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors align-middle opacity-0 group-hover:opacity-100"
+  >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </p>
+                    {a.changes && a.changes.length> 0 && (
+                      <div className="mt-1 space-y-0.5 rounded bg-white border border-gray-100 px-2 py-1.5">
+                        {a.changes.map(ch => (
+                          <p key={ch.field} className="text-[11px] text-gray-500 flex flex-wrap items-baseline gap-x-1">
+                            <span className="text-gray-400">{ch.label}:</span>
+                            <span className="text-gray-400 line-through">{ch.oldValue}</span>
+                            <span>→</span>
+                            <span className="font-medium text-gray-700">{ch.newValue}</span>
+                          </p>
+                        ))}
+                      </div>
                     )}
-                  </p>
-                  {a.changes && a.changes.length> 0 && (
-                    <div className="mt-1 space-y-0.5 rounded bg-white border border-gray-100 px-2 py-1.5">
-                      {a.changes.map(ch => (
-                        <p key={ch.field} className="text-[11px] text-gray-500 flex flex-wrap items-baseline gap-x-1">
-                          <span className="text-gray-400">{ch.label}:</span>
-                          <span className="text-gray-400 line-through">{ch.oldValue}</span>
-                          <span>→</span>
-                          <span className="font-medium text-gray-700">{ch.newValue}</span>
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                  <p className="text-[11px] text-gray-400 mt-0.5">{formatDateTime(a.created_at)}</p>
+                    <p className="text-[11px] text-gray-400 mt-0.5">{formatDateTime(a.created_at)}</p>
+                  </div>
                 </div>
+              ))
+            )}
+          </div>
+        </details>
+      )}
+      <form onSubmit={submit} className="@container min-w-0 bg-gray-50/50 p-3 space-y-3">
+        <div className="grid items-start gap-3 @min-[52rem]:grid-cols-2">
+          <div className="min-w-0 space-y-3">
+            <section className="rounded-xl border bg-card p-3 space-y-2">
+              <h3 className="text-base font-semibold">Собственник</h3>
+              {property?.crm_owner_id ? (
+                <LinkedRecordLink className="text-sm text-blue-700 hover:underline" href={ownerListLink("owners", property.crm_owner_id)}>Открыть связанного собственника</LinkedRecordLink>
+              ) : <>
+                {owner && <p className="text-sm font-medium">{owner.name}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setOwnerPicker(value => !value)}>{owner ? "Изменить выбор" : "Выбрать собственника"}</Button>
+                  <Button size="sm" variant="blue" onClick={() => { setOwnerEditor(true); setOwnerPicker(false); }}>Создать собственника</Button>
+                </div>
+                {ownerPicker && <RecordPicker endpoint="/api/owners?section=property-owner"
+                  categories={[{ value: "owners", label: "Собственники", placeholder: "Имя, телефон или адрес" }]}
+                  categoryLabel="Собственники" busy={loading} confirmLabel="Выбрать"
+                  onConfirm={record => { setOwner({ id: Number(record.id), name: record.title }); setOwnerPicker(false); }}
+                  onCancel={() => setOwnerPicker(false)} />}
+              </>}
+            </section>
+            <section className="rounded-xl border bg-card p-3 space-y-2">
+              <h3 className="text-base font-semibold">Основные данные</h3>
+              <div className="grid grid-cols-1 @min-[28rem]:grid-cols-2 gap-x-3 gap-y-2">
+                <div><label className="text-xs text-gray-500 mb-1 block">Тип объекта</label><Select aria-label="Тип объекта" value={propType} onChange={setPropType}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Квартира</SelectOption><SelectOption>Дом</SelectOption><SelectOption>Помещение</SelectOption><SelectOption>Участок</SelectOption></Select></div>
+                <label className="space-y-1 text-xs text-gray-600">Направление сделки
+              <Select aria-label="Направление сделки" value={direction} onChange={changeDirection} disabled={occupiedDual}>
+                <SelectOption value="">Не указано</SelectOption><SelectOption value="arenda">Аренда</SelectOption><SelectOption value="pokupka">Продажа</SelectOption><SelectOption value="both">Аренда и продажа</SelectOption>
+              </Select>
+            </label>
+                <div><label className="text-xs text-gray-500 mb-1 block">{direction === "both" ? "Цена продажи, ₸ *" : direction === "arenda" ? "Аренда, ₸/мес *" : "Цена, ₸ *"}</label><MoneyInput value={price} onChange={setPrice} placeholder={direction === "arenda" ? "250 000" : "25 000 000"} /></div>
+                {direction === "both" && <div><label className="text-xs text-gray-500 mb-1 block">Аренда, ₸/мес *</label><MoneyInput value={rentalPrice} onChange={setRentalPrice} placeholder="250 000" /></div>}
+                <div><label className="text-xs text-gray-500 mb-1 block">Статус</label><Select aria-label="Статус" value={propStatus} onChange={next =>setPropStatus(next)} disabled={occupiedDual}><SelectOption>Активно</SelectOption><SelectOption>Продано</SelectOption><SelectOption>Сдано</SelectOption><SelectOption>Неактивно</SelectOption></Select></div>
+                {occupiedDual && <p className="@min-[28rem]:col-span-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Объект сдан. Продажа станет доступна после освобождения объекта.</p>}
               </div>
-            ))
-          )}
-        </div>
-      </div>
-      <form onSubmit={submit} className="order-1 lg:order-none flex-1 min-w-0 bg-gray-50/50 p-3 sm:p-5 space-y-3">
-        <div className="grid gap-3 xl:grid-cols-2 xl:items-start">
-        <section className="rounded-xl border bg-card p-4 space-y-3">
-          <h3 className="text-base font-semibold">Собственник</h3>
-          {property?.crm_owner_id ? (
-            <LinkedRecordLink className="text-sm text-blue-700 hover:underline" href={ownerListLink("owners", property.crm_owner_id)}>Открыть связанного собственника</LinkedRecordLink>
-          ) : <>
-            {owner && <p className="text-sm font-medium">{owner.name}</p>}
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={() => setOwnerPicker(value => !value)}>{owner ? "Изменить выбор" : "Выбрать собственника"}</Button>
-              <Button size="sm" variant="blue" onClick={() => { setOwnerEditor(true); setOwnerPicker(false); }}>Создать собственника</Button>
+            </section>
+            <section className="rounded-xl border bg-card p-3 space-y-2">
+              <h3 className="text-base font-semibold">Рабочие данные</h3>
+              <div className="grid grid-cols-1 @min-[28rem]:grid-cols-2 gap-x-3 gap-y-2">
+                <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contractNumber} onChange={e=>setContractNumber(e.target.value)} placeholder="Д-0001" className="text-sm" /></div>
+                <div><label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label><Select aria-label="Способ оплаты" value={paymentMethod} onChange={next =>setPaymentMethod(next)}><SelectOption value="">Не указано</SelectOption>{paymentOptions.map(o=><SelectOption key={o}>{o}</SelectOption>)}</Select></div>
+                <div><label className="text-xs text-gray-500 mb-1 block">Контакты</label><PhoneInput value={contacts} onChange={setContacts} /></div>
+                {isAdmin && <label className="space-y-1 text-xs text-gray-600">Ответственный за объект
+            <Select aria-label="Ответственный за объект" value={brokerId} onChange={setBrokerId}>
+              <SelectOption value="">Не назначен</SelectOption>
+              {allProfiles.filter(p => p.is_active).map(p => <SelectOption key={p.id} value={p.id}>
+                {[p.first_name, p.last_name].filter(Boolean).join(" ") || p.full_name || p.username}
+              </SelectOption>)}
+            </Select>
+          </label>}
+              </div>
+              <p className="text-xs text-gray-500">Номер договора, способ оплаты и контакты доступны сотрудникам в CRM.</p>
+            </section>
+          </div>
+          <div className="min-w-0 space-y-3">
+            <section className="rounded-xl border bg-card p-3 space-y-2">
+              <h3 className="text-base font-semibold">Расположение и характеристики</h3>
+              <div className="grid grid-cols-1 @min-[28rem]:grid-cols-2 gap-x-3 gap-y-2">
+                <div className="@min-[28rem]:col-span-2"><label className="text-xs text-gray-500 mb-1 block">Адрес</label><Input value={address} onChange={e=>setAddress(e.target.value)} placeholder="ул. Абая, 42" className="text-sm" /></div>
+                <div><label className="text-xs text-gray-500 mb-1 block">Город</label><Input value={city} onChange={e=>setCity(e.target.value)} placeholder="Алматы" className="text-sm" /></div>
+                <div><label className="text-xs text-gray-500 mb-1 block">Район</label><Combobox value={district} onChange={setDistrict} options={districtOptions} placeholder="Выберите район Шымкента" /></div>
+                <div><label className="text-xs text-gray-500 mb-1 block">Жилой комплекс</label><Input value={complex} onChange={e=>setComplex(e.target.value)} placeholder="ЖК Комфорт" className="text-sm" /></div>
+                <div><label className="text-xs text-gray-500 mb-1 block">Кол-во комнат</label><Input value={rooms} onChange={e=>setRooms(e.target.value)} type="number" placeholder="2" className="text-sm" /></div>
+                <div className="space-y-1">
+              <label htmlFor="property-area" className="block text-xs text-gray-500">Площадь</label>
+              <div className="flex items-center gap-2">
+                <Input id="property-area" value={area} onChange={e => setArea(e.target.value)} type="number" step="any" min="0" className="text-sm" />
+                {propType === "Участок" ? <Select aria-label="Единица площади" value={areaUnit} onChange={setAreaUnit}>
+                  <SelectOption>м²</SelectOption><SelectOption>сот</SelectOption><SelectOption>га</SelectOption>
+                </Select> : <span className="text-sm text-muted-foreground">м²</span>}
+              </div>
             </div>
-            {ownerPicker && <RecordPicker endpoint="/api/owners?section=property-owner"
-              categories={[{ value: "owners", label: "Собственники", placeholder: "Имя, телефон или адрес" }]}
-              categoryLabel="Собственники" busy={loading} confirmLabel="Выбрать"
-              onConfirm={record => { setOwner({ id: Number(record.id), name: record.title }); setOwnerPicker(false); }}
-              onCancel={() => setOwnerPicker(false)} />}
-          </>}
-        </section>
-        <section className="rounded-xl border bg-card p-4 space-y-3">
-          <h3 className="text-base font-semibold">Основные данные</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div><label className="text-xs text-gray-500 mb-1 block">Тип объекта</label><Select aria-label="Тип объекта" value={propType} onChange={setPropType}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Квартира</SelectOption><SelectOption>Дом</SelectOption><SelectOption>Помещение</SelectOption><SelectOption>Участок</SelectOption></Select></div>
-            <label className="space-y-1 text-xs text-gray-600">Направление сделки
-          <Select aria-label="Направление сделки" value={direction} onChange={changeDirection} disabled={occupiedDual}>
-            <SelectOption value="">Не указано</SelectOption><SelectOption value="arenda">Аренда</SelectOption><SelectOption value="pokupka">Продажа</SelectOption><SelectOption value="both">Аренда и продажа</SelectOption>
-          </Select>
-        </label>
-            <div><label className="text-xs text-gray-500 mb-1 block">{direction === "both" ? "Цена продажи, ₸ *" : direction === "arenda" ? "Аренда, ₸/мес *" : "Цена, ₸ *"}</label><MoneyInput value={price} onChange={setPrice} placeholder={direction === "arenda" ? "250 000" : "25 000 000"} /></div>
-            {direction === "both" && <div><label className="text-xs text-gray-500 mb-1 block">Аренда, ₸/мес *</label><MoneyInput value={rentalPrice} onChange={setRentalPrice} placeholder="250 000" /></div>}
-            <div><label className="text-xs text-gray-500 mb-1 block">Статус</label><Select aria-label="Статус" value={propStatus} onChange={next =>setPropStatus(next)} disabled={occupiedDual}><SelectOption>Активно</SelectOption><SelectOption>Продано</SelectOption><SelectOption>Сдано</SelectOption><SelectOption>Неактивно</SelectOption></Select></div>
-            {occupiedDual && <p className="sm:col-span-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Объект сдан. Продажа станет доступна после освобождения объекта.</p>}
-          </div>
-        </section>
-        <section className="rounded-xl border bg-card p-4 space-y-3">
-          <h3 className="text-base font-semibold">Расположение и характеристики</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="sm:col-span-2"><label className="text-xs text-gray-500 mb-1 block">Адрес</label><Input value={address} onChange={e=>setAddress(e.target.value)} placeholder="ул. Абая, 42" className="text-sm" /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Город</label><Input value={city} onChange={e=>setCity(e.target.value)} placeholder="Алматы" className="text-sm" /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Район</label><Combobox value={district} onChange={setDistrict} options={districtOptions} placeholder="Выберите район Шымкента" /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Жилой комплекс</label><Input value={complex} onChange={e=>setComplex(e.target.value)} placeholder="ЖК Комфорт" className="text-sm" /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Кол-во комнат</label><Input value={rooms} onChange={e=>setRooms(e.target.value)} type="number" placeholder="2" className="text-sm" /></div>
-            <div className="space-y-1">
-          <label htmlFor="property-area" className="block text-xs text-gray-500">Площадь</label>
-          <div className="flex items-center gap-2">
-            <Input id="property-area" value={area} onChange={e => setArea(e.target.value)} type="number" step="any" min="0" className="text-sm" />
-            {propType === "Участок" ? <Select aria-label="Единица площади" value={areaUnit} onChange={setAreaUnit}>
-              <SelectOption>м²</SelectOption><SelectOption>сот</SelectOption><SelectOption>га</SelectOption>
-            </Select> : <span className="text-sm text-muted-foreground">м²</span>}
+                <div><label className="text-xs text-gray-500 mb-1 block">Тип дома</label><Select aria-label="Тип дома" value={bType} onChange={next =>setBType(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Кирпичный</SelectOption><SelectOption>Монолитный</SelectOption><SelectOption>Панельный</SelectOption></Select></div>
+                <div><label className="text-xs text-gray-500 mb-1 block">Год постройки</label><Input value={year} onChange={e=>setYear(e.target.value)} type="number" placeholder="2020" className="text-sm" /></div>
+                <div><label className="text-xs text-gray-500 mb-1 block">Санузел</label><Select aria-label="Санузел" value={bath} onChange={next =>setBath(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Совмещённый</SelectOption><SelectOption>Раздельный</SelectOption></Select></div>
+                <div><label className="text-xs text-gray-500 mb-1 block">Высота потолков, м</label><Input value={ceil} onChange={e=>setCeil(e.target.value)} type="number" step="0.1" placeholder="2.7" className="text-sm" /></div>
+              </div>
+            </section>
+            <section className="rounded-xl border bg-card p-3">
+              <div><label className="text-xs text-gray-500 mb-1 block">Описание</label><textarea value={desc} onChange={e=>setDesc(e.target.value)} rows={3} placeholder="Описание..." className="w-full rounded-lg border px-3 py-2 text-sm resize-y" /></div>
+            </section>
           </div>
         </div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Тип дома</label><Select aria-label="Тип дома" value={bType} onChange={next =>setBType(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Кирпичный</SelectOption><SelectOption>Монолитный</SelectOption><SelectOption>Панельный</SelectOption></Select></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Год постройки</label><Input value={year} onChange={e=>setYear(e.target.value)} type="number" placeholder="2020" className="text-sm" /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Санузел</label><Select aria-label="Санузел" value={bath} onChange={next =>setBath(next)}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Совмещённый</SelectOption><SelectOption>Раздельный</SelectOption></Select></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Высота потолков, м</label><Input value={ceil} onChange={e=>setCeil(e.target.value)} type="number" step="0.1" placeholder="2.7" className="text-sm" /></div>
-          </div>
-        </section>
-        <section className="rounded-xl border bg-card p-4 space-y-3">
-          <h3 className="text-base font-semibold">Рабочие данные</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contractNumber} onChange={e=>setContractNumber(e.target.value)} placeholder="Д-0001" className="text-sm" /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label><Select aria-label="Способ оплаты" value={paymentMethod} onChange={next =>setPaymentMethod(next)}><SelectOption value="">Не указано</SelectOption>{paymentOptions.map(o=><SelectOption key={o}>{o}</SelectOption>)}</Select></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Контакты</label><PhoneInput value={contacts} onChange={setContacts} /></div>
-            {isAdmin && <label className="space-y-1 text-xs text-gray-600">Ответственный за объект
-        <Select aria-label="Ответственный за объект" value={brokerId} onChange={setBrokerId}>
-          <SelectOption value="">Не назначен</SelectOption>
-          {allProfiles.filter(p => p.is_active).map(p => <SelectOption key={p.id} value={p.id}>
-            {[p.first_name, p.last_name].filter(Boolean).join(" ") || p.full_name || p.username}
-          </SelectOption>)}
-        </Select>
-      </label>}
-          </div>
-          <p className="text-xs text-gray-500">Номер договора, способ оплаты и контакты доступны сотрудникам в CRM.</p>
-        </section>
-        </div>
-        <section className="rounded-xl border bg-card p-4 space-y-4">
-          <h3 className="text-base font-semibold">Описание и материалы</h3>
-          <div><label className="text-xs text-gray-500 mb-1 block">Описание</label><textarea value={desc} onChange={e=>setDesc(e.target.value)} rows={3} placeholder="Описание..." className="w-full rounded-lg border px-3 py-2 text-sm resize-y" /></div>
+        <section className="rounded-xl border bg-card p-3 space-y-2">
+          <h3 className="text-base font-semibold">Фото, видео и документы</h3>
+          <div className="grid items-start gap-3 @min-[48rem]:grid-cols-2">
           <div>
         <label className="text-xs text-gray-500 mb-2 block">Фото</label>
         <div className="flex flex-wrap gap-3">
           {photos.map(({ url }, index) => (
-            <div key={url} className="relative h-28 w-28 overflow-hidden rounded-xl border">
+            <div key={url} className="relative h-20 w-20 overflow-hidden rounded-xl border">
               <img src={propertyPhotoImageProps(url, "thumb").src} alt={`Фото ${index + 1}`} className="h-full w-full object-cover" />
               <button type="button" disabled={loading} onClick={() => setRemovePhoto(url)}
                 aria-label={`Удалить фото ${index + 1}`}
                 className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-red-600 text-xs text-white">✕</button>
             </div>
           ))}
-          <label className="flex flex-col items-center justify-center w-28 h-28 border-2 border-dashed border-gray-300 rounded-xl cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors shrink-0"><ImagePlus className="w-6 h-6 text-gray-400" /><span className="text-xs text-gray-400 mt-1">{photos.length === 0 ? "Добавить" : "Ещё"}</span><input ref={fileRef} type="file" accept="image/*" multiple disabled={loading} onChange={addFiles} className="hidden" /></label>
+          <label className="flex flex-col items-center justify-center w-20 h-20 border-2 border-dashed border-gray-300 rounded-xl cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors shrink-0"><ImagePlus className="w-6 h-6 text-gray-400" /><span className="text-xs text-gray-400 mt-1">{photos.length === 0 ? "Добавить" : "Ещё"}</span><input ref={fileRef} type="file" accept="image/*" multiple disabled={loading} onChange={addFiles} className="hidden" /></label>
         </div>
         <p className="text-xs text-gray-400 mt-2">JPG, PNG, WebP. Можно несколько</p>
       </div>
-          <label className="space-y-1 text-xs text-gray-600">Ссылка на видео
+          <div className="min-w-0 space-y-3">
+          <label className="block space-y-1 text-xs text-gray-600">Ссылка на видео
           <Input type="url" value={video} onChange={e => setVideo(e.target.value)} />
         </label>
           <FileUploader unlinkOnly title="Документы объекта" files={documents} onChange={setDocuments} onUploadStateChange={setUploadingDocuments} />
+          </div>
+          </div>
         </section>
       {status==="success"&&<div className="flex items-center gap-2 bg-green-50 text-green-700 px-4 py-2 rounded-lg text-sm"><CheckCircle className="w-4 h-4"/>{msg}</div>}
-      <footer className="sticky bottom-0 z-10 -mx-3 sm:-mx-5 -mb-3 sm:-mb-5 flex flex-wrap items-center justify-end gap-2 border-t bg-card p-3 sm:px-5">
+      <footer className="sticky bottom-0 z-10 -mx-3 -mb-3 flex flex-wrap items-center justify-end gap-2 border-t bg-card p-3 sm:px-5">
         {status === "error" && <div role="alert" className="mr-auto flex w-full items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"><AlertCircle className="size-4 shrink-0"/>{msg}</div>}
         {onClose && <Button variant="outline" disabled={loading || uploadingDocuments} onClick={onClose}>Отмена</Button>}
         <Button type="submit" variant="blue" disabled={loading || uploadingDocuments} className="gap-2">{loading && <Loader2 className="size-4 animate-spin"/>}{btnText}</Button>
       </footer>
       </form>
-      </div>
       {ownerEditor && <OwnerEditor owner={null} onClose={() => setOwnerEditor(false)}
         onSaved={created => { setOwner({ id: created.id, name: created.name }); setOwnerEditor(false); }} />}
 

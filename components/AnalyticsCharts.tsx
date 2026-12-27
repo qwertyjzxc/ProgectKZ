@@ -81,7 +81,7 @@ export function RevenueChart({ points }: { points: MonthPoint[] }) {
 
   const height = 260;
   const padL = 64;
-  const padR = 20;
+  const padR = 36;
   const padT = 24;
   const padB = 34;
 
@@ -90,7 +90,8 @@ export function RevenueChart({ points }: { points: MonthPoint[] }) {
   const innerH = height - padT - padB;
   const stepX = points.length > 1 ? innerW / (points.length - 1) : 0;
 
-  const x = (i: number) => padL + i * stepX;
+  const labelStep = Math.max(1, Math.ceil(74 / (stepX || 74)));
+  const x = (i: number) => padL + (points.length === 1 ? innerW / 2 : i * stepX);
   const y = (v: number) => padT + innerH - (v / maxV) * innerH;
   const baseline = y(0);
   const yTicks = Array.from({ length: 5 }, (_, i) => (maxV / 4) * i);
@@ -101,7 +102,7 @@ export function RevenueChart({ points }: { points: MonthPoint[] }) {
     ? `${linePath} L ${x(points.length - 1).toFixed(2)} ${baseline.toFixed(2)} L ${x(0).toFixed(2)} ${baseline.toFixed(2)} Z`
     : "";
 
-  const handleMove = (e: React.MouseEvent<SVGSVGElement>) => {
+  const handleMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (points.length === 0) return;
     if (points.length === 1) {
       setActive(0);
@@ -119,7 +120,7 @@ export function RevenueChart({ points }: { points: MonthPoint[] }) {
   const hasData = points.some(p => p.count > 0);
 
   const tooltipLeft = activePoint && active !== null
-    ? Math.min(Math.max(padL, x(active) - TOOLTIP_W / 2), Math.max(padL, width - TOOLTIP_W - 8))
+    ? Math.min(Math.max(0, x(active) - TOOLTIP_W / 2), Math.max(0, width - TOOLTIP_W - 8))
     : 0;
   const tooltipTop = activePoint && active !== null
     ? Math.max(2, Math.min(y(activePoint.revenue) - 64, height - 76))
@@ -130,7 +131,7 @@ export function RevenueChart({ points }: { points: MonthPoint[] }) {
       {width === 0 ? (
         <div style={{ height }} />
       ) : !hasData ? (
-        <div className="flex flex-col items-center justify-center text-gray-400" style={{ height }}>
+        <div className="flex flex-col items-center justify-center text-muted-foreground" style={{ height }}>
           <p className="text-sm">Нет оформленных сделок за этот период</p>
         </div>
       ) : (
@@ -139,8 +140,9 @@ export function RevenueChart({ points }: { points: MonthPoint[] }) {
             width={width}
             height={height}
             className="block select-none"
-            onMouseMove={handleMove}
-            onMouseLeave={() => setActive(null)}
+            onPointerMove={handleMove}
+            onPointerDown={handleMove}
+            onPointerLeave={event => { if (event.pointerType === "mouse") setActive(null); }}
           >
             <defs>
               <linearGradient id="analyticsFill" x1="0" y1="0" x2="0" y2="1">
@@ -175,19 +177,19 @@ export function RevenueChart({ points }: { points: MonthPoint[] }) {
               </g>
             )}
 
-            {points.map((p, i) => (
+            {points.map((p, i) => (points.length - 1 - i) % labelStep === 0 && (
               <text key={p.key} x={x(i)} y={padT + innerH + 20} textAnchor="middle" fontSize={11} fill="#94a3b8">{p.label}</text>
             ))}
           </svg>
 
           {active !== null && activePoint && (
             <div
-              className="pointer-events-none absolute z-10 bg-white rounded-lg shadow-lg border border-gray-100 px-3 py-2"
+              className="pointer-events-none absolute z-10 bg-card rounded-lg shadow-lg border border-gray-100 px-3 py-2"
               style={{ left: tooltipLeft, top: tooltipTop, width: TOOLTIP_W }}
             >
-              <p className="text-[11px] text-gray-400">{activePoint.label}</p>
-              <p className="text-sm font-bold text-gray-900 mt-0.5">{formatFull(activePoint.revenue)}</p>
-              <p className="text-[11px] text-gray-500">{activePoint.count} {plural(activePoint.count)}</p>
+              <p className="text-[11px] text-muted-foreground">{activePoint.label}</p>
+              <p className="text-sm font-bold text-foreground mt-0.5">{formatFull(activePoint.revenue)}</p>
+              <p className="text-[11px] text-muted-foreground">{activePoint.count} {plural(activePoint.count)}</p>
             </div>
           )}
         </>
@@ -216,7 +218,7 @@ const STATUS_COLORS: Record<string, string> = {
 
 export function StatusBars({ items }: { items: Array<{ status: string; count: number }> }) {
   const total = items.reduce((a, b) => a + b.count, 0);
-  if (total === 0) return <p className="text-sm text-gray-400">Нет данных за период</p>;
+  if (total === 0) return <p className="text-sm text-muted-foreground">Нет данных за период</p>;
   return (
     <div className="space-y-3">
       {items.map(it => {
@@ -224,8 +226,8 @@ export function StatusBars({ items }: { items: Array<{ status: string; count: nu
         return (
           <div key={it.status}>
             <div className="flex items-center justify-between text-sm mb-1">
-              <span className="text-gray-700">{it.status}</span>
-              <span className="text-gray-500">{it.count} · {pct}%</span>
+              <span className="text-foreground">{it.status}</span>
+              <span className="text-muted-foreground">{it.count} · {pct}%</span>
             </div>
             <div className="h-2.5 rounded-full bg-gray-100 overflow-hidden">
               <div
@@ -240,7 +242,7 @@ export function StatusBars({ items }: { items: Array<{ status: string; count: nu
   );
 }
 
-const DONUT_COLORS = ["#2563eb", "#10b981", "#f59e0b", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899"];
+const DONUT_COLORS = ["#315fb4", "#34847f", "#b77b33", "#677489", "#995b54", "#508eb1", "#77668f"];
 
 export function Donut({ items, valueKey }: { items: Array<Record<string, string | number>>; valueKey: "revenue" | "count" }) {
   const labeled = items.map((it, i) => ({
@@ -249,7 +251,7 @@ export function Donut({ items, valueKey }: { items: Array<Record<string, string 
     color: DONUT_COLORS[i % DONUT_COLORS.length],
   }));
   const total = labeled.reduce((a, b) => a + b.value, 0);
-  if (total === 0) return <p className="text-sm text-gray-400">Нет данных за период</p>;
+  if (total === 0) return <p className="text-sm text-muted-foreground">Нет данных за период</p>;
 
   const R = 60;
   const C = 2 * Math.PI * R;
@@ -281,8 +283,8 @@ export function Donut({ items, valueKey }: { items: Array<Record<string, string 
         {labeled.map(s => (
           <div key={s.label} className="flex items-center gap-2 text-sm">
             <span className="w-3 h-3 rounded-sm shrink-0" style={{ background: s.color }} />
-            <span className="text-gray-700 flex-1">{s.label}</span>
-            <span className="text-gray-500">
+            <span className="text-foreground flex-1">{s.label}</span>
+            <span className="text-muted-foreground">
               {valueKey === "revenue" ? formatCompact(s.value) : s.value} · {Math.round((s.value / total) * 100)}%
             </span>
           </div>

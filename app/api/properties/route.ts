@@ -21,11 +21,13 @@ export async function GET(request: NextRequest) {
   }
   // Защита от выгрузки всей таблицы целиком при росте данных
   const limit = Math.min(1000, Math.max(1, parseInt(request.nextUrl.searchParams.get("limit") || "1000", 10) || 1000));
-  let query = supabase.from("properties").select("*");
+  const offset = Number(request.nextUrl.searchParams.get("offset") || 0);
+  if (!Number.isSafeInteger(offset) || offset < 0) return NextResponse.json({ error: "Неверная страница" }, { status: 400 });
+  let query = supabase.from("properties").select("*", offset ? {} : { count: "exact" });
   if (id !== null) query = query.eq("id", id);
-  const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);
+  const { data, error, count } = await query.order("created_at", { ascending: false }).order("id").range(offset, offset + limit - 1);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data);
+  return NextResponse.json(data, { headers: count == null ? undefined : { "X-Total-Count": String(count) } });
 }
 
 export async function DELETE(request: NextRequest) {

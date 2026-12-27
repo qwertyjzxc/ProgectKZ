@@ -22,13 +22,14 @@ export async function POST(request: NextRequest) {
     }
     if (!message) return NextResponse.json({ error: "Пустой текст события" }, { status: 400 });
     if (!await canAccessRecord(gate.supabase, clientTable, clientId)) return forbidden();
-    await logActivity({
+    const saved = await logActivity({
       client_table: clientTable,
       client_id: clientId,
       client_name: String(body.client_name || ""),
       action: "event",
       message,
-    });
+    }, { required: true }).then(() => true, () => false);
+    if (!saved) return NextResponse.json({ error: "Не удалось сохранить событие в журнале" }, { status: 500 });
     return NextResponse.json({ success: true }, { status: 201 });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Unknown error" }, { status: 400 });
@@ -51,7 +52,21 @@ export async function GET(request: NextRequest) {
       query = query.eq("client_table", clientTable).eq("client_id", clientId);
     }
 
-    const { data, error } = await query.order("created_at", { ascending: false }).limit(200);
+    const section = searchParams.get("section");
+    if (section === "deals") {
+      query = query.in("client_table", ["deals", "deals_kvartiry", "deals_pomescheniya", "deals_zemlya"]);
+    } else if (section) query = query.eq("client_table", section);
+    const search = searchParams.get("search")?.trim();
+    if (search) {
+      const literal = search.replace(/[\\%_]/g, "\\$&").replaceAll("*", "_");
+      const pattern = JSON.stringify("%" + literal + "%");
+      query = query.or(["client_name", "actor_name", "message"].map(field => field + ".ilike." + pattern).join(","));
+    }
+    const offset = Number(searchParams.get("offset") ?? 0);
+    if (!Number.isSafeInteger(offset) || offset < 0) return NextResponse.json({ error: "Неверная страница" }, { status: 400 });
+    const limit = searchParams.has("offset") ? 51 : 200;
+    const { data, error } = await query.order("created_at", { ascending: false }).order("id", { ascending: false })
+      .range(offset, offset + limit - 1);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     const rows = (data || []) as Array<Record<string, unknown> & { client_table: string; client_id: number | string; changes: Array<{ field: string; label: string; oldValue: string; newValue: string }> | null }>;
 

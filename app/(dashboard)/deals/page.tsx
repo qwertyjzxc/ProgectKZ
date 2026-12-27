@@ -347,7 +347,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
         </div>
       )}
 
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           {onBack && (
             <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm mb-2 rounded-md text-gray-500 hover:text-blue-600 focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors">
@@ -359,7 +359,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
       </div>
 
       {/* Search + Filters */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 mb-3">
+      <div className="crm-toolbar mb-3">
         <div className="relative min-w-0 basis-full sm:basis-0 sm:flex-1">
           <Input aria-label="Поиск сделок" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Поиск по имени, телефону, району, брокеру..." className="pl-10 h-9 text-sm bg-white" />
           <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
@@ -397,7 +397,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
 
       {/* Filter panel */}
       {showFilters && (
-        <div className="mb-4 p-4 bg-white rounded-xl border shadow-sm space-y-4">
+        <div className="crm-panel mb-4 p-4 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Клиент</label>
@@ -471,7 +471,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
         </span>
       </div>
 
-      {loading && <div className="bg-white rounded-xl shadow-sm border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /><p className="text-gray-500 mt-2">Загрузка из Supabase...</p></div>}
+      {loading && <div className="crm-panel p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /><p className="text-gray-500 mt-2">Загрузка из Supabase...</p></div>}
       {error && <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700">Ошибка: {error}<button onClick={() => { setLoading(true); setError(null); fetchDeals(); }} className="ml-3 underline text-red-600 hover:text-red-800">Повторить</button></div>}
 
       {linkError && <p role="alert" className="mb-3 text-sm text-red-600">{linkError}</p>}

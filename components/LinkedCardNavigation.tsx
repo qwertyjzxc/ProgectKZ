@@ -45,9 +45,26 @@ export function LinkedCardProvider({ children }: { children: ReactNode }) {
   </NavigationContext.Provider>;
 }
 
+// Warm only the view module. The record itself is read after the user opens it.
+function preloadCard(href: string) {
+  const kind = parseLinkedCard(href)?.kind;
+  const modules = {
+    task: () => import("@/components/dashboard/TaskModal"),
+    client: () => import("@/components/ClientViewModal"),
+    deal: () => import("@/components/DealViewModal"),
+    property: () => import("@/components/dashboard/OurObjectsTab"),
+    owner: () => import("@/components/dashboard/OwnersWorkspace"),
+    krisha: () => import("@/components/dashboard/KrishaObjectModal"),
+  };
+  if (kind) void modules[kind]().catch(() => {});
+}
+
 export function LinkedRecordLink({ href, onClick, onClosed, ...props }: Omit<ComponentProps<typeof Link>, "href"> & { href: string; onClosed?: () => void }) {
   const open = useOpenLinkedCard();
-  return <Link {...props} href={href} onClick={event => {
+  return <Link {...props} href={href} prefetch={false}
+    onPointerEnter={event => { props.onPointerEnter?.(event); preloadCard(href); }}
+    onFocus={event => { props.onFocus?.(event); preloadCard(href); }}
+    onClick={event => {
     onClick?.(event);
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0 || props.target === "_blank") return;
     if (open(href, onClosed)) { event.preventDefault(); event.stopPropagation(); }

@@ -1,4 +1,8 @@
 "use client";
+import { useListState, useListScroll } from "@/lib/list-memory";
+import { useDeferredValue } from "react";
+import { almatyDayBounds, dueDateLabel, dueTime, parseDueMs } from "@/lib/almaty";
+import { listPages } from "@/lib/list-pages";
 
 import { DataTable, TableFrame } from "@/components/ui/data-table";
 import DatePicker from "@/components/DatePicker";
@@ -67,18 +71,11 @@ const avatarColors: Record<string, string> = {
 };
 
 function parseFlexibleDate(s: string): number {
-  const iso = (s || "").match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})/);
-  if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), Number(iso[4]), Number(iso[5])).getTime();
-  const ru = (s || "").match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[, ]+(\d{1,2}):(\d{2}))?/);
-  if (ru) return new Date(Number(ru[3]), Number(ru[2]) - 1, Number(ru[1]), Number(ru[4] || 0), Number(ru[5] || 0)).getTime();
-  const d = new Date(s || "");
-  return isNaN(d.getTime()) ? NaN : d.getTime();
+  return parseDueMs(s) ?? NaN;
 }
 
 function formatDisplay(s: string): string {
-  const iso = (s || "").match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})/);
-  if (iso) return iso[3] + "." + iso[2] + "." + iso[1] + " " + iso[4] + ":" + iso[5];
-  return s || "";
+  return [dueDateLabel(s, true), dueTime(s)].filter(Boolean).join(" ");
 }
 
 function isTaskOverdue(t: Task): boolean {
@@ -143,19 +140,23 @@ function TasksContent() {
   const [showAdd, setShowAdd] = useState(false);
   const [editTask, setEditTask] = useState<EditableTask | null>(null);
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filterPriority, setFilterPriority] = useState("");
-  const [filterStatus, setFilterStatus] = useState("");
-  const [filterContext, setFilterContext] = useState("");
-  const [filterAssignees, setFilterAssignees] = useState<number[]>([]);
-  const [showMineOnly, setShowMineOnly] = useState(false);
-  const [filterDueDate, setFilterDueDate] = useState("");
-  const [filterCreatedFrom, setFilterCreatedFrom] = useState("");
-  const [filterCreatedTo, setFilterCreatedTo] = useState("");
-  const [showFilters, setShowFilters] = useState(false);
-  const [showCompleted, setShowCompleted] = useState(false);
+  const [searchQuery, setSearchQuery] = useListState("tasks.searchQuery", "");
+  const [filterPriority, setFilterPriority] = useListState("tasks.filterPriority", "");
+  const [filterStatus, setFilterStatus] = useListState("tasks.filterStatus", "");
+  const [filterContext, setFilterContext] = useListState("tasks.filterContext", "");
+  const [filterAssignees, setFilterAssignees] = useListState<number[]>("tasks.filterAssignees", []);
+  const [showMineOnly, setShowMineOnly] = useListState("tasks.showMineOnly", false);
+  const [filterDueDate, setFilterDueDate] = useListState("tasks.filterDueDate", "");
+  const [filterCreatedFrom, setFilterCreatedFrom] = useListState("tasks.filterCreatedFrom", "");
+  const [filterCreatedTo, setFilterCreatedTo] = useListState("tasks.filterCreatedTo", "");
+  const [showFilters, setShowFilters] = useListState("tasks.showFilters", false);
+  const [showCompleted, setShowCompleted] = useListState("tasks.showCompleted", false);
 
   // Режим удаления
+  const [visibleCount, setVisibleCount] = useListState("tasks.limit", 80);
+  const scrollRef = useListScroll("tasks.scroll", !loading);
+  const deferredQuery = useDeferredValue(searchQuery);
+
   const [deleteMode, setDeleteMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -232,34 +233,46 @@ function TasksContent() {
     return m;
   }, [allProfiles]);
 
-  const fetchTasks = useCallback((signal?: AbortSignal) => {
-    fetch("/api/tasks" + contextQuery, { signal })
-      .then(res => res.json())
+  const taskRequest = useRef<AbortController | null>(null);
+  const changing = useRef(new Set<number>());
+  const fetchTasks = useCallback(() => {
+    taskRequest.current?.abort();
+    const controller = new AbortController();
+    taskRequest.current = controller;
+    const { signal } = controller;
+    return listPages<Task>("/api/tasks" + contextQuery, signal)
       .then(data => {
-        if (signal?.aborted) return;
-        if (Array.isArray(data)) { setTasks(data); setError(null); }
-        else if (data.error) setError(data.error);
+        if (signal.aborted) return;
+        const pending = new Set(changing.current);
+        setTasks(previous => {
+          if (!pending.size) return data;
+          const local = new Map(previous.map(row => [row.id, row]));
+          return data.map(row => pending.has(row.id) ? local.get(row.id) ?? row : row);
+        });
+        setError(null);
       })
-      .catch(err => { if (!signal?.aborted) setError(err instanceof Error ? err.message : "Ошибка загрузки"); })
-      .finally(() => { if (!signal?.aborted) setLoading(false); });
+      .catch(err => { if (!signal.aborted) setError(err instanceof Error ? err.message : "Ошибка загрузки"); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
   }, [contextQuery]);
 
   useEffect(() => {
-    let controller: AbortController;
-    const refresh = () => {
-      controller?.abort();
-      controller = new AbortController();
-      fetchTasks(controller.signal);
+    const refreshVisible = () => { if (!document.hidden) void fetchTasks(); };
+    void fetchTasks();
+    const timer = setInterval(refreshVisible, 60000);
+    document.addEventListener("visibilitychange", refreshVisible);
+    window.addEventListener("crm-task-created", refreshVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshVisible);
+      window.removeEventListener("crm-task-created", refreshVisible);
+      clearInterval(timer);
+      taskRequest.current?.abort();
     };
-    refresh();
-    const timer = setInterval(refresh, 60000);
-    return () => { clearInterval(timer); controller.abort(); };
   }, [fetchTasks]);
 
   const filtered = useMemo(() => {
     let result = tasks;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
+    if (deferredQuery) {
+      const q = deferredQuery.toLowerCase();
       result = result.filter(t =>
         t.title?.toLowerCase().includes(q) ||
         t.client?.toLowerCase().includes(q) ||
@@ -276,9 +289,9 @@ function TasksContent() {
     // Галочка «Мои задачи»: сначала свои — назначенные текущему профилю
     if (showMineOnly && currentProfile?.id) result = result.filter(t => t.assignee_ids.includes(currentProfile.id));
     if (filterDueDate) {
-      const now = new Date();
-      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      const startOfWeek = startOfDay - (now.getDay() === 0 ? 6 : now.getDay() - 1) * 86400000;
+      const { start: startOfDay } = almatyDayBounds();
+      const day = new Date(startOfDay + 12 * 3600000).getUTCDay();
+      const startOfWeek = startOfDay - ((day + 6) % 7) * 86400000;
       result = result.filter(t => {
         const due = parseFlexibleDate(t.due_date);
         if (isNaN(due)) return filterDueDate === "no-date";
@@ -290,16 +303,16 @@ function TasksContent() {
       });
     }
     if (filterCreatedFrom) {
-      const from = new Date(filterCreatedFrom + "T00:00:00").getTime();
+      const from = new Date(filterCreatedFrom + "T00:00:00+05:00").getTime();
       result = result.filter(t => {
-        const c = parseFlexibleDate(t.created_date);
+        const c = parseFlexibleDate(t.created_date || t.created_at);
         return !isNaN(c) && c>= from;
       });
     }
     if (filterCreatedTo) {
-      const to = new Date(filterCreatedTo + "T23:59:59").getTime();
+      const to = new Date(filterCreatedTo + "T23:59:59.999+05:00").getTime();
       result = result.filter(t => {
-        const c = parseFlexibleDate(t.created_date);
+        const c = parseFlexibleDate(t.created_date || t.created_at);
         return !isNaN(c) && c <= to;
       });
     }
@@ -315,7 +328,7 @@ function TasksContent() {
       result = result.filter(t => !isInactiveTask(t.status));
     }
     return result;
-  }, [tasks, searchQuery, filterPriority, filterStatus, filterContext, filterAssignees, profileMap, showCompleted, filterDueDate, filterCreatedFrom, filterCreatedTo, showMineOnly, currentProfile]);
+  }, [tasks, deferredQuery, filterPriority, filterStatus, filterContext, filterAssignees, profileMap, showCompleted, filterDueDate, filterCreatedFrom, filterCreatedTo, showMineOnly, currentProfile]);
 
   const [confirmComplete, setConfirmComplete] = useState<{ id: number; currentStatus: string } | null>(null);
 
@@ -329,80 +342,65 @@ function TasksContent() {
 
   const doToggleStatus = async (id: number, currentStatus: string) => {
     setConfirmComplete(null);
+    const original = tasks.find(row => row.id === id);
+    if (!original || changing.current.has(id) || original.status !== currentStatus) return;
+    changing.current.add(id);
+    taskRequest.current?.abort();
+    setActionError(null);
     const newStatus = currentStatus === "Завершено" ? "В работе" : "Завершено";
     setTasks(prev => prev.map(t => t.id === id ? { ...t, status: newStatus, completed_at: newStatus === "Завершено" ? new Date().toISOString() : null } : t));
     try {
       const res = await fetch("/api/tasks/" + id, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: newStatus }) });
-      if (res.ok) {
-        const updated = await res.json();
-        setTasks(prev => prev.map(t => t.id === updated.id ? updated : t));
-      } else {
-        setTasks(prev => prev.map(t => t.id === id ? { ...t, status: currentStatus, completed_at: currentStatus === "Завершено" ? new Date().toISOString() : null } : t));
-        setActionError("Не удалось изменить статус задачи");
-      }
-    } catch {
-      setTasks(prev => prev.map(t => t.id === id ? { ...t, status: currentStatus, completed_at: currentStatus === "Завершено" ? new Date().toISOString() : null } : t));
-      setActionError("Не удалось изменить статус задачи");
+      const updated = await res.json();
+      if (!res.ok) throw new Error(updated.error || "Не удалось изменить статус задачи");
+      setTasks(prev => prev.map(t => t.id === updated.id ? updated : t));
+    } catch (err) {
+      setTasks(prev => prev.map(t => t.id === id ? { ...t, status: original.status, completed_at: original.completed_at } : t));
+      setActionError(err instanceof Error ? err.message : "Не удалось изменить статус задачи");
+    } finally {
+      changing.current.delete(id);
+      taskRequest.current?.abort();
     }
   };
 
   const handleAdd = async (t: TaskFormData) => {
-    setShowAdd(false);
-    const temp: Task = { ...t, id: -Date.now(), status: "Новая", completed_at: null, created_at: new Date().toISOString() };
-    const sameContext = !context || (t.entity_id === context.id && t.entity_table === context.table);
-    if (sameContext) setTasks(prev => [temp, ...prev]);
-    try {
-      const res = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t) });
-      if (res.ok) {
-        const saved = await res.json();
-        setTasks(prev => prev.map(x => x.id === temp.id ? saved : x));
-      } else {
-        setTasks(prev => prev.filter(x => x.id !== temp.id));
-        const data = await res.json().catch(() => ({}));
-        setActionError(data.error || "Не удалось создать задачу");
-      }
-    } catch {
-      setTasks(prev => prev.filter(x => x.id !== temp.id));
-      setActionError("Не удалось создать задачу");
+    const res = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Не удалось создать задачу");
+    if (!context || (t.entity_id === context.id && t.entity_table === context.table)) {
+      setTasks(rows => [data, ...rows.filter(row => row.id !== data.id)]);
     }
+    fetchTasks();
   };
 
   const handleEdit = async (t: EditableTask) => {
-    const prev = editTask;
-    setEditTask(null);
-    clearViewParam();
-    setTasks(prevTasks => prevTasks.map(x => x.id === t.id ? { ...x, ...t } as Task : x));
-    try {
-      const res = await fetch("/api/tasks/" + t.id, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t) });
-      if (res.ok) {
-        const updated = await res.json();
-        setTasks(prevTasks => prevTasks.map(x => x.id === updated.id ? updated : x));
-      } else if (prev) {
-        setTasks(prevTasks => prevTasks.map(x => x.id === prev.id ? { ...x, ...prev } as Task : x));
-        setActionError("Не удалось сохранить задачу");
-      }
-    } catch {
-      if (prev) setTasks(prevTasks => prevTasks.map(x => x.id === prev.id ? { ...x, ...prev } as Task : x));
-      setActionError("Не удалось сохранить задачу");
+    const res = await fetch("/api/tasks/" + t.id, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t) });
+    const data = await res.json();
+    if (!res.ok) {
+      if (res.status === 409) fetchTasks();
+      throw new Error(data.error || "Не удалось сохранить задачу");
     }
+    setTasks(rows => rows.map(row => row.id === data.id ? data : row));
+    fetchTasks();
   };
 
   const handleDelete = async (id: number) => {
     try {
       const res = await fetch("/api/tasks/" + id, { method: "DELETE" });
-      if (res.ok) setTasks(prev => prev.filter(t => t.id !== id));
+      if (res.ok) { taskRequest.current?.abort(); setTasks(prev => prev.filter(t => t.id !== id)); }
       else setActionError("Не удалось удалить задачу");
     } catch {
       setActionError("Не удалось удалить задачу");
     }
   };
 
-  const allVisibleSelected = filtered.length> 0 && filtered.every(t => selectedIds.has(t.id));
+  const visibleRows = filtered.slice(0, visibleCount);
+  const allVisibleSelected = visibleRows.length > 0 && visibleRows.every(t => selectedIds.has(t.id));
   const handleSelectAll = () => {
     setSelectedIds(prev => {
       const next = new Set(prev);
-      if (allVisibleSelected) filtered.forEach(t => next.delete(t.id));
-      else filtered.forEach(t => next.add(t.id));
+      if (allVisibleSelected) visibleRows.forEach(t => next.delete(t.id));
+      else visibleRows.forEach(t => next.add(t.id));
       return next;
     });
   };
@@ -413,6 +411,7 @@ function TasksContent() {
     try {
       const res = await fetch("/api/tasks", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [...selectedIds] }) });
       if (res.ok) {
+        taskRequest.current?.abort();
         setTasks(prev => prev.filter(t => !selectedIds.has(t.id)));
         exitDeleteMode();
       } else {
@@ -466,7 +465,7 @@ function TasksContent() {
         <span>Задачи карточки · {taskContextLabel(context)} №{context.id}</span>
         <Button variant="ghost" size="sm" onClick={() => window.history.replaceState(null, "", pathname)}>Сбросить связь</Button>
       </div>}
-      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3">
+      <div className="crm-toolbar mb-3">
         <div className="relative min-w-[min(100%,13rem)] flex-1">
           <Input aria-label="Поиск задач" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Поиск задач..." className="h-9 bg-card pl-10 text-sm" />
           <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
@@ -522,7 +521,7 @@ function TasksContent() {
       )}
 
       {showFilters && (
-        <div className="mb-4 p-3 bg-white rounded-xl border shadow-sm space-y-3">
+        <div className="mb-4 p-3 crm-panel space-y-3">
           <label className="flex items-center gap-3 text-sm">
             Связанная сущность
             <Select aria-label="Связанная сущность" className="h-8 w-auto" value={filterContext} onChange={setFilterContext}>
@@ -571,8 +570,8 @@ function TasksContent() {
 
 
 
-      {loading && <div className="bg-white rounded-xl shadow-sm border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /><p className="text-gray-500 mt-2">Загрузка задач...</p></div>}
-      {error && <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700">Ошибка: {error}<button onClick={() => { setLoading(true); setError(null); fetchTasks(); }} className="ml-3 underline text-red-600 hover:text-red-800">Повторить</button></div>}
+      {loading && <div className="crm-panel p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /><p className="text-gray-500 mt-2">Загрузка задач...</p></div>}
+      {error && <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700">Ошибка: {error}<button onClick={() => { setLoading(!tasks.length); setError(null); void fetchTasks(); }} className="ml-3 underline text-red-600 hover:text-red-800">Повторить</button></div>}
       {actionError && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700 flex items-center justify-between">
           <span>Ошибка: {actionError}</span>
@@ -581,10 +580,10 @@ function TasksContent() {
       )}
 
       {linkError && <p role="alert" className="mb-3 text-sm text-red-600">{linkError}</p>}
-      {!loading && !error && (
-        <TableFrame scrollClassName="max-h-[calc(100dvh-215px)]" footer={
+      {!loading && (!error || tasks.length > 0) && (
+        <TableFrame scrollRef={scrollRef} scrollClassName="max-h-[calc(100dvh-215px)]" footer={
             <div className="border-t bg-card px-4 py-3 text-xs text-gray-600">
-            Показано: {filtered.length} из {tasks.length} задач
+            Найдено: {filtered.length} из {tasks.length} задач
             {hasFilters && <button onClick={resetFilters} className="ml-3 text-blue-500 hover:text-blue-600">Сбросить всё</button>}
           </div>
           }>
@@ -625,7 +624,7 @@ function TasksContent() {
                   </td>
                 </tr>
               )}
-                  {filtered.map(t => {
+                  {visibleRows.map(t => {
                     const overdue = isTaskOverdue(t);
                     const displayStatus = t.status === "Завершено" ? "Завершено" : overdue ? "Просрочено" : t.status;
                     const linkedContext = taskContextOf(t);
@@ -674,7 +673,7 @@ function TasksContent() {
                               <Calendar className="size-3.5 shrink-0" />{formatDisplay(t.due_date)}
                             </span>
                           ) : <span className="text-gray-500">—</span>}
-                          {t.created_date && <p className="mt-1 text-xs text-gray-500 tabular-nums">Создана {formatDisplay(t.created_date)}</p>}
+                          {(t.created_date || t.created_at) && <p className="mt-1 text-xs text-gray-500 tabular-nums">Создана {formatDisplay(t.created_date || t.created_at)}</p>}
                         </td>
                         <td>
                           <div className="flex justify-start">
@@ -717,6 +716,13 @@ function TasksContent() {
         </TableFrame>
       )}
 
+      {!loading && visibleCount < filtered.length && (
+        <div className="flex justify-center py-3">
+          <Button variant="outline" onClick={() => setVisibleCount(count => count + 80)}>
+            Показать ещё ({visibleRows.length} из {filtered.length})
+          </Button>
+        </div>
+      )}
       {showAdd && <AddTaskModalDyn onClose={() => setShowAdd(false)} onAdd={handleAdd} />}
       {editTask && <EditTaskModalDyn task={editTask} onClose={() => { setEditTask(null); clearViewParam(); }} onSave={handleEdit} />}
 

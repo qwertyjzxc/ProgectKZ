@@ -24,8 +24,8 @@ function getInitials(name: string): string {
 function CardSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="rounded-xl border bg-card p-4">
-      <h3 className="mb-4 text-sm font-semibold text-gray-900">{title}</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4">{children}</div>
+      <h3 className="mb-3 text-sm font-semibold text-gray-900">{title}</h3>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-x-4 gap-y-3">{children}</div>
     </section>
   );
 }
@@ -82,6 +82,7 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, rent
   useEscapeKey(onClose);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [activityLoading, setActivityLoading] = useState(true);
+  const sideHistory = activity.length >= 4;
   const [activityDeleteTarget, setActivityDeleteTarget] = useState<ActivityEntry | null>(null);
   const isPomescheniya = dealType === "pomescheniya";
   const isZemlya = dealType === "zemlya";
@@ -134,18 +135,15 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, rent
             </div>
           </div>
         </div>
-        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-          <div className="order-2 lg:order-none w-full lg:w-[300px] shrink-0 border-t lg:border-t-0 lg:border-r bg-gray-50/80 flex flex-col">
-            <div className="px-4 py-3 border-b shrink-0">
+        <div className={"flex-1 min-h-0 flex flex-col overflow-y-auto " + (sideHistory ? "lg:flex-row lg:overflow-hidden" : "")}>
+          <div className={"order-2 w-full shrink-0 border-t bg-gray-50/80 flex flex-col " + (sideHistory ? "lg:order-none lg:w-[280px] lg:border-t-0 lg:border-r" : "")}>
+            <div className="px-4 py-3 shrink-0 flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-1.5"><History className="w-3.5 h-3.5" />Журнал действий</h3>
+              {activityLoading ? <Loader2 aria-label="Загрузка журнала" className="size-4 animate-spin" />
+                : activity.length === 0 && <span className="text-xs text-muted-foreground">Действий пока нет</span>}
             </div>
-            <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto p-4 space-y-4">
-              {activityLoading ? (
-                <div className="text-sm text-gray-400 flex items-center gap-2 py-2"><Loader2 className="w-4 h-4 animate-spin" />Загрузка...</div>
-              ) : activity.length === 0 ? (
-                <p className="text-sm text-gray-400 py-2">Действий пока нет</p>
-              ) : (
-                activity.map(a => (
+            {activity.length > 0 && <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto px-4 pb-3 space-y-3 wrap-anywhere">
+              {activity.map(a => (
                   <div key={a.id} className="flex items-start gap-2.5 group">
                     <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-[10px] font-bold shrink-0">{getInitials(a.actor_name)}</div>
                     <div className="min-w-0 flex-1">
@@ -174,11 +172,10 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, rent
                       <p className="text-[11px] text-gray-400 mt-0.5">{formatDateTime(a.created_at)}</p>
                     </div>
                   </div>
-                ))
-              )}
-            </div>
+                ))}
+            </div>}
           </div>
-          <div className="order-1 lg:order-none flex-1 min-w-0 lg:overflow-y-auto bg-gray-50/50 p-3 sm:p-5 space-y-4">
+          <div className={"order-1 min-w-0 bg-gray-50/50 p-3 sm:p-4 space-y-3 " + (sideHistory ? "lg:order-none lg:flex-1 lg:overflow-y-auto" : "")}>
             {taskContext && <ContextTasks context={taskContext} name={viewDeal.name} canAssign={false} />}
             <CardSection title="Объект">
               {viewDeal.object_source && viewDeal.object_ref && (

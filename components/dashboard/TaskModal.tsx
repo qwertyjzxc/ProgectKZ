@@ -48,9 +48,9 @@ export default function TaskModal({ taskId, onClose }: { taskId: number; onClose
           {loading ? (
             <div className="py-8 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400"/></div>
           ) : task ? (
-            <div className="space-y-4">
+            <div className="space-y-3">
               <h2 className="text-lg font-semibold text-gray-900">{task.title}</h2>
-              <div className="rounded-lg border p-3"><p className="mb-1 text-xs text-gray-500">Описание</p><p className="whitespace-pre-wrap break-words text-sm text-gray-800">{task.description || "Описание не добавлено"}</p></div>
+              {task.description?.trim() && <div className="rounded-lg border p-3"><p className="mb-1 text-xs text-gray-500">Описание</p><p className="whitespace-pre-wrap break-words text-sm text-gray-800">{task.description}</p></div>}
               {context ? <LinkedRecordLink className="block rounded-lg border px-3 py-2 text-sm text-blue-700 hover:bg-gray-50" href={taskContextHref(context)}>{taskContextLabel(context)} · {task.client || "Открыть карточку"}</LinkedRecordLink> : task.client && <p className="text-sm text-gray-500">{task.client}</p>}
               {assignees.length > 0 && <p className="text-sm text-gray-600">Ответственные · {assignees.join(", ")}</p>}
               <div className="flex flex-wrap gap-2">

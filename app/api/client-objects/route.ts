@@ -197,7 +197,7 @@ export async function POST(request: NextRequest) {
       link.krisha_id = krishaId;
       label = "Krisha №" + krishaId;
       const { object, error } = await resolveKrishaReference(krishaId, manual
-        ? { krisha_id: manual.id, krisha_url: manual.url, title: "Объявление Krisha №" + manual.id }
+        ? { krisha_id: manual.id, krisha_url: manual.url, title: "Объявление Krisha №" + manual.id, preview: body.preview }
         : body.listing);
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       if (!object) return NextResponse.json({ error: "Объект не найден — обновите страницу" }, { status: 404 });

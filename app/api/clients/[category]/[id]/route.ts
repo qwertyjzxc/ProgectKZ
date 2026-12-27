@@ -149,7 +149,7 @@ export async function PUT(
       updateRow.restrictions = body.restrictions;
     }
     // Как и чтение выше: update().select("*") делает RETURNING * с phone.
-    const { data, error } = await updateWithColumnFallback(serviceClient as unknown as { from: (table: string) => unknown }, table, updateRow, id);
+    const { data, error } = await updateWithColumnFallback(serviceClient, table, updateRow, id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     if (!data) return NextResponse.json({ error: "Клиент не найден" }, { status: 404 });
     const changes = buildChanges(existing || {}, data);

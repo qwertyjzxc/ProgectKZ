@@ -42,7 +42,7 @@ function ObjectLoadingFrame({ kind, error, onClose }: { kind: "property" | "kris
   useEscapeKey(() => onClose?.(), !!onClose);
   return <div className={"fixed inset-0 flex items-center justify-center p-0 sm:p-4 " + (property ? "bg-black/50" : "bg-black/40")}
     onMouseDown={event => { if (event.target === event.currentTarget) onClose?.(); }}>
-    <section role="dialog" aria-modal="true" aria-label="Карточка объекта" className={"flex h-dvh w-full flex-col overflow-hidden border bg-card sm:rounded-2xl shadow-xl sm:max-h-[92dvh] " + (property ? "max-w-5xl sm:h-[min(86dvh,48rem)]" : "max-w-3xl sm:h-[min(86dvh,44rem)]")}>
+    <section role="dialog" aria-modal="true" aria-label="Карточка объекта" className={"flex max-h-dvh w-full flex-col overflow-hidden border bg-card sm:rounded-2xl shadow-xl sm:max-h-[92dvh] " + (error ? "max-w-md" : property ? "max-w-5xl" : "max-w-3xl")}>
       <header className="flex shrink-0 items-center justify-between border-b px-4 py-4 sm:px-6">
         <h2 className="text-xl font-semibold">Карточка объекта</h2>
         {onClose && <Button variant="ghost" size="icon" aria-label="Закрыть карточку" onClick={onClose}><X className="size-5" /></Button>}

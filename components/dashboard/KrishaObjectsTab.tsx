@@ -10,6 +10,7 @@ import {
 import FilterPanel from "@/components/dashboard/FilterPanel";
 import KrishaObjectModal, { formatRemovedDate, krishaDealStatus, type KrishaObject } from "@/components/dashboard/KrishaObjectModal";
 import KrishaLinkForm from "@/components/dashboard/KrishaLinkForm";
+import KrishaPhoto from "@/components/dashboard/KrishaPhoto";
 import SendToClientModal from "@/components/dashboard/SendToClientModal";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { useEscapeKey } from "@/lib/use-escape";
@@ -64,7 +65,7 @@ function ManageListingMenu({ item, busy, showLabel, onChange }: {
 function ListingRow({ item, onOpen, onPick, manage }: {
   item: KrishaObject; onOpen: () => void; onPick: () => void; manage?: ReactNode;
 }) {
-  const title = propertyDisplayTitle(item);
+  const title = item.prop_type ? propertyDisplayTitle(item) : item.title || propertyDisplayTitle(item);
   const characteristics = [
     item.rooms, item.area, item.floor && item.floor + " эт.",
     item.complex_name && "ЖК " + item.complex_name.replace(/^ЖК\s*/i, ""),
@@ -76,10 +77,11 @@ function ListingRow({ item, onOpen, onPick, manage }: {
   const statusDate = formatRemovedDate(item.removed_at || item.last_seen_at);
 
   return (
-    <li className="relative cursor-pointer grid gap-x-5 gap-y-3 px-4 py-4 transition-colors hover:bg-gray-50 sm:px-5 lg:grid-cols-[minmax(0,1fr)_9rem_17rem] lg:items-center">
+    <li className="group relative cursor-pointer grid gap-x-5 gap-y-3 px-4 py-4 transition-colors hover:bg-gray-50 sm:px-5 lg:grid-cols-[minmax(0,1fr)_9rem_17rem] lg:items-center">
       <div className="flex min-w-0 items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600">
+        <span className="relative grid h-16 w-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground sm:h-20 sm:w-28">
           {item.prop_type ? <Building2 className="size-5" aria-hidden="true" /> : <Link2 className="size-5" aria-hidden="true" />}
+          <KrishaPhoto url={item.image_url} />
         </span>
         <div className="min-w-0 space-y-1">
           <button type="button" onClick={onOpen}
@@ -97,7 +99,7 @@ function ListingRow({ item, onOpen, onPick, manage }: {
           </div>
         </div>
       </div>
-      <div className="pl-[3.25rem] lg:pl-0">
+      <div className="pl-[5.75rem] sm:pl-[7.75rem] lg:pl-0">
         <p className={cn("text-sm tabular-nums", price ? "text-base font-semibold tabular-nums text-foreground dark:text-price" : "text-muted-foreground")}>{price || "Цена не указана"}</p>
         {item.listing_updated && <p className="mt-0.5 text-xs text-muted-foreground">{item.listing_updated}</p>}
       </div>
@@ -142,7 +144,7 @@ export default function KrishaObjectsTab() {
     setResolved(null);
   }
   const [objectError, setObjectError] = useState<{ id: string; message: string }>();
-  const [linkToPick, setLinkToPick] = useState("");
+  const [linkToPick, setLinkToPick] = useState<{ krisha_url: string; preview?: Record<string, string> } | null>(null);
   useEscapeKey(() => setPanel(null), panel === "add" && !linkToPick);
   const [picking, setPicking] = useState<KrishaObject | null>(null);
   const [taskFor, setTaskFor] = useState<KrishaObject | null>(null);
@@ -243,7 +245,7 @@ export default function KrishaObjectsTab() {
       reload();
     }
     setPicking(null);
-    setLinkToPick("");
+    setLinkToPick(null);
   }
 
   async function changeListing(item: KrishaObject, to: KrishaCatalogueStatus | "delete") {
@@ -298,18 +300,18 @@ export default function KrishaObjectsTab() {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">Krisha.kz</h1>
           <p className="mt-1 text-sm text-muted-foreground">Объявления и подборки клиентов</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="lg" className={cn("text-blue-600 hover:text-blue-700", panel === "search" && "bg-blue-50")}
+          <Button variant="outline" className={cn("text-blue-600 hover:text-blue-700", panel === "search" && "bg-blue-50")}
             aria-expanded={panel === "search"} aria-controls="krisha-market-search"
             onClick={() => setPanel(panel === "search" ? null : "search")}>
             <Search className="size-4" /> Поиск на Krisha.kz
           </Button>
-          <Button variant="blue" size="lg" aria-expanded={panel === "add"} aria-controls="krisha-add-link"
+          <Button variant="blue" aria-expanded={panel === "add"} aria-controls="krisha-add-link"
             onClick={() => setPanel(panel === "add" ? null : "add")}>
             <Plus className="size-4" /> Добавить ссылку
           </Button>
@@ -317,14 +319,15 @@ export default function KrishaObjectsTab() {
       </header>
 
       {panel === "add" && <div id="krisha-add-link" className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onMouseDown={e => { if (e.target === e.currentTarget) setPanel(null); }}>
-        <section role="dialog" aria-modal="true" aria-label="Добавить объявление" className="w-full max-w-lg overflow-hidden rounded-2xl border bg-card shadow-xl">
+        <section role="dialog" aria-modal="true" aria-label="Добавить объявление" className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl border bg-card shadow-xl">
           <header className="flex items-center justify-between border-b px-5 py-4"><h2 className="text-lg font-semibold">Добавить объявление</h2><Button size="icon" variant="ghost" aria-label="Закрыть" onClick={() => setPanel(null)}><X className="size-4" /></Button></header>
           <div className="space-y-4 p-5">
-            <KrishaLinkForm buttonLabel="Сохранить" autoFocus onAddToClient={setLinkToPick} onAdd={async url => {
-              const res = await fetch("/api/objects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ krisha_url: url }) });
+            <KrishaLinkForm buttonLabel="Сохранить" autoFocus onAddToClient={(url, preview) => setLinkToPick({ krisha_url: url, preview })} onAdd={async (url, preview) => {
+              const res = await fetch("/api/objects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ krisha_url: url, preview }) });
               const data = await res.json();
               if (!res.ok) throw new Error(data.error || "Не удалось добавить объявление");
-              setPanel(null); setMode("saved"); setPage(1); setQuery(""); reload(); setNotice("Объявление сохранено в каталоге CRM");
+              setPanel(null); setMode("saved"); setPage(1); setQuery(""); reload();
+              setNotice(data.hasDetails ? "Объявление сохранено в каталоге CRM" : "Ссылка сохранена. Для подбора добавьте характеристики по этой же ссылке.");
             }} />
             <p className="text-xs text-muted-foreground">Сохранённое объявление появится в каталоге. Его можно связать с клиентом или собственником позже.</p>
           </div>
@@ -345,11 +348,11 @@ export default function KrishaObjectsTab() {
         <p role="alert" className="text-sm text-red-700">{objectError.message}</p>}
       {actionError && !visibleObject && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{actionError}</p>}
 
-      <section aria-label="Каталог объявлений" className="overflow-hidden rounded-xl border bg-card">
+      <section aria-label="Каталог объявлений" className="crm-panel overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 sm:px-5">
           <div className="flex flex-wrap gap-1" role="group" aria-label="Раздел каталога">
             {modes.map(tab => (
-              <Button key={tab} size="lg" variant={mode === tab ? "blue" : "ghost"} aria-pressed={mode === tab} onClick={() => changeMode(tab)}>
+              <Button key={tab} variant={mode === tab ? "blue" : "ghost"} aria-pressed={mode === tab} onClick={() => changeMode(tab)}>
                 {tab === "saved" ? <Bookmark className="size-4" /> : <Archive className="size-4" />}
                 {KRISHA_CATALOGUE_LABELS[tab]}
               </Button>
@@ -364,7 +367,7 @@ export default function KrishaObjectsTab() {
         <div className="flex flex-col gap-2.5 px-4 py-4 sm:flex-row sm:items-center sm:px-5">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input className="h-9 pl-9 pr-9" aria-label="Поиск по каталогу" placeholder="Адрес, название, номер или ссылка"
+            <Input className="h-9 bg-white pl-10 pr-9 text-sm" aria-label="Поиск по каталогу" placeholder="Адрес, название, номер или ссылка"
               value={query} maxLength={2048} onChange={event => {
                 setQuery(event.target.value);
                 changePage(1);
@@ -449,8 +452,8 @@ export default function KrishaObjectsTab() {
           void changeListing(deleteTarget, "delete");
         }} />
       {linkToPick && (
-        <SendToClientModal object={{ source: "krisha", krisha_url: linkToPick }}
-          onClose={() => setLinkToPick("")} onDone={onAdded} />
+        <SendToClientModal object={{ source: "krisha", ...linkToPick }}
+          onClose={() => setLinkToPick(null)} onDone={onAdded} />
       )}
       {picking && (
         <SendToClientModal object={{ source: "krisha", krisha_id: picking.krisha_id, listing: { ...picking } }}

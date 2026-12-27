@@ -1,10 +1,14 @@
 "use client";
+import { useListState, useListScroll } from "@/lib/list-memory";
+import { useDeferredValue } from "react";
 import { Select, SelectOption } from "@/components/ui/select";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useLinkedRecord } from "@/lib/use-linked-record";
+import { listPages } from "@/lib/list-pages";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Copy, Check, Loader2, Trash2, Plus, X, Filter, Square, CheckSquare, ChevronLeft, ChevronRight, Building2, MapPin, Search, ArrowUpRight, MoreHorizontal, Eye } from "lucide-react";
@@ -15,6 +19,7 @@ import { useEscapeKey } from "@/lib/use-escape";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { formatMoney } from "@/lib/format";
 import ContextTasks from "@/components/ContextTasks";
+import MatchPanel from "@/components/MatchPanel";
 import OwnerSummary from "@/components/dashboard/OwnerSummary";
 import { LinkedRecordLink, useOpenLinkedCard } from "@/components/LinkedCardNavigation";
 import { ownerListLink } from "@/lib/notify-links";
@@ -77,7 +82,7 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
   ].filter(([, v]) => v) as Array<[string, string]>;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Карточка объекта" className={"flex h-dvh sm:max-h-[92dvh] w-full max-w-5xl flex-col border bg-card sm:rounded-2xl shadow-xl " + (linkedView ? "sm:h-[min(86dvh,48rem)]" : "sm:h-auto")} onClick={e => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label="Карточка объекта" className={"flex max-h-dvh w-full flex-col border bg-card sm:rounded-2xl shadow-xl " + (cur ? "max-w-5xl " : "max-w-3xl ") + (linkedView ? "sm:max-h-[86dvh]" : "sm:max-h-[92dvh]")} onClick={e => e.stopPropagation()}>
         <header className="relative shrink-0 border-b px-4 py-4 pr-12 sm:px-6 sm:pr-14">
           <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
@@ -85,6 +90,7 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xl font-semibold tabular-nums text-gray-900 dark:text-price">{formatMoney(p.price)}{p.deal_type === "arenda" && "/мес"}</span>
               {p.status && <span className={`rounded-md px-2 py-1 text-xs font-medium ${statusColors[p.status] || "bg-gray-100 text-gray-600"}`}>{p.status}</span>}
+              {!cur && <span className="text-xs text-muted-foreground">Без фото</span>}
             </div>
             {p.deal_type === "both" && <p className="text-sm text-gray-600">Продажа · Аренда {formatMoney(p.rental_price || 0)}/мес</p>}
             {p.deal_type === "both" && p.status === "Сдано" && <p className="text-xs font-medium text-amber-700">Продажа приостановлена до освобождения объекта</p>}
@@ -101,10 +107,10 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
         </header>
         {releaseError && <p role="alert" className="px-5 py-2 text-sm text-red-700 bg-red-50">{releaseError}</p>}
         {notice && <p role="status" className="px-5 py-2 text-sm text-green-800 bg-green-50">{notice}</p>}
-        <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-5">
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
-          <section className="min-w-0 overflow-hidden rounded-xl border bg-card" aria-label="Фотографии объекта">
-          {cur ? <div className="relative aspect-[4/3] min-h-[220px] bg-gray-900 flex items-center justify-center">
+        <div className="min-h-0 overflow-y-auto bg-gray-50/50 p-3 sm:p-4">
+          <div className={cur ? "grid gap-3 lg:grid-cols-2 lg:items-start" : ""}>
+          {cur && <section className="min-w-0 overflow-hidden rounded-xl border bg-card" aria-label="Фотографии объекта">
+          <div className="relative aspect-[4/3] bg-gray-900 flex items-center justify-center">
             <PropertyPhotoSlides images={photos} index={Math.min(idx, photos.length - 1)} sizes="(max-width: 768px) 100vw, 768px" alt={title} />
             <button type="button" className="absolute inset-0 cursor-zoom-in" aria-label="Увеличить фотографию" onClick={() => setExpandedPhotos(true)} />
             {photos.length> 1 && (
@@ -114,7 +120,7 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
                 <span className="absolute bottom-2 right-3 text-xs text-white bg-black/50 rounded-full px-2 py-0.5">{Math.min(idx, photos.length - 1) + 1} / {photos.length}</span>
               </>
             )}
-          </div> : <div className="flex aspect-[4/3] items-center justify-center gap-2 bg-muted text-gray-500"><Building2 className="size-7" /><span className="text-sm">Фотографий пока нет</span></div>}
+          </div>
           {photos.length> 1 && (
             <div className="flex gap-2 overflow-x-auto p-3 border-b bg-gray-50">
               {photos.map((u, i) => (
@@ -124,12 +130,12 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
               ))}
             </div>
           )}
-          </section>
-          <div className="min-w-0 space-y-4">
+          </section>}
+          <div className="min-w-0 space-y-3">
             {specs.length> 0 && (
               <section className="rounded-xl border bg-card p-4 space-y-3">
                 <h3 className="text-base font-semibold">Характеристики</h3>
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-4 text-sm">
+                <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-x-3 gap-y-2 text-sm">
                   {specs.map(([k, v]) => (<div key={k} className="min-w-0"><dt className="text-xs text-gray-500">{k}</dt><dd className="mt-1 break-words font-medium text-gray-800">{v}</dd></div>))}
                 </dl>
               </section>
@@ -144,6 +150,11 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
                 className="text-sm text-blue-700 hover:underline">Исходная сделка №{p.origin_deal_id}</LinkedRecordLink></p>
             )}
             </section>}
+            {p.status === "Активно" && <MatchPanel source="ours" id={p.id} />}
+            <ContextTasks context={{ table: "properties", id: p.id }} name={title} />
+          </div>
+          </div>
+          <div className="mt-3 space-y-3 empty:hidden">
             {(p.description || p.video_url?.startsWith("https://")) && <section className="rounded-xl border bg-card p-4 space-y-2">
               <h3 className="text-base font-semibold">Описание и видео</h3>
               {p.description && <p className="text-sm text-gray-700 whitespace-pre-line break-words">{p.description}</p>}
@@ -153,8 +164,6 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
               <h4 className="text-base font-semibold">Документы объекта</h4>
               {documents.map(doc => <a key={doc.url} className="block text-sm text-blue-700 hover:underline" href={fileViewHref(doc.url)} target="_blank" rel="noreferrer">{doc.name}</a>)}
             </section>}
-            <ContextTasks context={{ table: "properties", id: p.id }} name={title} />
-          </div>
           </div>
         </div>
         {expandedPhotos && <PropertyPhotoViewer images={photos} initialIndex={idx} onClose={() => setExpandedPhotos(false)} />}
@@ -174,22 +183,26 @@ export default function OurObjectsTab() {
   const [editProp, setEditProp] = useState<Property | null>(null);
   const openLinkedCard = useOpenLinkedCard();
   useEscapeKey(() => setShowAdd(false), showAdd);
-  const [filterStatus, setFilterStatus] = useState("");
-  const [query, setQuery] = useState("");
-  const [direction, setDirection] = useState("");
-  const [filterCity, setFilterCity] = useState("");
-  const [filterBType, setFilterBType] = useState("");
-  const [filterRooms, setFilterRooms] = useState("");
-  const [filterBath, setFilterBath] = useState("");
-  const [filterPriceMin, setFilterPriceMin] = useState("");
-  const [filterPriceMax, setFilterPriceMax] = useState("");
-  const [filterAreaMin, setFilterAreaMin] = useState("");
-  const [filterAreaMax, setFilterAreaMax] = useState("");
-  const [filterYearMin, setFilterYearMin] = useState("");
-  const [filterYearMax, setFilterYearMax] = useState("");
-  const [filterType, setFilterType] = useState("all");
-  const [recent, setRecent] = useState<{ days: string; cutoff: number }>();
-  const [showFilters, setShowFilters] = useState(false);
+  const [filterStatus, setFilterStatus] = useListState("ours.filterStatus", "");
+  const [query, setQuery] = useListState("ours.query", "");
+  const [direction, setDirection] = useListState("ours.direction", "");
+  const [filterCity, setFilterCity] = useListState("ours.filterCity", "");
+  const [filterBType, setFilterBType] = useListState("ours.filterBType", "");
+  const [filterRooms, setFilterRooms] = useListState("ours.filterRooms", "");
+  const [filterBath, setFilterBath] = useListState("ours.filterBath", "");
+  const [filterPriceMin, setFilterPriceMin] = useListState("ours.filterPriceMin", "");
+  const [filterPriceMax, setFilterPriceMax] = useListState("ours.filterPriceMax", "");
+  const [filterAreaMin, setFilterAreaMin] = useListState("ours.filterAreaMin", "");
+  const [filterAreaMax, setFilterAreaMax] = useListState("ours.filterAreaMax", "");
+  const [filterYearMin, setFilterYearMin] = useListState("ours.filterYearMin", "");
+  const [filterYearMax, setFilterYearMax] = useListState("ours.filterYearMax", "");
+  const [filterType, setFilterType] = useListState("ours.filterType", "all");
+  const [recent, setRecent] = useListState<{ days: string; cutoff: number } | undefined>("ours.recent", undefined);
+  const [showFilters, setShowFilters] = useListState("ours.showFilters", false);
+
+  const [visibleCount, setVisibleCount] = useListState("ours.limit", 36);
+  useListScroll("ours.scroll", !loading);
+  const deferredQuery = useDeferredValue(query);
 
   const [deleteMode, setDeleteMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -241,20 +254,27 @@ export default function OurObjectsTab() {
     return () => window.removeEventListener("pointerup", up);
   }, []);
 
-  const load = useCallback((signal?: AbortSignal) => {
-    return fetch("/api/properties", { signal })
-      .then(async response => {
-        if (!response.ok) throw new Error("Не удалось загрузить объекты");
-        const rows = await response.json();
+  const latest = useRef<AbortController | null>(null);
+  const load = useCallback(() => {
+    latest.current?.abort();
+    const controller = new AbortController();
+    latest.current = controller;
+    const { signal } = controller;
+    return listPages<Property>("/api/properties", signal)
+      .then(rows => {
         if (!signal?.aborted) { setProps(rows); setLoadError(""); }
       })
       .catch(() => { if (!signal?.aborted) setLoadError("Не удалось загрузить объекты"); })
       .finally(() => { if (!signal?.aborted) setLoading(false); });
   }, []);
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
+    void load();
+    const refresh = () => { if (!document.hidden) void load(); };
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      latest.current?.abort();
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [load]);
 
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -264,6 +284,7 @@ export default function OurObjectsTab() {
     try {
       const response = await window.fetch("/api/properties/" + deleteId, { method: "DELETE" });
       if (!response.ok) throw new Error("Не удалось архивировать объект");
+      latest.current?.abort();
       setProps(rows => rows.map(row => row.id === deleteId ? { ...row, status: "Неактивно" } : row));
     } catch {
       setArchiveError("Не удалось архивировать объект");
@@ -314,9 +335,9 @@ export default function OurObjectsTab() {
     setSelectedIds(new Set());
   };
 
-  const filtered = (() => {
+  const filtered = useMemo(() => {
     let r = props;
-    const term = query.trim().toLocaleLowerCase("ru");
+    const term = deferredQuery.trim().toLocaleLowerCase("ru");
     if (term) r = r.filter(p => [propertyDisplayTitle(p), p.address, p.complex_name, p.city, p.district].some(
       value => value?.toLocaleLowerCase("ru").includes(term)));
     if (direction) r = r.filter(p => propertyDirection(p.deal_type) === direction || (direction !== "both" && p.deal_type === "both"));
@@ -338,14 +359,15 @@ export default function OurObjectsTab() {
     if (filterYearMin) r = r.filter(p => (p.year_built||0)>= Number(filterYearMin));
     if (filterYearMax) r = r.filter(p => (p.year_built||0) <= Number(filterYearMax));
     return r;
-  })();
+  }, [props, deferredQuery, direction, filterType, recent, filterStatus, deleteMode, filterCity, filterBType, filterRooms, filterBath, filterPriceMin, filterPriceMax, filterAreaMin, filterAreaMax, filterYearMin, filterYearMax]);
 
-  const allVisibleSelected = filtered.length> 0 && filtered.every(p => selectedIds.has(p.id));
+  const visibleRows = filtered.slice(0, visibleCount);
+  const allVisibleSelected = visibleRows.length > 0 && visibleRows.every(p => selectedIds.has(p.id));
   const handleSelectAll = () => {
     setSelectedIds(prev => {
       const next = new Set(prev);
-      if (allVisibleSelected) filtered.forEach(p => next.delete(p.id));
-      else filtered.forEach(p => next.add(p.id));
+      if (allVisibleSelected) visibleRows.forEach(p => next.delete(p.id));
+      else visibleRows.forEach(p => next.add(p.id));
       return next;
     });
   };
@@ -357,6 +379,7 @@ export default function OurObjectsTab() {
     try {
       const res = await window.fetch("/api/properties", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [...selectedIds] }) });
       if (res.ok) {
+        latest.current?.abort();
         setProps(prev => prev.map(p => selectedIds.has(p.id) ? { ...p, status: "Неактивно" } : p));
         exitDeleteMode();
       } else {
@@ -375,7 +398,7 @@ export default function OurObjectsTab() {
       {archiveError && <p role="alert" className="mb-3 text-sm text-red-700">{archiveError}</p>}
       {linkError && <p role="alert" className="mb-3 text-sm text-red-700">{linkError}</p>}
       {loadError && <p role="alert" className="mb-3 text-sm text-red-700">{loadError}{" "}
-        <button type="button" className="underline" onClick={() => { setLoading(true); void load(); }}>Повторить</button>
+        <button type="button" className="underline" onClick={() => { setLoading(!props.length); void load(); }}>Повторить</button>
       </p>}
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div><h1 className="text-2xl font-semibold tracking-tight text-gray-900">Наши объекты</h1><p className="mt-1 text-sm text-gray-500">Объекты, сохранённые в базу</p></div>
@@ -391,14 +414,14 @@ export default function OurObjectsTab() {
           <span>Выберите объекты для архива</span>
         </div>
       )}
-      {loading&&<div className="bg-white rounded-xl shadow-sm border p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400"/></div>}
+      {loading&&<div className="crm-panel p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400"/></div>}
 
-      <div className="mb-4 space-y-3 rounded-xl border bg-card p-3">
-        <div className="flex flex-wrap gap-2">
+      <div className="crm-toolbar mb-3">
+        <div className="flex w-full flex-wrap items-center gap-2">
           <label className="relative min-w-0 basis-full sm:flex-1 sm:basis-56">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input aria-label="Поиск объекта" value={query} onChange={event => setQuery(event.target.value)}
-              placeholder="Адрес, ЖК или тип объекта" className="h-9 w-full rounded-lg border bg-background pr-3 pl-9 text-sm" />
+            <Input aria-label="Поиск объекта" value={query} onChange={event => setQuery(event.target.value)}
+              placeholder="Адрес, ЖК или тип объекта" className="h-9 bg-white pl-10 text-sm" />
           </label>
           <Select className="w-auto max-w-full shrink-0" aria-label="Направление" value={direction} onChange={setDirection}>
             <SelectOption value="">Все направления</SelectOption>
@@ -410,7 +433,7 @@ export default function OurObjectsTab() {
             {Object.keys(statusColors).map(status => <SelectOption key={status}>{status}</SelectOption>)}
           </Select>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t pt-3">
           <p className="text-xs font-medium text-gray-500">Найдено объектов: {filtered.length}</p>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant={hasFilters || showFilters ? "blue" : "outline"} size="sm" className="gap-1" aria-expanded={showFilters} onClick={()=>setShowFilters(!showFilters)}><Filter className="w-4 h-4"/> Фильтры</Button>
@@ -441,24 +464,24 @@ export default function OurObjectsTab() {
 
       {/* Filter chips */}
       {showFilters&&(
-        <div className="mb-4 p-4 bg-white rounded-xl border space-y-3">
+        <div className="crm-panel mb-4 space-y-3 p-4">
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Новые:</span>{[["","Все"],["7","7 дней"],["30","30 дней"],["90","90 дней"]].map(([v,label])=>(<button key={v||"all"} onClick={() => setRecent(v ? { days: v, cutoff: Date.now() - Number(v) * 86400000 } : undefined)} className={`px-3 py-1 rounded-full text-xs border transition-colors ${(recent?.days ?? "") === v?"bg-blue-600 text-white border-blue-600":"bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{label}</button>))}</div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Город:</span><Select aria-label="Город" value={filterCity} onChange={next =>setFilterCity(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption>{[...new Set(props.map(p=>p.city).filter(Boolean))].sort().map(c=><SelectOption key={c}>{c}</SelectOption>)}</Select></div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Тип дома:</span><Select aria-label="Тип дома" value={filterBType} onChange={next =>setFilterBType(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption>{[...new Set(props.map(p=>p.building_type).filter(Boolean))].sort().map(t=><SelectOption key={t}>{t}</SelectOption>)}</Select></div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Кол-во комнат:</span>{["1","2","3","4","5+"].map(n=>(<button key={n} onClick={()=>setFilterRooms(filterRooms===n?"":n)} className={`w-8 h-8 rounded-lg text-xs border transition-colors ${filterRooms===n?"bg-blue-600 text-white border-blue-600":"bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{n}</button>))}</div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Санузел:</span><Select aria-label="Санузел" value={filterBath} onChange={next =>setFilterBath(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption><SelectOption>Совмещённый</SelectOption><SelectOption>Раздельный</SelectOption></Select></div>
-          <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Цена:</span><input value={filterPriceMin} onChange={e=>setFilterPriceMin(e.target.value)} placeholder="От" type="number" className="h-8 w-28 rounded-lg border px-2 text-xs"/><span className="text-xs text-gray-400">—</span><input value={filterPriceMax} onChange={e=>setFilterPriceMax(e.target.value)} placeholder="До" type="number" className="h-8 w-28 rounded-lg border px-2 text-xs"/></div>
-          <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Площадь:</span><input value={filterAreaMin} onChange={e=>setFilterAreaMin(e.target.value)} placeholder="От, м²" type="number" className="h-8 w-28 rounded-lg border px-2 text-xs"/><span className="text-xs text-gray-400">—</span><input value={filterAreaMax} onChange={e=>setFilterAreaMax(e.target.value)} placeholder="До, м²" type="number" className="h-8 w-28 rounded-lg border px-2 text-xs"/></div>
-          <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Год:</span><input value={filterYearMin} onChange={e=>setFilterYearMin(e.target.value)} placeholder="От" type="number" className="h-8 w-28 rounded-lg border px-2 text-xs"/><span className="text-xs text-gray-400">—</span><input value={filterYearMax} onChange={e=>setFilterYearMax(e.target.value)} placeholder="До" type="number" className="h-8 w-28 rounded-lg border px-2 text-xs"/></div>
+          <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Цена:</span><input value={filterPriceMin} onChange={e=>setFilterPriceMin(e.target.value)} placeholder="От" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/><span className="text-xs text-gray-400">—</span><input value={filterPriceMax} onChange={e=>setFilterPriceMax(e.target.value)} placeholder="До" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/></div>
+          <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Площадь:</span><input value={filterAreaMin} onChange={e=>setFilterAreaMin(e.target.value)} placeholder="От, м²" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/><span className="text-xs text-gray-400">—</span><input value={filterAreaMax} onChange={e=>setFilterAreaMax(e.target.value)} placeholder="До, м²" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/></div>
+          <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Год:</span><input value={filterYearMin} onChange={e=>setFilterYearMin(e.target.value)} placeholder="От" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/><span className="text-xs text-gray-400">—</span><input value={filterYearMax} onChange={e=>setFilterYearMax(e.target.value)} placeholder="До" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/></div>
         </div>
       )}
 
-      {!loading && !filtered.length && <div className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">
+      {!loading && !filtered.length && <div className="crm-panel p-10 text-center text-sm text-muted-foreground">
         По выбранным фильтрам объектов нет.
       </div>}
       {!loading && filtered.length > 0 && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15.5rem),1fr))] gap-x-5 gap-y-6 rounded-xl bg-card p-3 sm:p-4">
-          {filtered.map(p=>{
+          {visibleRows.map(p=>{
             const isSelected = selectedIds.has(p.id);
             const photos = propertyPhotoUrls(p.image_url, p.image_urls);
             const cover = photos[0];
@@ -476,7 +499,7 @@ export default function OurObjectsTab() {
               onPointerEnter={() => handleCardPointerEnter(p.id)}
               onContextMenu={e => handleCardContextMenu(e, p.id)}
               className={
-                "group relative flex min-w-0 flex-col rounded-xl transition-colors " +
+                "group relative isolate flex min-w-0 flex-col rounded-xl transition-colors " +
                 (isSelected ? "bg-red-50 ring-2 ring-red-400 " : deleteMode ? "hover:bg-red-50 hover:ring-1 hover:ring-red-300" : "cursor-pointer")
               }
 >
@@ -492,7 +515,7 @@ export default function OurObjectsTab() {
                   </button>
                 </div>
               )}
-              <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-xl bg-muted">
+              <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl bg-muted">
                 {cover ? <Image {...propertyPhotoImageProps(cover, "card")} alt="" fill sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
                   className="object-cover transition-transform duration-300 group-hover:scale-[1.02]" /> : <Building2 className="size-12 text-slate-300" aria-hidden="true" />}
                 {cover && !deleteMode && <button type="button" aria-label="Открыть фотографии" className="absolute inset-0 z-10 cursor-zoom-in rounded-xl focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
@@ -501,7 +524,7 @@ export default function OurObjectsTab() {
                 {p.status && <span className={"pointer-events-none absolute top-2 left-2 z-[2] rounded-md px-2.5 py-1 text-xs font-medium " + (statusColors[p.status] || statusColors["Неактивно"])}>{p.status}</span>}
               </div>
               <div className="flex min-w-0 items-start gap-1.5 pt-2.5">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 wrap-anywhere pt-0.5">
                   {deleteMode ? <p className="text-lg font-semibold leading-tight tabular-nums text-foreground">{displayedPriceText}</p> : (
                     <button type="button" aria-label={"Открыть объект: " + title} onClick={() => setPreviewProp(p)} className="block max-w-full text-left rounded-md text-lg font-semibold leading-tight tabular-nums text-foreground hover:text-blue-600 focus-visible:ring-2 focus-visible:ring-blue-500 after:absolute after:inset-0 after:z-[1] after:rounded-xl">
                       {displayedPriceText}
@@ -513,7 +536,7 @@ export default function OurObjectsTab() {
                   ].filter(Boolean).join(" · ") || "—"}</p>
                   {(location || address) && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-gray-500">{[location && "ЖК " + location.replace(/^ЖК\s+/i, ""), address && address !== location ? address : ""].filter(Boolean).join(" · ")}</p>}
                 </div>
-                {!deleteMode && <div className="relative z-10 flex shrink-0 items-center gap-0.5">
+                {!deleteMode && <div className="relative z-20 flex shrink-0 items-center gap-0.5" onPointerDown={event => event.stopPropagation()}>
                   {p.status === "Активно" && <PropertyWhatsAppButton compact propertyId={p.id} title={title} price={p.price} rentalPrice={p.deal_type === "both" ? p.rental_price : undefined} />}
                   <DropdownMenu>
                     <DropdownMenuTrigger aria-label={copiedId === p.id ? "Ссылка скопирована" : "Действия с объектом"} className="inline-flex size-8 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-blue-500">
@@ -531,6 +554,13 @@ export default function OurObjectsTab() {
             </div>
             );
           })}
+        </div>
+      )}
+      {!loading && visibleCount < filtered.length && (
+        <div className="flex justify-center py-3">
+          <Button variant="outline" onClick={() => setVisibleCount(count => count + 36)}>
+            Показать ещё ({visibleRows.length} из {filtered.length})
+          </Button>
         </div>
       )}
       {showAdd && <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onClick={() => setShowAdd(false)}>

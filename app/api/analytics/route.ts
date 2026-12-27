@@ -23,6 +23,8 @@ interface RawDeal {
   created_at: string | null;
   broker: string | null;
   commission_split?: unknown;
+  expenses?: number | null;
+  client_id?: number | null;
 }
 
 // Доход агентства — комиссия брокера, а не сумма сделки.
@@ -57,25 +59,77 @@ function bucketAt(y: number, m0: number): Bucket {
 
 // Постраничная выборка: PostgREST отдаёт максимум 1000 строк за запрос,
 // без этого аналитика молча считала только первую тысячу сделок таблицы.
-async function fetchAllRows(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  table: string,
-  columns: string
-): Promise<{ data: RawDeal[] | null; error: { message: string } | null }> {
-  const PAGE = 1000;
-  const rows: RawDeal[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
-      .from(table)
-      .select(columns + ",type")
-      .order("id", { ascending: true })
-      .range(from, from + PAGE - 1);
-    if (error) return { data: null, error };
-    const chunk = (data || []) as unknown as RawDeal[];
-    rows.push(...chunk);
-    if (chunk.length < PAGE) break;
+
+type Client = Awaited<ReturnType<typeof createClient>>;
+
+async function fetchAllRows<T>(
+  supabase: Client, table: string, columns: string, optional: string[] = [],
+  period?: { from: number | null; to: number | null }
+): Promise<T[]> {
+  const pageSize = 1000;
+  const rows: T[] = [];
+  const fields = columns.split(",");
+  let total: number | null = null;
+  while (true) {
+    const source = period ? "crm_report_" + table : table;
+    const query = supabase.from(source).select(fields.join(","), rows.length ? {} : { count: "exact" });
+    if (period?.from != null) query.gte("report_at", new Date(period.from).toISOString());
+    if (period?.to != null) query.lt("report_at", new Date(period.to + 1).toISOString());
+    const { data, error, count } = await query.order("id", { ascending: true })
+      .range(rows.length, rows.length + pageSize - 1);
+    if (error) {
+      if (period && !rows.length && ["42P01", "PGRST205"].includes(error.code)) {
+        console.warn("[schema-drift]", source, error.message);
+        period = undefined;
+        continue;
+      }
+      const missing = optional.find(key => fields.includes(key) && error.message.includes(key));
+      if (!missing || rows.length || !["42703", "PGRST204"].includes(error.code)) throw new Error(error.message);
+      console.warn("[schema-drift]", table, missing, error.message);
+      fields.splice(fields.indexOf(missing), 1);
+      continue;
+    }
+    if (!data?.length) return rows;
+    rows.push(...data as unknown as T[]);
+    total ??= count;
+    if (total !== null && rows.length >= total) return rows;
   }
-  return { data: rows, error: null };
+}
+
+interface Contact {
+  id: number;
+  date: string | null;
+  created_at: string | null;
+  type: string;
+  archived_at?: string | null;
+}
+
+// Если версия crm_insights устарела, считаем конверсию по тем же связям, что и в отчёте v2.
+async function fallbackConversion(supabase: Client, direction: string | null, from: number | null, to: number | null,
+  closed: Array<RawDeal & { reportAt: number }>) {
+  const latest = new Map<string, number>();
+  for (const deal of closed) {
+    if (!("client_id" in deal) || !("client_table" in deal)) return null;
+    if (!deal.client_id || !deal.client_table) continue;
+    const key = deal.client_table + ":" + deal.client_id;
+    latest.set(key, Math.max(latest.get(key) ?? -Infinity, deal.reportAt));
+  }
+  const localDay = (ts: number) => analyticsAlmatyCalendar(ts).toISOString().slice(0, 10);
+  const tables = ["clients_arenda", "clients_prodaja"].filter(table => !direction || dealReportingDirection(null, table) === direction);
+  const types = new Set(["Квартира", "Квартиры", "Дом", "Дома", "Земля", "Помещение", "Помещения"]);
+  const totals = { new: 0, converted: 0 };
+  for (const table of tables) {
+    const contacts = await fetchAllRows<Contact>(supabase, table, "id,date,created_at,type,archived_at", ["archived_at"]);
+    for (const contact of contacts) {
+      if (contact.archived_at || !types.has(contact.type)) continue;
+      const at = dealReportingTime(contact.date, contact.created_at);
+      if (!Number.isFinite(at) || (from !== null && at < from) || (to !== null && at > to)) continue;
+      totals.new++;
+      const linked = latest.get(table + ":" + contact.id);
+      if (linked !== undefined && localDay(linked) >= localDay(at)) totals.converted++;
+    }
+  }
+  return totals;
 }
 
 function median(sorted: number[]): number {
@@ -110,6 +164,9 @@ export async function GET(request: NextRequest) {
   const toDay = request.nextUrl.searchParams.get("to") || "";
   let fromTs = analyticsDayBound(fromDay);
   let toTs = analyticsDayBound(toDay, true);
+  if ((fromDay && fromTs === null) || (toDay && toTs === null)) {
+    return NextResponse.json({ error: "Некорректная дата" }, { status: 400 });
+  }
   if (fromTs !== null && toTs !== null && fromTs > toTs) {
     fromTs = analyticsDayBound(toDay);
     toTs = analyticsDayBound(fromDay, true);
@@ -126,46 +183,24 @@ export async function GET(request: NextRequest) {
     p_from: rangeStart == null ? null : new Date(rangeStart).toISOString(),
     p_to: endTs == null ? null : new Date(endTs).toISOString(),
     p_category: direction,
-  });
+  }).abortSignal(AbortSignal.timeout(12000));
 
   const all: Array<RawDeal & { typeLabel: string; reportAt: number }> = [];
   // Параллельно: таблицы независимы, последовательные await-ы утраивали латентность
   const [perTable, insightResult] = await Promise.all([Promise.all(
-    TABLES.map(async t => {
-      // Колонки commission может не быть в старых БД — тогда откатываемся
-      // на список без неё (комиссии посчитаются нулями, в логах будет warn).
-      let { data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,commission_split,completed,category,client_table,completion_date,created_at,broker");
-      if (error && /client_table/.test(error.message)) {
-        console.warn(`[schema-drift] ${t.table}: нет client_table, направление определяется по журналу сделок`);
-        ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,commission_split,completed,category,completion_date,created_at,broker"));
-      }
-      if (error && /completion_date/.test(error.message)) {
-        console.warn(`[schema-drift] ${t.table}: нет completion_date, применяется дата создания сделки`);
-        ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,commission_split,completed,category,created_at,broker"));
-      }
-      // Колонки commission_split (совместные сделки) может не быть, пока не выполнен supabase-crm-upgrade.sql
-      if (error && /commission_split/.test(error.message)) {
-        console.warn(`[schema-drift] таблица "${t.table}": нет колонки commission_split, доли совместных сделок не учтены. Примените supabase-crm-upgrade.sql.`);
-        ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,completed,category,completion_date,created_at,broker"));
-        if (error && /completion_date/.test(error.message)) {
-          ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,commission,completed,category,created_at,broker"));
-        }
-      }
-      if (error && /commission/.test(error.message)) {
-        console.warn(`[schema-drift] таблица "${t.table}": нет колонки commission, аналитика посчитает её нулём. Примените supabase-full-schema.sql.`);
-        ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,completed,category,completion_date,created_at,broker"));
-        if (error && /completion_date/.test(error.message)) {
-          ({ data, error } = await fetchAllRows(supabase, t.table, "id,amount,completed,category,created_at,broker"));
-        }
-      }
-      if (error) throw new Error(error.message);
-      return { t, rows: (data || []) as RawDeal[] };
-    })
+    TABLES.map(async t => ({
+      t,
+      rows: await fetchAllRows<RawDeal>(supabase, t.table,
+        "id,amount,commission,expenses,commission_split,completed,category,client_table,client_id,completion_date,created_at,broker,type",
+        ["expenses", "commission_split", "client_table", "client_id", "completion_date", "type"],
+        rangeStart == null && endTs == null ? undefined : { from: rangeStart, to: endTs })
+    }))
   ).catch((e: Error) => ({ error: e.message })), insightsRequest]);
-  if ("error" in (perTable as object)) {
-    return NextResponse.json({ error: (perTable as { error: string }).error }, { status: 500 });
+  if ("error" in perTable) {
+    console.error("[analytics] deals", perTable.error);
+    return NextResponse.json({ error: "Не удалось загрузить журнал сделок" }, { status: 500 });
   }
-  for (const { t, rows } of perTable as Array<{ t: (typeof TABLES)[number]; rows: RawDeal[] }>) {
+  for (const { t, rows } of perTable) {
     for (const d of rows) {
       const type = d.type?.trim();
       const typeLabel = t.key === "zemlya"
@@ -282,8 +317,26 @@ export async function GET(request: NextRequest) {
     .sort((a, b) => b.revenue - a.revenue);
   const { data: rawInsights, error: insightsError } = insightResult;
   if (insightsError) console.error("[analytics] insights", insightsError.message);
-  const insights = rawInsights?.reportVersion === 2 ? rawInsights : null;
-  const brokerBreakdown: typeof byBrokerCategory = Array.isArray(rawInsights?.brokerBreakdown)
+  const insights = rawInsights?.reportVersion === 2 && rawInsights.clients && rawInsights.rentals &&
+    rawInsights.tasks && rawInsights.viewings && rawInsights.priceChanges &&
+    ["staff", "sources", "funnel", "propertySources", "propertyTypes", "districts", "workload", "reasons"]
+      .every(key => Array.isArray(rawInsights[key])) ? rawInsights : null;
+  const conversion = insights?.clients ?? await fallbackConversion(supabase, direction, rangeStart, endTs, closed)
+    .catch(error => {
+      console.error("[analytics] clients", error);
+      return null;
+    });
+  const tracked = closed.filter(deal => deal.expenses != null);
+  const expenses = tracked.reduce((sum, deal) => sum + toNumber(deal.expenses), 0);
+  const finance = {
+    turnover: closed.reduce((sum, deal) => sum + toNumber(deal.amount), 0),
+    commission: revenue,
+    deals: closed.length,
+    withExpenses: tracked.length,
+    expenses: tracked.length ? expenses : null,
+    profit: tracked.length ? tracked.reduce((sum, deal) => sum + dealCommission(deal), 0) - expenses : null,
+  };
+  const brokerBreakdown: typeof byBrokerCategory = insights && Array.isArray(insights.brokerBreakdown) && (insights.brokerBreakdown.length || !closed.length)
     ? rawInsights.brokerBreakdown
     : byBrokerCategory;
   const topBrokers = brokerBreakdown.filter(broker => broker.brokerKey !== "unassigned").slice(0, 8)
@@ -302,6 +355,8 @@ export async function GET(request: NextRequest) {
     byBrokerCategory: brokerBreakdown,
     byType,
     topBrokers,
-    insights,
+    conversion,
+    finance,
+    insights: insights ? { ...insights, finance } : null,
   });
 }

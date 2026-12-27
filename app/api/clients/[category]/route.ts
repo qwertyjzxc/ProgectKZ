@@ -63,9 +63,16 @@ export async function GET(
 
     // --- Режим distincts: опции фильтров (район/ЖК) на всю категорию ---
     if (sp.get("distincts") === "1") {
-      const { data, error } = await gate.supabase.from(table).select("district,jk").limit(1000);
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-      const unique = (key: "district" | "jk") => [...new Set((data || []).flatMap(row =>
+      const data: { district: string | null; jk: string | null }[] = [];
+      for (;;) {
+        const { data: rows, count, error } = await gate.supabase.from(table)
+          .select("district,jk", { count: "exact" }).order("id").range(data.length, data.length + 999);
+        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+        if (!rows?.length) break;
+        data.push(...rows);
+        if (count != null && data.length >= count) break;
+      }
+      const unique = (key: "district" | "jk") => [...new Set(data.flatMap(row =>
         String(row[key] || "").split(",").map(value => value.trim()).filter(Boolean)))].sort();
       return NextResponse.json({ districts: unique("district"), jk: unique("jk") });
     }
@@ -112,7 +119,8 @@ export async function GET(
     }
     return NextResponse.json({
       rows,
-      total: data?.total || 0,
+      // RPC total counts the entire category. byStatus uses the same filters as rows.
+      total: data?.byStatus ? Object.values(data.byStatus).reduce<number>((sum, count) => sum + Number(count), 0) : data?.total || 0,
       // null, пока в БД старая версия RPC, — фронт откатится на total/byType
       totalAll: data?.totalAll ?? null,
       byType: data?.byType || {},
@@ -206,7 +214,7 @@ export async function POST(
     // SELECT на clients_* (колонка phone закрыта вовсе), а insert().select("*")
     // делает RETURNING * — вставка падала с "permission denied for table
     // clients_arenda". Доступ уже проверен через requireUser выше.
-    const { data, error } = await insertWithColumnFallback(serviceClient as unknown as { from: (table: string) => unknown }, table, insertRow);
+    const { data, error } = await insertWithColumnFallback(serviceClient, table, insertRow);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     // Журнал, уведомления и автозадача — после ответа: на скорость создания не влияют
     const actorPromise = getActorUserId(supabase);

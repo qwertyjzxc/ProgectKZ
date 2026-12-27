@@ -5,7 +5,8 @@ import { almatyDayBounds, parseDueMs, dueTime, dueDateLabel } from "@/lib/almaty
 import { activityLine, type ActivityRowLike } from "@/lib/activity-sentence";
 import { clientListLink, ownerListLink, propertyListLink, dealListLink } from "@/lib/notify-links";
 import { formatMoney } from "@/lib/format";
-import { isClosedDeal } from "@/lib/deal-types";
+import { CLOSED_DEAL_STATUSES } from "@/lib/deal-types";
+import { dealReportingTime } from "@/lib/analytics-date";
 
 const DEAL_TABLES = ["deals_kvartiry", "deals_pomescheniya", "deals_zemlya"] as const;
 const DEAL_TYPE_LABEL: Record<string, string> = {
@@ -78,38 +79,69 @@ export async function GET(request: NextRequest) {
     }
   };
 
+  // Запрашиваем все страницы даже при лимите PostgREST ниже 1000.
+  // В каждом запросе сортировка завершается уникальным ключом.
+  async function pages(load: (offset: number) => PromiseLike<{
+    data: unknown[] | null; error: { message: string } | null; count: number | null
+  }>) {
+    const rows: Row[] = [];
+    let total: number | null = null;
+    do {
+      const { data, error, count } = await load(rows.length);
+      if (error || !data || (!data.length && total !== null && rows.length < total)) {
+        console.error("[overview]", error?.message || "Incomplete page");
+        return null;
+      }
+      if (!data.length) break;
+      rows.push(...data as Row[]);
+      total ??= count;
+    } while (total === null || rows.length < total);
+    return rows;
+  }
+  const options = (offset: number) => offset ? {} : { count: "exact" as const };
+  const closedColumns = "id,name,client,amount,commission,completed,completion_date,created_at,category,broker";
+  async function recentClosed(table: string) {
+    const { data, error } = await supabase.from("crm_report_" + table)
+      .select(closedColumns).in("completed", CLOSED_DEAL_STATUSES)
+      .order("report_at", { ascending: false, nullsFirst: false }).order("id").limit(5);
+    if (!error) return data;
+    console.warn("[overview]", table, error.message);
+    return pages(offset => supabase.from(table).select(closedColumns, options(offset))
+      .in("completed", CLOSED_DEAL_STATUSES).order("id").range(offset, offset + 999));
+  }
+  const openTasks = (withClient: boolean) => pages(offset => supabase.from("tasks")
+    .select("id,title,client,due_date,priority" + (withClient ? ",client_id,client_table" : ""), options(offset))
+    .or('status.is.null,status.not.in.("Завершено","Отменена")').order("id").range(offset, offset + 999));
+
   const [
     tasksRaw, links, activeClientsRes, newTodayRes,
     recentTouched, props, owners, dealsAll, activityRaw, dealCounts, openDeals,
   ] = await Promise.all([
     // client_id/client_table появились в supabase-crm-upgrade.sql: без миграции
     // выбираем без них, чтобы главная не осталась без задач
-    soft(supabase.from("tasks").select("id,title,client,client_id,client_table,due_date,status,priority").not("status", "in", '("Завершено","Отменена")').order("due_date", { ascending: true }).limit(1000))
-      .then(full => full ?? soft(supabase.from("tasks").select("id,title,client,due_date,status,priority").not("status", "in", '("Завершено","Отменена")').order("due_date", { ascending: true }).limit(1000))),
-    soft(supabase.from("task_assignees").select("task_id,assignee_id")),
+    openTasks(true).then(full => full ?? openTasks(false)),
+    profileId ? pages(offset => supabase.from("task_assignees").select("task_id,assignee_id", options(offset))
+      .eq("assignee_id", profileId).order("task_id").range(offset, offset + 999)) : [],
     Promise.all(CLIENT_TABLES.map(c =>
-      soft(supabase.from(c.table).select("id,name,type,completed,created_at,broker")
+      pages(offset => supabase.from(c.table).select("id,name,type,completed,created_at", options(offset))
         .is("archived_at", null)
-        .not("completed", "in", "(" + INACTIVE_CLIENT_STATUSES.map(s => '"' + s + '"').join(",") + ")")
-        // Без типа недвижимости клиента не видно ни в одной категории списка (импортные
-        // «призраки»): на главной они только раздували бы счётчики «без задачи/нет контакта»
+        .or("completed.is.null,completed.not.in.(" + INACTIVE_CLIENT_STATUSES.map(s => '"' + s + '"').join(",") + ")")
         .neq("type", "")
-        .order("created_at", { ascending: false }).limit(1000))
+        .order("created_at", { ascending: false }).order("id").range(offset, offset + 999))
     )),
     Promise.all(CLIENT_TABLES.map(c =>
       supabase.from(c.table).select("id", { count: "exact", head: true })
-        .gte("created_at", new Date(todayStart).toISOString()).lte("created_at", new Date(todayEnd).toISOString())
-        .then(r => r.count ?? 0, () => 0)
+        .gte("created_at", new Date(todayStart).toISOString()).lt("created_at", new Date(todayEnd + 1).toISOString())
+        .then(r => r.count, () => null)
     )),
     // Кто из клиентов/собственников «трогался» за последние STALE_DAYS дней
-    soft(supabase.from("client_activity").select("client_table,client_id,created_at")
-      .gte("created_at", staleBefore).order("created_at", { ascending: false }).limit(3000)),
-    soft(supabase.from("properties").select("id,property_type,address,complex_name,district,city,rooms,area,area_unit,image_url,image_urls,price,broker_id").eq("status", "Активно").order("created_at", { ascending: false }).limit(500)),
-    soft(supabase.from("owners").select("id,name,status,documents,created_at")
-      .eq("status", "active").order("created_at", { ascending: false }).limit(500)),
-    Promise.all(DEAL_TABLES.map(t =>
-          soft(supabase.from(t).select("id,name,client,amount,commission,completed,completion_date,created_at,category,type,broker,date,address").order("created_at", { ascending: false }).limit(300))
-        )),
+    pages(offset => supabase.from("client_activity").select("client_table,client_id", options(offset))
+      .gte("created_at", staleBefore).order("created_at", { ascending: false }).order("id", { ascending: false }).range(offset, offset + 999)),
+    pages(offset => supabase.from("properties").select("id,property_type,address,complex_name,district,city,rooms,area,area_unit,image_url,image_urls,price,broker_id", options(offset))
+      .eq("status", "Активно").order("created_at", { ascending: false }).order("id").range(offset, offset + 999)),
+    pages(offset => supabase.from("owners").select("id,name,documents,created_at", options(offset))
+      .eq("status", "active").order("created_at", { ascending: false }).order("id").range(offset, offset + 999)),
+    Promise.all(DEAL_TABLES.map(recentClosed)),
     soft(supabase.from("client_activity").select("id,client_table,client_id,client_name,action,message,changes,actor_name,created_at").order("created_at", { ascending: false }).limit(6)),
     Promise.all(DEAL_TABLES.map(table => supabase.from(table).select("id", { count: "exact", head: true })
       .or('completed.is.null,completed.not.in.("Сделка","Завершено","Отказ")')
@@ -137,7 +169,7 @@ export async function GET(request: NextRequest) {
     due: parseDueMs(String(t.due_date || "")),
     priority: String(t.priority || ""),
     assignee_ids: assigneesByTask.get(t.id as number) || [],
-  }));
+  })).sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity));
 
   // Просрочено — срок уже прошёл; «на сегодня» — срок сегодня и ещё впереди.
   // Карточки не пересекаются: задача не считается дважды.
@@ -171,7 +203,7 @@ export async function GET(request: NextRequest) {
   for (const a of ((recentTouched || []) as unknown as Row[])) touched.add(clientKey(String(a.client_table), a.client_id as number));
 
   const noTask = activeClients.filter(c => !openTaskClients.has(clientKey(c.table, c.id)));
-  const stale = activeClients.filter(c => c.created_at < staleBefore && !touched.has(clientKey(c.table, c.id)));
+  const stale = activeClients.filter(c => Date.parse(c.created_at) < now - STALE_DAYS * DAY_MS && !touched.has(clientKey(c.table, c.id)));
   const negotiating = activeClients.filter(c => c.status === "Переговоры");
 
   // ── Объекты и собственники ──────────────────────────────────────────────
@@ -183,7 +215,7 @@ export async function GET(request: NextRequest) {
   }));
   const ownersNoDocs = ownersFlat.filter(o => !hasDocs(o.documents));
   const ownersWaiting = ownersFlat.filter(o =>
-    o.created_at < staleBefore && !touched.has(clientKey(o.table, o.id))
+    Date.parse(o.created_at) < now - STALE_DAYS * DAY_MS && !touched.has(clientKey(o.table, o.id))
   );
 
   // ── Сделки ─────────────────────────────────────────────────────────────
@@ -204,10 +236,11 @@ export async function GET(request: NextRequest) {
         created_at: String(d.created_at || ""),
         href: dealListLink(table.replace(/^deals_/, ""), d.category, d.id as number),
       };
-      if (isClosedDeal(out.stage)) done.push(out);
+      done.push(out);
     }
   });
-  done.sort((a, b) => (b.completion_date || b.created_at) > (a.completion_date || a.created_at) ? 1 : -1);
+  const reportTime = (d: DealOut) => dealReportingTime(d.completion_date, d.created_at) || 0;
+  done.sort((a, b) => reportTime(b) - reportTime(a));
   const activeDealCount = dealCounts.some(count => count === null)
     ? null : dealCounts.reduce<number>((sum, count) => sum + (count || 0), 0);
   const recentOpenDeals = openDeals.flatMap((rows, i) => (rows || []).map(row => ({
@@ -220,7 +253,7 @@ export async function GET(request: NextRequest) {
   // ── «Требуют внимания» ──────────────────────────────────────────────────
   const taskHref = (t: (typeof tasks)[number]) => {
     const c = t.client_id ? clientByKey.get(clientKey(t.client_table, t.client_id)) : null;
-    return c ? clientHref(c) : "/tasks";
+    return c ? clientHref(c) : "/tasks?view=" + t.id;
   };
   const taskLine = (t: (typeof tasks)[number]): AttentionItem => ({
     title: t.title || "Без названия",
@@ -232,22 +265,26 @@ export async function GET(request: NextRequest) {
   const attention: AttentionGroup[] = [
     group("open_deals", "Активные сделки", "blue", recentOpenDeals, activeDealCount ?? recentOpenDeals.length),
     group("objects_incomplete", "Объекты без адреса, цены или ответственного", "amber",
-      incompleteProperties.map(p => ({ title: propertyDisplayTitle(p), sub: String(p.address || ""), href: propertyListLink(String(p.id)) })), incompleteProperties.length),
-    group("overdue", "Просроченные задачи", "red", overdue.map(taskLine), overdue.length),
-    group("showings", "Просмотр сегодня", "blue", showingsToday.map(taskLine), showingsToday.length),
+      incompleteProperties.slice(0, GROUP_LIMIT).map(p => ({ title: propertyDisplayTitle(p), sub: String(p.address || ""), href: propertyListLink(String(p.id)) })), incompleteProperties.length),
+    group("overdue", "Просроченные задачи", "red", overdue.slice(0, GROUP_LIMIT).map(taskLine), overdue.length),
+    group("showings", "Просмотр сегодня", "blue", showingsToday.slice(0, GROUP_LIMIT).map(taskLine), showingsToday.length),
     group("negotiating", "Клиенты на переговорах", "amber",
-      negotiating.map(c => ({ title: c.name, sub: "Статус: Переговоры", href: clientHref(c) })), negotiating.length),
+      negotiating.slice(0, GROUP_LIMIT).map(c => ({ title: c.name, sub: "Статус: Переговоры", href: clientHref(c) })), negotiating.length),
     group("no_task", "Клиенты без следующей задачи", "amber",
-      noTask.map(c => ({ title: c.name, sub: "Следующее действие не назначено", href: clientHref(c) })), noTask.length),
+      noTask.slice(0, GROUP_LIMIT).map(c => ({ title: c.name, sub: "Следующее действие не назначено", href: clientHref(c) })), noTask.length),
     group("stale", `Нет контакта ${STALE_DAYS}+ дня`, "amber",
-      stale.map(c => ({ title: c.name, sub: c.status || "Новый", href: clientHref(c) })), stale.length),
+      stale.slice(0, GROUP_LIMIT).map(c => ({ title: c.name, sub: c.status || "Новый", href: clientHref(c) })), stale.length),
     group("no_photo", "Объекты без фото", "blue",
-      noPhoto.map(p => ({ title: propertyDisplayTitle(p), sub: String(p.address || ""), href: propertyListLink(String(p.id)) })), noPhoto.length),
+      noPhoto.slice(0, GROUP_LIMIT).map(p => ({ title: propertyDisplayTitle(p), sub: String(p.address || ""), href: propertyListLink(String(p.id)) })), noPhoto.length),
     group("owners_no_docs", "Собственники без документов", "blue",
-      ownersNoDocs.map(o => ({ title: o.name, sub: o.status, href: ownerListLink(o.cat, o.id) })), ownersNoDocs.length),
+      ownersNoDocs.slice(0, GROUP_LIMIT).map(o => ({ title: o.name, sub: o.status, href: ownerListLink(o.cat, o.id) })), ownersNoDocs.length),
     group("owners_waiting", "Собственник ждёт обратной связи", "amber",
-      ownersWaiting.map(o => ({ title: o.name, sub: o.status, href: ownerListLink(o.cat, o.id) })), ownersWaiting.length),
-  ].filter(g => g.count > 0);
+      ownersWaiting.slice(0, GROUP_LIMIT).map(o => ({ title: o.name, sub: o.status, href: ownerListLink(o.cat, o.id) })), ownersWaiting.length),
+  ].filter(g => g.count > 0 && !(
+    (g.key === "no_task" && (!tasksRaw || tasksRaw.some(t => !("client_id" in t)))) ||
+    (["stale", "owners_waiting"].includes(g.key) && !recentTouched) ||
+    (["negotiating", "no_task", "stale"].includes(g.key) && activeClientsRes.includes(null))
+  ));
 
   // ── «Мои задачи» ────────────────────────────────────────────────────────
   const myTasks = (profileId ? tasks.filter(t => t.assignee_ids.includes(profileId)) : [])
@@ -269,11 +306,13 @@ export async function GET(request: NextRequest) {
   const recentActivity = ((activityRaw || []) as unknown as ActivityRowLike[]).map(activityLine);
 
   return NextResponse.json({
+    partial: [tasksRaw, links, recentTouched, props, owners, activityRaw, ...activeClientsRes,
+      ...newTodayRes, ...dealCounts, ...dealsAll, ...openDeals].includes(null),
     stats: {
       activeDeals: activeDealCount,
-      newClientsToday: (newTodayRes as number[]).reduce((a, b) => a + b, 0),
-      dueToday: dueToday.length,
-      overdue: overdue.length,
+      newClientsToday: newTodayRes.includes(null) ? null : newTodayRes.reduce<number>((a, b) => a + (b ?? 0), 0),
+      dueToday: tasksRaw ? dueToday.length : null,
+      overdue: tasksRaw ? overdue.length : null,
     },
     attention,
     myTasks,

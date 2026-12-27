@@ -67,8 +67,14 @@ export async function POST(request: NextRequest) {
   if (!body || !Object.hasOwn(body, "krisha_url")) return NextResponse.json({ error: "Добавляйте объявления по ссылкам в CRM" }, { status: 410 });
   const link = parseKrishaListingLink(typeof body?.krisha_url === "string" ? body.krisha_url : "");
   if (!link) return NextResponse.json({ error: "Вставьте ссылку на объявление Krisha.kz" }, { status: 400 });
-  const { object, error } = await resolveKrishaReference(link.id, { krisha_id: link.id, krisha_url: link.url, title: "Объявление Krisha №" + link.id });
+  const { object, error } = await resolveKrishaReference(link.id, {
+    krisha_id: link.id, krisha_url: link.url, title: "Объявление Krisha №" + link.id, preview: body.preview,
+  });
   if (error || !object) return NextResponse.json({ error: "Не удалось сохранить объявление" }, { status: 500 });
   if (object.is_active === false) return NextResponse.json({ error: "Объявление уже в архиве CRM. Верните его из архива." }, { status: 409 });
-  return NextResponse.json({ success: true, id: link.id });
+  return NextResponse.json({
+    success: true, id: link.id,
+    hasDetails: !!(object.prop_type || object.address || object.price || object.rooms || object.area),
+    hasPhoto: !!object.image_url,
+  });
 }

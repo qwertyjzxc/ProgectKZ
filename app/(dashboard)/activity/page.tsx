@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
+import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,7 @@ const TABLE_LABELS: Record<string, string> = {
   clients_arenda: "Аренда",
   clients_prodaja: "Покупка",
   deals: "Сделки",
+  properties: "Наши объекты",
   owners: "Собственники",
   tasks: "Задачи",
 };
@@ -25,10 +26,16 @@ const ACTION_BADGES: Record<string, string> = {
 };
 
 const ACTION_LABELS: Record<string, string> = {
+  task: "Задача",
+  event: "Событие",
   create: "Создание",
   update: "Изменение",
   delete: "Удаление",
 };
+
+function activitySection(table: string) {
+  return table.startsWith("deals_") ? "deals" : table;
+}
 
 function formatDateTime(dateStr: string): string {
   const d = new Date(dateStr);
@@ -88,10 +95,19 @@ function ActivityContent() {
   }) : "";
   const [entries, setEntries] = useState<ActivityEntry[]>([]);
   const [loadedQuery, setLoadedQuery] = useState<string>();
-  const loading = loadedQuery !== activityQuery;
+
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [tableFilter, setTableFilter] = useState("");
+  const pageSize = 50;
+  const [hasMore, setHasMore] = useState(false);
+  const [morePending, setMorePending] = useState(false);
+  const activeRequest = useRef<AbortController | null>(null);
+  const filters = new URLSearchParams(activityQuery);
+  if (tableFilter && !activityQuery) filters.set("section", tableFilter);
+  if (searchQuery.trim()) filters.set("search", searchQuery.trim());
+  const query = filters.toString();
+  const loading = loadedQuery !== query;
   const [deleteTarget, setDeleteTarget] = useState<ActivityEntry | null>(null);
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
@@ -112,35 +128,54 @@ function ActivityContent() {
     };
   }, []);
 
-  const fetchEntries = useCallback((signal?: AbortSignal) => {
-    fetch("/api/activity" + activityQuery, { signal })
-      .then(res => res.json())
-      .then(data => {
-        if (signal?.aborted) return;
-        if (Array.isArray(data)) { setEntries(data); setError(null); }
-        else setError(data.error || "Не удалось загрузить журнал");
-      })
-      .catch(err => { if (!signal?.aborted) setError(err instanceof Error ? err.message : "Ошибка загрузки"); })
-      .finally(() => { if (!signal?.aborted) setLoadedQuery(activityQuery); });
-  }, [activityQuery]);
+  const fetchEntries = useCallback(async (offset = 0) => {
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    setMorePending(offset > 0);
+    try {
+      const params = new URLSearchParams(query);
+      params.set("offset", String(offset));
+      const response = await fetch("/api/activity?" + params, { signal: controller.signal });
+      const data = await response.json();
+      if (controller.signal.aborted) return;
+      if (!response.ok || !Array.isArray(data)) throw new Error(data.error || "Не удалось загрузить журнал");
+      setHasMore(data.length > pageSize);
+      const page = data.slice(0, pageSize);
+      setEntries(previous => {
+        if (!offset) return page;
+        const seen = new Set(previous.map(entry => entry.id));
+        return [...previous, ...page.filter(entry => !seen.has(entry.id))];
+      });
+      setError(null);
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Ошибка загрузки");
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoadedQuery(query);
+        setMorePending(false);
+      }
+    }
+  }, [query, setEntries, setError, setHasMore, setMorePending, setLoadedQuery]);
 
   useEffect(() => {
     if (!canView) return;
-    const controller = new AbortController();
-    fetchEntries(controller.signal);
-    return () => controller.abort();
-  }, [fetchEntries, canView]);
+    const timer = setTimeout(() => void fetchEntries(), searchQuery ? 220 : 0);
+    return () => {
+      clearTimeout(timer);
+      activeRequest.current?.abort();
+    };
+  }, [fetchEntries, canView, searchQuery]);
 
   const fromNotif = Boolean(activityQuery);
   const [lastNotifKey, setLastNotifKey] = useState<string | null>(null);
   if (fromNotif && activityQuery !== lastNotifKey && !loading) {
     setLastNotifKey(activityQuery);
-    setTableFilter(notifTable ?? "");
+    setTableFilter(activitySection(notifTable ?? ""));
     setSearchQuery("");
     setExpandedId(error ? null : entries[0]?.id ?? null);
   } else if (!fromNotif && lastNotifKey) {
     setLastNotifKey(null);
-    setTableFilter("");
     setExpandedId(null);
   }
 
@@ -171,25 +206,6 @@ function ActivityContent() {
     }
   };
 
-  const PAGE_SIZE = 50;
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-
-  const filtered = useMemo(() => {
-    let result = entries;
-    if (tableFilter) result = result.filter(e => e.client_table === tableFilter);
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter(e =>
-        e.client_name?.toLowerCase().includes(q) ||
-        e.actor_name?.toLowerCase().includes(q) ||
-        e.message?.toLowerCase().includes(q)
-      );
-    }
-    return result;
-  }, [entries, tableFilter, searchQuery]);
-
-  const visibleEntries = filtered.slice(0, visibleCount);
-
   const actorName = currentProfile ? profileName(currentProfile) : "";
 
   const toggleSelect = (id: number) => {
@@ -206,12 +222,12 @@ function ActivityContent() {
     setSelectedIds(new Set());
   };
 
-  const allVisibleSelected = filtered.length > 0 && filtered.every(e => selectedIds.has(e.id));
+  const allVisibleSelected = entries.length > 0 && entries.every(e => selectedIds.has(e.id));
   const handleSelectAll = () => {
     setSelectedIds(prev => {
       const next = new Set(prev);
-      if (allVisibleSelected) filtered.forEach(e => next.delete(e.id));
-      else filtered.forEach(e => next.add(e.id));
+      if (allVisibleSelected) entries.forEach(e => next.delete(e.id));
+      else entries.forEach(e => next.add(e.id));
       return next;
     });
   };
@@ -261,8 +277,8 @@ function ActivityContent() {
   if (!profileLoading && !canView) return currentProfile ? null : <p role="alert">Нет доступа к журналу</p>;
 
   return (
-    <div className="max-w-4xl">
-      <div className="mb-6">
+    <div>
+      <div className="mb-5">
         <h1 className="text-2xl font-semibold tracking-tight text-gray-900 flex items-center gap-2">
           <History className="w-6 h-6 text-blue-600" />
           Журнал действий
@@ -277,12 +293,12 @@ function ActivityContent() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 mb-4 rounded-xl border bg-card p-3">
+      <div className="crm-toolbar mb-3">
         <div className="relative min-w-0 basis-full sm:flex-1 sm:basis-0">
           <Input
             aria-label="Поиск по журналу"
             value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
+            onChange={e => { setSelectedIds(new Set()); setSearchQuery(e.target.value); }}
             placeholder="Поиск по клиенту, сотруднику, действию..."
             className="pl-10 h-9 text-sm bg-white"
           />
@@ -292,7 +308,7 @@ function ActivityContent() {
           {[{ value: "", label: "Все" }, ...Object.entries(TABLE_LABELS).map(([value, label]) => ({ value, label }))].map(opt => (
             <button
               key={opt.value}
-              onClick={() => setTableFilter(opt.value)}
+              onClick={() => { if (fromNotif) clearNotifFilter(); setSelectedIds(new Set()); setTableFilter(opt.value); }}
               aria-pressed={tableFilter === opt.value}
               className={
                 "px-3 py-1.5 rounded-lg text-xs font-medium border transition-all " +
@@ -312,7 +328,7 @@ function ActivityContent() {
             </Button>
           ) : (
             <>
-              <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={selectedIds.size === 0 || deleting} className="gap-1 shrink-0">
+              <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={loading || selectedIds.size === 0 || deleting} className="gap-1 shrink-0">
                 {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                 Удалить ({selectedIds.size})
               </Button>
@@ -324,18 +340,19 @@ function ActivityContent() {
         )}
       </div>
 
-      {deleteMode && (
+      {deleteMode && !loading && (
         <div className="mb-4 flex items-center gap-2 text-xs text-gray-500 bg-blue-50/60 border border-blue-100 rounded-lg px-3 py-2">
           <CheckSquare className="w-4 h-4 text-blue-500 shrink-0" />
           <span className="flex-1">Режим удаления: зажмите левую кнопку и ведите по записям — выделить несколько, правый клик — выделить одну</span>
           <button onClick={handleSelectAll} className="font-medium text-blue-600 hover:text-blue-700">
-            {allVisibleSelected ? "Снять выделение" : "Выделить все"} ({filtered.length})
+            {allVisibleSelected ? "Снять выделение" : "Выделить загруженные"} ({entries.length})
           </button>
         </div>
       )}
 
-      {loading && (
-        <div className="bg-card rounded-xl border p-12 text-center">
+      {loading && entries.length > 0 && <p role="status" className="mb-2 text-xs text-muted-foreground">Обновление журнала…</p>}
+      {loading && !entries.length && (
+        <div className="crm-panel p-12 text-center">
           <Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" />
           <p className="text-gray-500 mt-2">Загрузка журнала...</p>
         </div>
@@ -346,16 +363,16 @@ function ActivityContent() {
           <button onClick={() => { setError(null); fetchEntries(); }} className="ml-3 underline text-red-600 hover:text-red-800">Повторить</button>
         </div>
       )}
-      {!loading && !error && filtered.length === 0 && (
-        <div className="bg-card rounded-xl border p-12 text-center text-gray-400">
+      {!loading && !error && entries.length === 0 && (
+        <div className="crm-panel p-12 text-center text-gray-400">
           <History className="w-8 h-8 mx-auto mb-2 opacity-30" />
           <p className="text-sm">Записей в журнале пока нет</p>
         </div>
       )}
 
-      {!loading && !error && filtered.length > 0 && (
-        <div className="bg-card rounded-xl border divide-y divide-gray-100">
-          {visibleEntries.map(e => {
+      {!error && entries.length > 0 && (!loading || !activityQuery) && (
+        <div inert={loading} aria-busy={loading} className="crm-panel overflow-hidden divide-y divide-gray-100">
+          {entries.map(e => {
             const initials = profileInitials(e.actor_name);
             const ActorIcon = e.action === "create" ? UserPlus : e.action === "delete" ? Trash2 : PencilLine;
             const isSelected = selectedIds.has(e.id);
@@ -399,7 +416,7 @@ function ActivityContent() {
                       Клиент: <span className="font-medium text-gray-700">{e.client_name || "—"}</span>
                     </span>
                     <Badge className="text-[10px] bg-gray-100 text-gray-600">
-                      {TABLE_LABELS[e.client_table] || e.client_table}
+                      {TABLE_LABELS[activitySection(e.client_table)] || e.client_table}
                     </Badge>
                   </div>
                   {isExpanded && <Details entry={e} />}
@@ -422,13 +439,13 @@ function ActivityContent() {
         </div>
       )}
 
-      {visibleCount < filtered.length && (
+      {!loading && !error && hasMore && (
         <button
           type="button"
-          onClick={() => setVisibleCount(c => c + PAGE_SIZE)}
+          disabled={morePending} onClick={() => void fetchEntries(entries.length)}
           className="w-full mt-3 py-2.5 rounded-xl border bg-white text-sm font-medium text-blue-600 hover:bg-blue-50 transition-colors shadow-sm"
         >
-          Показать ещё ({filtered.length - visibleCount} из {filtered.length})
+          {morePending ? "Загрузка…" : "Показать ещё"}
         </button>
       )}
 

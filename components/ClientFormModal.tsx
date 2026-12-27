@@ -75,7 +75,7 @@ function FormBlock({ title, children, className = "" }: { title: string; childre
   return (
     <section className={"min-w-0 rounded-xl border bg-card p-3 sm:p-4 space-y-3 " + className}>
       <h3 className="text-sm font-semibold text-gray-800">{title}</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{children}</div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2.5">{children}</div>
     </section>
   );
 }
@@ -97,9 +97,11 @@ function splitMulti(v?: string): string[] {
   return (v || "").split(",").map(s => s.trim()).filter(Boolean);
 }
 
-export default function ClientFormModal({ client, onClose, onSave, defaultType, category }: { client?: Client; onClose: () => void; onSave: (data: ClientFormData) => void; defaultType?: string; category?: "arenda" | "prodaja" }) {
+export default function ClientFormModal({ client, onClose, onSave, defaultType, category }: { client?: Client; onClose: () => void; onSave: (data: ClientFormData) => Promise<void>; defaultType?: string; category?: "arenda" | "prodaja" }) {
   const { currentProfile, allProfiles } = useProfile();
-  useEscapeKey(onClose);
+  const [saving, setSaving] = useState(false);
+  const dismiss = () => { if (!saving) onClose(); };
+  useEscapeKey(dismiss);
   const brokerNames = useMemo(() => allProfiles.map(p => profileName(p)).filter(Boolean).sort(), [allProfiles]);
   const [districtOptions, setDistrictOptions] = useState<string[]>(SHYMKENT_DISTRICTS);
   const [jkOptions, setJkOptions] = useState<string[]>(SHYMKENT_JK);
@@ -211,8 +213,9 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
 
   const digits = (v: string) => parseInt(v.replace(/[^\d]/g, ""), 10) || 0;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const missing = [!name.trim() && "имя клиента", !type && "тип недвижимости"].filter(Boolean);
     if (missing.length) { setFormError("Заполните: " + missing.join(", ")); return; }
     // ТЗ §5: причина обязательна для Приостановлен / Закрыт без сделки
@@ -279,15 +282,22 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
       payload.relief = relief;
       payload.restrictions = restrictions;
     }
-    onSave(payload);
+    setSaving(true);
+    try {
+      await onSave(payload);
+      onClose();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Ошибка сохранения");
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) dismiss(); }}>
       <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-6xl max-h-[100dvh] sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-4 py-3 sm:px-6 border-b shrink-0 bg-card sm:rounded-t-2xl z-10">
           <h2 className="text-lg font-semibold tracking-tight">{client ? "Редактировать клиента" : "Новый клиент"}</h2>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
+          <Button variant="ghost" size="icon" onClick={dismiss}><X className="w-4 h-4" /></Button>
         </div>
         <form id="client-form" onSubmit={handleSubmit} className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-4">
           <div className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
@@ -305,7 +315,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
               <label className="text-xs text-gray-500 mb-1 block">Брокер</label>
               <Combobox value={broker} onChange={setBroker} options={brokerNames} placeholder={brokerNames.length ? "Выберите сотрудника" : "Нет сотрудников — введите имя"} />
             </div>
-            <div>
+            <div className={needsReason(completed) ? undefined : "sm:col-span-2"}>
               <label className="text-xs text-gray-500 mb-1 block">Статус</label>
               <Select label="Без статуса" value={completed} onChange={v => { setCompleted(v); setReason(""); setStatusComment(""); }} options={
                 // «Сделка завершена» вручную не ставится — только через «Завершить сделку».
@@ -346,7 +356,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
               <Select label="Не указано" value={whoLives} onChange={setWhoLives} options={withLegacy(WHO_LIVES_OPTIONS, whoLives)} />
             </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Количество человек</label><Input value={peopleCount} onChange={e => setPeopleCount(e.target.value)} type="number" placeholder="1" className="text-sm" /></div>
-            <div>
+            <div className={isArenda && type !== "Земля" ? "sm:col-span-2" : undefined}>
               <label className="text-xs text-gray-500 mb-1 block">Животные</label>
               <Select label="Не указано" value={pets} onChange={setPets} options={withLegacy(PETS_OPTIONS, pets)} />
             </div>
@@ -363,11 +373,11 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
             <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contract} onChange={e => setContract(e.target.value)} placeholder="№ договора" className="text-sm" /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Дата подписания</label><DatePicker aria-label="Дата подписания договора" value={contractDate} onChange={setContractDate} /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Срок действия (до)</label><DatePicker aria-label="Срок действия договора" value={contractValidUntil} onChange={setContractValidUntil} /></div>
+            <label className="block text-xs text-gray-500">Комментарий к договору
+              <Input className="mt-1" value={contractComment} onChange={e => setContractComment(e.target.value)} />
+            </label>
             <div className="sm:col-span-2">
               <FileUploader title="Файл договора" files={contractFile} onChange={setContractFile} multiple={false} />
-              <label className="block pt-2 text-xs text-gray-500">Комментарий к договору
-                <Input value={contractComment} onChange={e => setContractComment(e.target.value)} />
-              </label>
             </div>
           </FormBlock>
             </div>
@@ -480,7 +490,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
             )}
           </FormBlock>
           <FormBlock title="Дополнительно" className="order-5">
-            <div>
+            <div className="sm:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Категория клиента</label>
               <Select label="Не указано" value={clientCategory} onChange={setClientCategory} options={[...CLIENT_CATEGORIES]} />
             </div>
@@ -519,8 +529,8 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
         </form>
         <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 px-4 py-3 sm:px-6 border-t bg-card">
           {formError && <p role="alert" className="mr-auto rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
-          <Button variant="outline" type="button" onClick={onClose} className="px-6">Отмена</Button>
-          <Button type="submit" form="client-form" variant="blue" className="px-8">{client ? "Сохранить" : "Добавить"}</Button>
+          <Button variant="outline" type="button" onClick={dismiss} className="px-6">Отмена</Button>
+          <Button type="submit" disabled={saving} form="client-form" variant="blue" className="px-8">{client ? "Сохранить" : "Добавить"}</Button>
         </div>
       </div>
     </div>

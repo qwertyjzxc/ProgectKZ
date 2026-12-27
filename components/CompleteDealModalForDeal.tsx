@@ -99,7 +99,7 @@ export default function CompleteDealModalForDeal({
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Закрыть окно"><X className="size-5" /></Button>
         </header>
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-5 grid gap-4 lg:grid-cols-2 lg:items-start">
+          <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-4 grid content-start items-start gap-3 md:grid-cols-2">
           <section className="space-y-3 rounded-xl border bg-card p-4">
           <h3 className="text-base font-semibold">Объект сделки</h3>
           <DealObjectSelection category={dealCategory} selected={object} onSelect={setObject} disabled={loading} />

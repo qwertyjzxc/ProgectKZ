@@ -135,6 +135,7 @@ export default function CompleteDealModal({
   const [uploadingDocuments, setUploadingDocuments] = useState(false);
   const [completionDate, setCompletionDate] = useState(todayLocalISO());
   const isRental = category === "arenda";
+  const sideBySide = isRental && objects.length === 1;
   const completionLabel = isRental ? "Дата оформления" : "Дата завершения";
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -271,31 +272,29 @@ export default function CompleteDealModal({
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Закрыть окно завершения сделки"><X className="size-5" /></Button>
         </header>
         <form onSubmit={handleSubmit} inert={pickerOpen} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-5">
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
+          <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-4">
+          <div className={"grid gap-3 items-start " + (sideBySide ? "lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" : "grid-cols-1")}>
           <section className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-semibold">Объекты сделки{objects.length > 0 && <span className="ml-2 rounded-md bg-gray-100 px-2 py-0.5 text-xs tabular-nums text-gray-600">{objects.length}</span>}</h3>
               <Button size="sm" variant="blue" disabled={loading || objects.length >= 20} onClick={() => setPickerOpen(true)}><Plus className="size-4" />{objects.length ? "Добавить ещё" : "Выбрать объекты"}</Button>
             </div>
-            {!objects.length && <div className="rounded-xl border border-dashed bg-card px-5 py-9 text-center">
-              <Building2 className="mx-auto mb-3 size-8 text-gray-400" />
-              <p className="text-sm font-semibold text-gray-800">Объекты пока не выбраны</p>
-              <p className="mt-1 text-xs text-gray-500">Выберите один или несколько объектов для этой сделки.</p>
-            </div>}
+            {!objects.length && <p className="text-sm text-gray-500">Выберите один или несколько объектов для этой сделки.</p>}
+            <div className="grid items-start gap-3 empty:hidden lg:grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))]">
             {objects.map((entry, index) => <SelectedObjectFields key={entry.key} entry={entry} number={index + 1}
               category={category} disabled={loading}
               onChange={patch => setObjects(rows => rows.map(row => row.key === entry.key ? { ...row, ...patch } : row))}
               onRemove={() => setObjects(rows => rows.filter(row => row.key !== entry.key))} />)}
+            </div>
             {objects.length > 1 && <div className="flex flex-wrap justify-between gap-3 rounded-xl border bg-card px-3 py-2 text-sm">
               <span>Сумма сделок <b className="tabular-nums">{formatMoney(totalAmount)}</b></span>
               <span>Комиссия <b className="tabular-nums">{formatMoney(commissionNum)}</b></span>
             </div>}
           </section>
-          <div className="min-w-0 space-y-4">
-          <section className="space-y-4 rounded-xl border bg-card p-4">
+          <div className="min-w-0 space-y-3">
+          <section className="space-y-3 rounded-xl border bg-card p-4">
           <h3 className="text-base font-semibold">Договор и расчёты</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className={"grid grid-cols-1 sm:grid-cols-2 gap-3 " + (sideBySide ? "" : "lg:grid-cols-4")}>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Тип сделки</label>
               <p className="text-sm">{category === "prodaja" ? "Продажа" : "Аренда"}</p>

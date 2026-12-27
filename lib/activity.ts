@@ -186,7 +186,7 @@ type ActivityInput = {
   changes?: FieldChange[];
 };
 
-export async function logActivity(input: ActivityInput | ActivityInput[]) {
+export async function logActivity(input: ActivityInput | ActivityInput[], options?: { required: boolean }) {
   const entries = Array.isArray(input) ? input : [input];
   if (!entries.length) return;
   try {
@@ -205,14 +205,18 @@ export async function logActivity(input: ActivityInput | ActivityInput[]) {
     // Только журнал. Уведомления шлёт notifyAll (lib/notify.ts) — раньше здесь
     // была вторая рассылка по тем же событиям, и включившие настройку
     // получали по два уведомления на каждое изменение.
-    await serviceClient.from("client_activity").insert(entries.map(entry => ({
+    const { error } = await serviceClient.from("client_activity").insert(entries.map(entry => ({
       ...entry,
       changes: entry.changes || [],
       actor_id: user?.id || null,
       actor_name: actorName || "Сотрудник",
     })));
-  } catch {
-    // Журнал не должен ломать основную операцию
+    if (error) throw error;
+  } catch (error) {
+    console.error("[activity] Ошибка записи в журнал", error instanceof Error ? error.message :
+      (error as { code?: string })?.code ?? "unknown");
+    // Фоновая запись не отменяет успешно сохранённую карточку.
+    if (options?.required) throw new Error("Не удалось сохранить событие в журнале");
   }
 }
 
