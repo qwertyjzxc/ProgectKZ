@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/route-auth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseKrishaListingLink, type KrishaParams } from "@/lib/krisha-links";
-import { KRISHA_CATALOGUE_ACTIVE, isKrishaCatalogueStatus, type KrishaCatalogueStatus } from "@/lib/krisha-catalogue";
+import { KRISHA_CATALOGUE_ACTIVE, KRISHA_PAGE_SIZE, isKrishaCatalogueStatus, type KrishaCatalogueStatus } from "@/lib/krisha-catalogue";
 
 async function loadCatalogue(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
@@ -19,7 +19,9 @@ async function loadCatalogue(request: NextRequest) {
     owner: sp.get("owner")?.match(/^\d+$/)?.[0] || "",
   };
   const page = Math.max(1, Math.min(10_000, parseInt(sp.get("page") || "1", 10) || 1));
-  const saved = await loadFromDb(gate.supabase, params, page, (sp.get("q") || "").trim().slice(0, 2048), status);
+  const part = sp.get("part");
+  const saved = await loadFromDb(gate.supabase, params, page, (sp.get("q") || "").trim().slice(0, 2048), status,
+    part === "items" || part === "count" ? part : "full", request.signal);
   return saved
     ? NextResponse.json({ ...saved, source: "db" })
     : NextResponse.json({ error: "Не удалось загрузить сохранённые объявления" }, { status: 502 });
@@ -28,12 +30,15 @@ async function loadCatalogue(request: NextRequest) {
 export const GET = loadCatalogue;
 export const POST = loadCatalogue;
 
-const DB_PAGE_SIZE = 20;
-
-async function loadFromDb(supabase: SupabaseClient, params: KrishaParams, page: number, search: string, status: KrishaCatalogueStatus) {
+async function loadFromDb(supabase: SupabaseClient, params: KrishaParams, page: number, search: string,
+  status: KrishaCatalogueStatus, part: "items" | "count" | "full", signal: AbortSignal) {
   try {
-    const from = (page - 1) * DB_PAGE_SIZE;
-    let q = supabase.from("objects").select("*", { count: "exact" }).eq("is_active", KRISHA_CATALOGUE_ACTIVE[status]);
+    const from = (page - 1) * KRISHA_PAGE_SIZE;
+    // The list and the exact count must use identical filters under the caller's RLS.
+    // Keep the original combined response for existing API clients.
+    let q = supabase.from("objects").select(part === "count" ? "id" : "*",
+      part === "items" ? {} : { count: "exact", head: part === "count" })
+      .eq("is_active", KRISHA_CATALOGUE_ACTIVE[status]);
     if (params.dealType) q = q.eq("deal_type", params.dealType);
     if (params.propType) q = q.eq("prop_type", params.propType);
     const district = (params.district || "").trim().replace(/[%_,()\\]/g, " ");
@@ -52,17 +57,28 @@ async function loadFromDb(supabase: SupabaseClient, params: KrishaParams, page: 
     } else if (term) {
       q = q.or(`title.ilike."%${term}%",address.ilike."%${term}%"`);
     }
+    if (part === "count") {
+      const { count, error } = await q.abortSignal(signal);
+      return error || count === null ? null : { total: count };
+    }
+    if (part === "items") q = q.abortSignal(signal);
     if (status !== "saved") q = q.order("removed_at", { ascending: false, nullsFirst: false });
     const { data, count, error } = await q
       .order(status === "saved" ? "created_at" : "last_seen_at", { ascending: false, nullsFirst: false })
       .order("id", { ascending: false })
-      .range(from, from + DB_PAGE_SIZE - 1);
+      .range(from, from + KRISHA_PAGE_SIZE - (part === "items" ? 0 : 1));
+    if (part === "items" && page > 1 && error?.code === "PGRST103") {
+      return { items: [], page, hasNext: false };
+    }
     if (error || !data) return null;
+    if (part === "items") {
+      return { items: data.slice(0, KRISHA_PAGE_SIZE), page, hasNext: data.length > KRISHA_PAGE_SIZE };
+    }
     return {
       items: data,
       total: count ?? 0,
       page,
-      totalPages: Math.max(1, Math.ceil((count ?? 0) / DB_PAGE_SIZE)),
+      totalPages: Math.max(1, Math.ceil((count ?? 0) / KRISHA_PAGE_SIZE)),
       syncedAt: null,
     };
   } catch {

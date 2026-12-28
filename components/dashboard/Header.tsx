@@ -1,7 +1,7 @@
 "use client";
 import { useOpenLinkedCard } from "@/components/LinkedCardNavigation";
 import { menuSurface } from "@/components/ui/popover";
-import { useState, useEffect, useCallback, type Dispatch, type SetStateAction } from "react";
+import { useState, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, X, Shield, Settings, LogOut, UserCog, Menu } from "lucide-react";
 import ThemeToggle from "@/components/dashboard/ThemeToggle";
@@ -51,7 +51,6 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
         available = result.available !== false;
         if (result.created > 0 && !controller.signal.aborted) {
           window.dispatchEvent(new Event("notifications-updated"));
-          window.dispatchEvent(new Event("match-alerts-created"));
         }
       } catch {
         // При потере связи следующая попытка использует последний сохранённый снимок.
@@ -72,113 +71,74 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [taskModal, setTaskModal] = useState<number | null>(null);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-
-  const fetchUnread = useCallback((signal?: AbortSignal) => {
-    if (!profileId) return;
-    fetch("/api/notifications?profile_id=" + profileId + "&count=1", { signal })
-      .then(res => res.json())
-      .then(data => {
-        if (!signal?.aborted && typeof data?.unread === "number") setUnreadCount(data.unread);
-      })
-      .catch(() => {});
-  }, [profileId, setUnreadCount]);
-
-  const fetchNotifications = useCallback((signal?: AbortSignal) => {
-    if (!profileId) return;
-    fetch("/api/notifications?profile_id=" + profileId, { signal })
-      .then(res => res.json())
-      .then(data => {
-        if (!signal?.aborted && Array.isArray(data)) setNotifications(data);
-      })
-      .catch(() => {});
-  }, [profileId]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const refreshCount = () => { if (!document.hidden) fetchUnread(controller.signal); };
-    document.addEventListener("visibilitychange", refreshCount);
-    refreshCount();
-    const timer = setInterval(refreshCount, 60000);
-    window.addEventListener("notifications-updated", refreshCount);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-      window.removeEventListener("notifications-updated", refreshCount);
-      document.removeEventListener("visibilitychange", refreshCount);
-    };
-  }, [fetchUnread]);
-
-  useEffect(() => {
-    if (!showNotifications) return;
-    const controller = new AbortController();
-    const refreshList = () => { if (!document.hidden) fetchNotifications(controller.signal); };
-    document.addEventListener("visibilitychange", refreshList);
-    refreshList();
-    const timer = setInterval(refreshList, 60000);
-    window.addEventListener("match-alerts-created", refreshList);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-      window.removeEventListener("match-alerts-created", refreshList);
-      document.removeEventListener("visibilitychange", refreshList);
-    };
-  }, [fetchNotifications, showNotifications]);
-
-  const refreshNotifications = () => { fetchNotifications(); fetchUnread(); };
-
-  const markAsRead = async (id: number) => {
-    // Оптимистично: список и бейдж обновляются мгновенно, сервер догоняет фоном
-    const wasUnread = notifications.some(n => n.id === id && !n.is_read);
-    setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
-    if (wasUnread) {
-      setUnreadCount(c => Math.max(0, c - 1));
-    }
-    try {
-      const res = await fetch("/api/notifications", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
-      if (!res.ok) throw new Error("Ошибка");
-    } catch {
-      refreshNotifications();
-    }
-  };
-
-  const markAllAsRead = async () => {
-    if (!currentProfile?.id) return;
-    setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
-    setUnreadCount(0);
-    try {
-      const res = await fetch("/api/notifications", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mark_all: true, profile_id: currentProfile.id }) });
-      if (!res.ok) throw new Error("Ошибка");
-    } catch {
-      refreshNotifications();
-    }
-  };
-
-  const removeNotification = async (id: number) => {
-    const wasUnread = notifications.some(n => n.id === id && !n.is_read);
-    setNotifications(prev => prev.filter(n => n.id !== id));
-    if (wasUnread) {
-      setUnreadCount(c => Math.max(0, c - 1));
-    }
-    try {
-      const res = await fetch("/api/notifications", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
-      if (!res.ok) throw new Error("Ошибка");
-    } catch {
-      refreshNotifications();
-    }
-  };
-
+  const [preview, setPreview] = useState<{ profile: number; rows: Notification[]; total: number } | null>(null);
+  const inbox = preview?.profile === profileId ? preview : null;
+  const notifications = inbox?.rows ?? [];
+  const [loadError, setLoadError] = useState(false);
+  const [writeError, setWriteError] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
-  const removeAllNotifications = async () => {
-    if (!currentProfile?.id) return;
-    setConfirmClear(false);
-    setNotifications([]);
-    setUnreadCount(0);
+  const [removeId, setRemoveId] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const writes = useRef(new Set<number | "all">());
+
+  useEffect(() => {
+    if (!profileId) return;
+    let request: AbortController | undefined;
+    const refresh = async () => {
+      if (document.hidden) return;
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
+      try {
+        const query = showNotifications ? "&page=1&preview=1" : "&count=1";
+        const response = await fetch("/api/notifications?profile_id=" + profileId + query, { signal });
+        const data = await response.json();
+        if (signal.aborted) return;
+        if (!response.ok || typeof data.unread !== "number") throw new Error();
+        if (showNotifications) {
+          if (!Array.isArray(data.rows)) throw new Error();
+          setPreview({ profile: profileId, rows: data.rows, total: data.total });
+          setLoadError(false);
+        }
+        setUnreadCount(data.unread);
+      } catch {
+        if (!signal.aborted && showNotifications) setLoadError(true);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("notifications-updated", refresh);
+    return () => {
+      request?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("notifications-updated", refresh);
+    };
+  }, [profileId, showNotifications, setUnreadCount]);
+
+  const changeNotification = async (method: "PUT" | "DELETE", id?: number) => {
+    const key = id ?? "all";
+    if (!profileId || writes.current.has(key) || writes.current.has("all") || (key === "all" && writes.current.size)) return;
+    writes.current.add(key);
+    setSaving(true);
+    setWriteError("");
     try {
-      const res = await fetch("/api/notifications", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ all: true, profile_id: currentProfile.id }) });
-      if (!res.ok) throw new Error("Ошибка");
+      const body = id !== undefined ? { id } : method === "PUT"
+        ? { mark_all: true, profile_id: profileId }
+        : { all: true, profile_id: profileId };
+      const response = await fetch("/api/notifications", {
+        method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error();
     } catch {
-      refreshNotifications();
+      setWriteError(method === "PUT" ? "Не удалось отметить уведомления" : "Не удалось удалить уведомления");
+    } finally {
+      writes.current.delete(key);
+      if (!writes.current.size) {
+        setSaving(false);
+        window.dispatchEvent(new Event("notifications-updated"));
+      }
     }
   };
 
@@ -187,7 +147,7 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
   // - type "activity" (действие сотрудника) — в журнал с раскрытой веткой;
   // - остальное (сущность: клиент/сделка/объект) — прямо в её карточку.
   const openNotification = (n: Notification) => {
-    if (!n.is_read) void markAsRead(n.id);
+    if (!n.is_read) void changeNotification("PUT", n.id);
     if (n.related_to === "/tasks" && n.related_id) {
       if (!openLinkedCard("/tasks?view=" + n.related_id)) setTaskModal(n.related_id);
       return;
@@ -242,7 +202,7 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
         {/* Notifications */}
         <div className="relative">
           <button
-            onClick={() => setShowNotifications(open => !open)}
+            onClick={() => { setShowNotifications(open => !open); setPreview(null); setLoadError(false); setWriteError(""); }}
             aria-label="Уведомления"
             aria-expanded={showNotifications}
             className="relative p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
@@ -264,8 +224,8 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={markAllAsRead}
-                      disabled={unreadCount === 0}
+                      onClick={() => void changeNotification("PUT")}
+                      disabled={saving || !inbox || loadError || unreadCount === 0}
                       title={unreadCount === 0 ? "Непрочитанных нет" : "Отметить все как прочитанные"}
                       className={
                         "px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap " +
@@ -279,6 +239,7 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
                     {notifications.length > 0 && (
                       <button
                         type="button"
+                        disabled={saving || loadError}
                         onClick={() => setConfirmClear(true)}
                         title="Удалить все уведомления"
                         className="px-2.5 py-1 rounded-lg text-xs font-medium border border-gray-200 text-gray-500 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors whitespace-nowrap"
@@ -289,7 +250,12 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
                   </div>
                 </div>
 
-                {notifications.length === 0 && (
+                {writeError && <p role="alert" className="p-2 text-sm text-red-600">{writeError}</p>}
+                {loadError ? (
+                  <p role="alert" className="p-2 text-sm text-red-600">Не удалось загрузить уведомления. <button className="underline" onClick={() => window.dispatchEvent(new Event("notifications-updated"))}>Повторить</button></p>
+                ) : !inbox ? (
+                  <p role="status" className="p-3 text-sm text-gray-500">Загрузка…</p>
+                ) : notifications.length === 0 && (
                   <div className="py-10 text-center text-gray-400 text-sm">
                     <Bell className="w-8 h-8 mx-auto mb-2 opacity-30" />
                     <p>Уведомлений пока нет</p>
@@ -316,7 +282,8 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
                       <button
                         type="button"
                         title="Удалить уведомление"
-                        onClick={e => { e.stopPropagation(); removeNotification(n.id); }}
+                        disabled={saving || loadError}
+                        onClick={e => { e.stopPropagation(); setRemoveId(n.id); }}
                         className="p-1 rounded-md text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100"
                       >
                         <X className="w-3.5 h-3.5" />
@@ -330,7 +297,7 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
                     onClick={() => { setShowNotifications(false); router.push("/notifications"); }}
                     className="w-full text-center text-sm text-blue-600 hover:text-blue-800 font-medium py-2.5 border-t mt-1"
                   >
-                    Показать все ({notifications.length})
+                    Показать все ({inbox?.total})
                   </button>
                 )}
               </div>
@@ -407,14 +374,16 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
       </div>
 
       {taskModal && <TaskModal key={taskModal} taskId={taskModal} onClose={() => setTaskModal(null)} />}
+      <ConfirmDialog open={removeId !== null} title="Удаление уведомления" message="Удалить это уведомление?"
+        onCancel={() => setRemoveId(null)} onConfirm={() => { if (removeId !== null) void changeNotification("DELETE", removeId); setRemoveId(null); }} />
       <ConfirmDialog
         open={confirmClear}
         title="Удаление уведомлений"
-        message="Удалить все уведомления?"
+        message={"Удалить все уведомления (" + inbox?.total + ") со всех страниц?"}
         hint="Действие необратимо."
         confirmLabel="Удалить"
         cancelLabel="Отмена"
-        onConfirm={removeAllNotifications}
+        onConfirm={() => { setConfirmClear(false); void changeNotification("DELETE"); }}
         onCancel={() => setConfirmClear(false)}
       />
     </header>

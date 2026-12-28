@@ -45,13 +45,17 @@ function monthKeyTs(ts: number): string {
 }
 
 // Начало месяца (y, m0) по Алма-Ате в UTC-миллисекундах. m0 может выходить за 0..11.
+const monthFormatter = new Intl.DateTimeFormat("ru-RU", {
+  month: "short", year: "2-digit", timeZone: "UTC",
+});
+
 type Bucket = { key: string; label: string; revenue: number; count: number };
 
 function bucketAt(y: number, m0: number): Bucket {
   const d = new Date(Date.UTC(y, m0, 1));
   return {
     key: d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0"),
-    label: d.toLocaleDateString("ru-RU", { month: "short", year: "2-digit", timeZone: "UTC" }),
+    label: monthFormatter.format(d),
     revenue: 0,
     count: 0,
   };
@@ -63,7 +67,7 @@ function bucketAt(y: number, m0: number): Bucket {
 type Client = Awaited<ReturnType<typeof createClient>>;
 
 async function fetchAllRows<T>(
-  supabase: Client, table: string, columns: string, optional: string[] = [],
+  supabase: Client, signal: AbortSignal, table: string, columns: string, optional: string[] = [],
   period?: { from: number | null; to: number | null }
 ): Promise<T[]> {
   const pageSize = 1000;
@@ -71,6 +75,7 @@ async function fetchAllRows<T>(
   const fields = columns.split(",");
   let total: number | null = null;
   while (true) {
+    signal.throwIfAborted();
     const source = period ? "crm_report_" + table : table;
     const query = supabase.from(source).select(fields.join(","), rows.length ? {} : { count: "exact" });
     if (period?.from != null) query.gte("report_at", new Date(period.from).toISOString());
@@ -105,7 +110,7 @@ interface Contact {
 }
 
 // Если версия crm_insights устарела, считаем конверсию по тем же связям, что и в отчёте v2.
-async function fallbackConversion(supabase: Client, direction: string | null, from: number | null, to: number | null,
+async function fallbackConversion(supabase: Client, signal: AbortSignal, direction: string | null, from: number | null, to: number | null,
   closed: Array<RawDeal & { reportAt: number }>) {
   const latest = new Map<string, number>();
   for (const deal of closed) {
@@ -119,7 +124,7 @@ async function fallbackConversion(supabase: Client, direction: string | null, fr
   const types = new Set(["Квартира", "Квартиры", "Дом", "Дома", "Земля", "Помещение", "Помещения"]);
   const totals = { new: 0, converted: 0 };
   for (const table of tables) {
-    const contacts = await fetchAllRows<Contact>(supabase, table, "id,date,created_at,type,archived_at", ["archived_at"]);
+    const contacts = await fetchAllRows<Contact>(supabase, signal, table, "id,date,created_at,type,archived_at", ["archived_at"]);
     for (const contact of contacts) {
       if (contact.archived_at || !types.has(contact.type)) continue;
       const at = dealReportingTime(contact.date, contact.created_at);
@@ -130,6 +135,35 @@ async function fallbackConversion(supabase: Client, direction: string | null, fr
     }
   }
   return totals;
+}
+
+// Категория с нормализацией legacy (prodaja -> pokupka), пусто остаётся "—"
+const normCat = (d: RawDeal): string => dealReportingDirection(d.category, d.client_table) ?? "—";
+
+// В актуальном отчёте доли участников и исторические имена уже рассчитаны на сервере БД.
+function fallbackBrokerBreakdown(closed: RawDeal[]) {
+  const brokerCategories = new Map<string, Map<string, { revenue: number; count: number }>>();
+  for (const deal of closed) {
+    const category = normCat(deal);
+    for (const share of creditShares(dealCommission(deal), deal.broker || "", deal.commission_split)) {
+      const categories = brokerCategories.get(share.name) ?? new Map<string, { revenue: number; count: number }>();
+      const current = categories.get(category) ?? { revenue: 0, count: 0 };
+      current.revenue += share.amount;
+      current.count += 1;
+      categories.set(category, current);
+      brokerCategories.set(share.name, categories);
+    }
+  }
+  return [...brokerCategories.entries()]
+    .map(([broker, categories]) => {
+      const rows = [...categories].map(([category, values]) => ({ category, ...values }));
+      return {
+        brokerKey: broker, broker, rows,
+        revenue: rows.reduce((total, row) => total + row.revenue, 0),
+        count: rows.reduce((total, row) => total + row.count, 0),
+      };
+    })
+    .sort((a, b) => b.revenue - a.revenue);
 }
 
 function median(sorted: number[]): number {
@@ -183,19 +217,20 @@ export async function GET(request: NextRequest) {
     p_from: rangeStart == null ? null : new Date(rangeStart).toISOString(),
     p_to: endTs == null ? null : new Date(endTs).toISOString(),
     p_category: direction,
-  }).abortSignal(AbortSignal.timeout(12000));
+  }).abortSignal(AbortSignal.any([request.signal, AbortSignal.timeout(12000)]));
 
   const all: Array<RawDeal & { typeLabel: string; reportAt: number }> = [];
   // Параллельно: таблицы независимы, последовательные await-ы утраивали латентность
   const [perTable, insightResult] = await Promise.all([Promise.all(
     TABLES.map(async t => ({
       t,
-      rows: await fetchAllRows<RawDeal>(supabase, t.table,
+      rows: await fetchAllRows<RawDeal>(supabase, request.signal, t.table,
         "id,amount,commission,expenses,commission_split,completed,category,client_table,client_id,completion_date,created_at,broker,type",
         ["expenses", "commission_split", "client_table", "client_id", "completion_date", "type"],
         rangeStart == null && endTs == null ? undefined : { from: rangeStart, to: endTs })
     }))
   ).catch((e: Error) => ({ error: e.message })), insightsRequest]);
+  if (request.signal.aborted) return new NextResponse(null, { status: 499 });
   if ("error" in perTable) {
     console.error("[analytics] deals", perTable.error);
     return NextResponse.json({ error: "Не удалось загрузить журнал сделок" }, { status: 500 });
@@ -269,9 +304,6 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // Категория с нормализацией legacy (prodaja -> pokupka), пусто остаётся "—"
-  const normCat = (d: RawDeal): string => dealReportingDirection(d.category, d.client_table) ?? "—";
-
   // По категориям
   const catMap = new Map<string, { revenue: number; count: number }>();
   for (const d of closed) {
@@ -293,39 +325,18 @@ export async function GET(request: NextRequest) {
   }
   const byType = [...typeMap.entries()].map(([type, v]) => ({ type, ...v }));
 
-  const brokerCategories = new Map<string, Map<string, { revenue: number; count: number }>>();
-  for (const deal of closed) {
-    const category = normCat(deal);
-    for (const share of creditShares(dealCommission(deal), deal.broker || "", deal.commission_split)) {
-      const categories = brokerCategories.get(share.name) ?? new Map<string, { revenue: number; count: number }>();
-      const current = categories.get(category) ?? { revenue: 0, count: 0 };
-      current.revenue += share.amount;
-      current.count += 1;
-      categories.set(category, current);
-      brokerCategories.set(share.name, categories);
-    }
-  }
-  const byBrokerCategory = [...brokerCategories.entries()]
-    .map(([broker, categories]) => {
-      const rows = [...categories].map(([category, values]) => ({ category, ...values }));
-      return {
-        brokerKey: broker, broker, rows,
-        revenue: rows.reduce((total, row) => total + row.revenue, 0),
-        count: rows.reduce((total, row) => total + row.count, 0),
-      };
-    })
-    .sort((a, b) => b.revenue - a.revenue);
   const { data: rawInsights, error: insightsError } = insightResult;
   if (insightsError) console.error("[analytics] insights", insightsError.message);
   const insights = rawInsights?.reportVersion === 2 && rawInsights.clients && rawInsights.rentals &&
     rawInsights.tasks && rawInsights.viewings && rawInsights.priceChanges &&
     ["staff", "sources", "funnel", "propertySources", "propertyTypes", "districts", "workload", "reasons"]
       .every(key => Array.isArray(rawInsights[key])) ? rawInsights : null;
-  const conversion = insights?.clients ?? await fallbackConversion(supabase, direction, rangeStart, endTs, closed)
+  const conversion = insights?.clients ?? await fallbackConversion(supabase, request.signal, direction, rangeStart, endTs, closed)
     .catch(error => {
-      console.error("[analytics] clients", error);
+      if (!request.signal.aborted) console.error("[analytics] clients", error);
       return null;
     });
+  if (request.signal.aborted) return new NextResponse(null, { status: 499 });
   const tracked = closed.filter(deal => deal.expenses != null);
   const expenses = tracked.reduce((sum, deal) => sum + toNumber(deal.expenses), 0);
   const finance = {
@@ -336,9 +347,9 @@ export async function GET(request: NextRequest) {
     expenses: tracked.length ? expenses : null,
     profit: tracked.length ? tracked.reduce((sum, deal) => sum + dealCommission(deal), 0) - expenses : null,
   };
-  const brokerBreakdown: typeof byBrokerCategory = insights && Array.isArray(insights.brokerBreakdown) && (insights.brokerBreakdown.length || !closed.length)
+  const brokerBreakdown: ReturnType<typeof fallbackBrokerBreakdown> = insights && Array.isArray(insights.brokerBreakdown) && (insights.brokerBreakdown.length || !closed.length)
     ? rawInsights.brokerBreakdown
-    : byBrokerCategory;
+    : fallbackBrokerBreakdown(closed);
   const topBrokers = brokerBreakdown.filter(broker => broker.brokerKey !== "unassigned").slice(0, 8)
     .map(({ brokerKey, broker, revenue, count }) => ({ brokerKey, broker, revenue, count }));
 

@@ -85,6 +85,9 @@ CRON_SECRET=                 # Bearer-секрет для /api/cleanup, /api/pin
 22. [Отдельный архив клиентов](supabase-crm-client-archive.sql) добавляет выборку архивных карточек и исключает их из общего поиска. Примените после supabase-crm-upgrade.sql и supabase-crm-client-preferences.sql. Вернуть запись с сохранением статуса может администратор.
 23. [Постраничная загрузка задач](supabase-crm-task-page.sql) добавляет серверные фильтры, счётчики и обновление изменённых строк. Примените после supabase-crm-upgrade.sql и supabase-task-integrity.sql. До установки используется прежняя загрузка задач.
 
+24. [Ускорение аналитики](supabase-crm-insights-speed.sql) обновляет crm_insights после supabase-crm-dual-property-offers.sql и supabase-crm-performance.sql.
+25. [Индексы каталога Krisha](supabase-krisha-catalogue-speed.sql) ускоряют сортировку сохранённых и снятых объявлений. Примените после supabase-crm-upgrade.sql.
+
 История отдельных миграций и разовых исправлений доступна в Git до коммита
 `60b78c1` включительно. Актуальные файлы рассчитаны на применение в описанном порядке.
 

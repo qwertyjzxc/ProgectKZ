@@ -10,6 +10,7 @@ import {
   Percent, Briefcase, Users,
 } from "lucide-react";
 import { RevenueChart, Donut, type MonthPoint } from "@/components/AnalyticsCharts";
+import { orderedDays } from "@/lib/analytics-date";
 import { formatMoney } from "@/lib/format";
 import { useProfile } from "@/lib/profile-context";
 import DatePicker from "@/components/DatePicker";
@@ -141,8 +142,9 @@ function AnalyticsContent() {
 
   const pickDate = (which: "from" | "to", v: string) => {
     if (v === (which === "from" ? dateFrom : dateTo)) return;
-    if (which === "from") setDateFrom(v);
-    else setDateTo(v);
+    const [from, to] = orderedDays(which === "from" ? v : dateFrom, which === "to" ? v : dateTo);
+    setDateFrom(from);
+    setDateTo(to);
     setLoading(true);
   };
 

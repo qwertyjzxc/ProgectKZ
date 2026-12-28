@@ -1,7 +1,7 @@
 "use client";
 
 import { useOpenLinkedCard } from "@/components/LinkedCardNavigation";
-import { useState, useRef, useEffect, useCallback, Suspense } from "react";
+import { useState, useRef, useEffect, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Bell, X, Loader2, Trash2 } from "lucide-react";
@@ -48,97 +48,89 @@ function Inbox({ profileId }: { profileId: number }) {
   const [taskModal, setTaskModal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const navigation = useRef(0);
+  const pending = useRef(new Set<string>());
+  const [saving, setSaving] = useState(false);
 
-  const request = useRef<AbortController | null>(null);
-  const fetchAll = useCallback(async () => {
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    const { signal } = controller;
-    try {
-      const res = await fetch("/api/notifications?profile_id=" + profileId + "&page=" + page, { signal });
-      const data = await res.json();
-      if (signal.aborted) return;
-      if (!res.ok) throw new Error((data.error as string) || "Не удалось загрузить уведомления");
-      const last = Math.max(1, Math.ceil(data.total / data.size));
-      setTotal(data.total);
-      setPages(last);
-      setUnread(data.unread);
-      if (page > last) { setPage(last); return; }
-      setNotifications(data.rows);
-      setError("");
-    } catch (err) {
-      if (signal.aborted) return;
-      setError(err instanceof Error ? err.message : "Не удалось загрузить уведомления");
-    } finally {
-      if (!signal.aborted) setLoading(false);
-    }
-  }, [profileId, page]);
+  // A late write invalidates the inbox. Only this effect decides which page to fetch.
+  useEffect(() => {
+    const refresh = () => setRevision(value => value + 1);
+    window.addEventListener("notifications-updated", refresh);
+    return () => window.removeEventListener("notifications-updated", refresh);
+  }, []);
 
   useEffect(() => {
-    const start = setTimeout(fetchAll, 0);
-    window.addEventListener("match-alerts-created", fetchAll);
-    return () => { clearTimeout(start); request.current?.abort(); window.removeEventListener("match-alerts-created", fetchAll); };
-  }, [fetchAll]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const generation = navigation.current;
+    const start = window.setTimeout(async () => {
+      try {
+        const res = await fetch("/api/notifications?profile_id=" + profileId + "&page=" + page, { signal });
+        const data = await res.json();
+        if (signal.aborted || generation !== navigation.current) return;
+        if (!res.ok || !Array.isArray(data.rows)) throw new Error();
+        const last = Math.max(1, Math.ceil(data.total / data.size));
+        if (page > last) {
+          navigation.current++;
+          setLoading(true);
+          setPage(last);
+          return;
+        }
+        setTotal(data.total);
+        setPages(last);
+        setUnread(data.unread);
+        setNotifications(data.rows);
+        setError("");
+        setLoading(false);
+      } catch {
+        if (signal.aborted || generation !== navigation.current) return;
+        setError("Не удалось загрузить уведомления");
+        setLoading(false);
+      }
+    }, 0);
+    return () => { clearTimeout(start); controller.abort(); };
+  }, [profileId, page, revision]);
 
-  const changePage = (next: number) => { setLoading(true); setPage(next); };
-
-  const markAsRead = async (id: number) => {
-    setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
-    try {
-      const res = await fetch("/api/notifications", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
-      if (!res.ok) throw new Error("Не удалось отметить уведомление");
-      window.dispatchEvent(new Event("notifications-updated"));
-      void fetchAll();
-    } catch (error) {
-      request.current?.abort();
-      setError(error instanceof Error ? error.message : "Ошибка обновления");
-    }
+  const changePage = (next: number) => {
+    navigation.current++;
+    setLoading(true);
+    setActionError("");
+    setPage(next);
   };
 
-  const markAllAsRead = async () => {
-    setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+  const mutate = async (method: "PUT" | "DELETE", id?: number) => {
+    const key = id === undefined ? "all" : String(id);
+    if (pending.current.has(key) || pending.current.has("all") || (id === undefined && pending.current.size)) return;
+    const generation = navigation.current;
+    pending.current.add(key);
+    setSaving(true);
+    setActionError("");
+    const body = id !== undefined ? { id } : method === "PUT"
+      ? { mark_all: true, profile_id: profileId }
+      : { all: true, profile_id: profileId };
     try {
-      const res = await fetch("/api/notifications", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mark_all: true, profile_id: profileId }) });
-      if (!res.ok) throw new Error("Не удалось отметить уведомления");
-      window.dispatchEvent(new Event("notifications-updated"));
-      void fetchAll();
-    } catch (error) {
-      request.current?.abort();
-      setError(error instanceof Error ? error.message : "Ошибка обновления");
-    }
-  };
-
-  const removeOne = async (id: number) => {
-    setNotifications(prev => prev.filter(n => n.id !== id));
-    try {
-      const res = await fetch("/api/notifications", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
-      if (!res.ok) throw new Error("Не удалось удалить уведомление");
-      window.dispatchEvent(new Event("notifications-updated"));
-      void fetchAll();
-    } catch (error) {
-      request.current?.abort();
-      setError(error instanceof Error ? error.message : "Ошибка обновления");
+      const res = await fetch("/api/notifications", {
+        method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error();
+    } catch {
+      if (generation === navigation.current) {
+        setActionError(method === "PUT" ? "Не удалось отметить прочитанным" : "Не удалось удалить уведомления");
+      }
+    } finally {
+      pending.current.delete(key);
+      if (!pending.current.size) {
+        setSaving(false);
+        window.dispatchEvent(new Event("notifications-updated"));
+      }
     }
   };
 
   const [confirmClear, setConfirmClear] = useState(false);
-  const removeAll = async () => {
-    setConfirmClear(false);
-    setNotifications([]);
-    try {
-      const res = await fetch("/api/notifications", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ all: true, profile_id: profileId }) });
-      if (!res.ok) throw new Error("Не удалось удалить уведомления");
-      window.dispatchEvent(new Event("notifications-updated"));
-      void fetchAll();
-    } catch (error) {
-      request.current?.abort();
-      setError(error instanceof Error ? error.message : "Ошибка обновления");
-    }
-  };
-
   const openOne = (n: Notification) => {
-    if (!n.is_read) void markAsRead(n.id);
+    if (!n.is_read) void mutate("PUT", n.id);
     if (n.related_to === "/tasks" && n.related_id) {
       if (!openLinkedCard("/tasks?view=" + n.related_id)) setTaskModal(n.related_id);
       return;
@@ -159,21 +151,22 @@ function Inbox({ profileId }: { profileId: number }) {
             <Bell className="w-6 h-6 text-blue-600" />Уведомления
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            {loading ? "Загрузка…" : total === 0 ? "Пока пусто" : `Всего ${total}` + (unread > 0 ? ` · непрочитанных: ${unread}` : "")}
+            {loading ? "Загрузка…" : error ? "" : total === 0 ? "Пока пусто" : `Всего ${total}` + (unread > 0 ? ` · непрочитанных: ${unread}` : "")}
           </p>
         </div>
         {!error && !loading && total > 0 && (
           <div className="flex flex-wrap gap-2">
-            <Button variant="blue" onClick={markAllAsRead} disabled={unread === 0}>
+            <Button variant="blue" onClick={() => void mutate("PUT")} disabled={saving || unread === 0}>
               Прочитать все
             </Button>
-            <Button variant="outline" className="text-red-600 hover:text-red-700" onClick={() => setConfirmClear(true)}>
+            <Button variant="outline" className="text-red-600 hover:text-red-700" disabled={saving} onClick={() => setConfirmClear(true)}>
               <Trash2 />Удалить все
             </Button>
           </div>
         )}
       </div>
 
+      {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
       {loading ? (
         <div className="crm-panel flex items-center justify-center p-12 text-gray-400">
           <Loader2 className="w-6 h-6 animate-spin mr-2" />Загрузка…
@@ -183,7 +176,7 @@ function Inbox({ profileId }: { profileId: number }) {
           <span>Ошибка: {error}</span>
           <button
             type="button"
-            onClick={() => { setLoading(true); fetchAll(); }}
+            onClick={() => { setLoading(true); setRevision(value => value + 1); }}
             className="text-sm font-medium text-red-700 hover:text-red-900 border border-red-200 rounded-lg px-3 py-1.5 bg-white hover:bg-red-50 shrink-0"
           >
             Повторить
@@ -213,6 +206,7 @@ function Inbox({ profileId }: { profileId: number }) {
               <button
                 type="button"
                 title="Удалить уведомление"
+                disabled={saving}
                 onClick={e => { e.stopPropagation(); setRemoveId(n.id); }}
                 className="p-1.5 rounded-md text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0"
               >
@@ -229,7 +223,7 @@ function Inbox({ profileId }: { profileId: number }) {
         <Button size="sm" variant="outline" disabled={page === pages} onClick={() => changePage(page + 1)}>Далее</Button>
       </div>}
       <ConfirmDialog open={removeId !== null} title="Удаление уведомления" message="Удалить это уведомление?"
-        onCancel={() => setRemoveId(null)} onConfirm={() => { if (removeId !== null) void removeOne(removeId); setRemoveId(null); }} />
+        onCancel={() => setRemoveId(null)} onConfirm={() => { if (removeId !== null) void mutate("DELETE", removeId); setRemoveId(null); }} />
       {taskModal && <TaskModal key={taskModal} taskId={taskModal} onClose={() => setTaskModal(null)} />}
       <ConfirmDialog
         open={confirmClear}
@@ -238,7 +232,7 @@ function Inbox({ profileId }: { profileId: number }) {
         hint="Действие необратимо."
         confirmLabel="Удалить"
         cancelLabel="Отмена"
-        onConfirm={removeAll}
+        onConfirm={() => { setConfirmClear(false); void mutate("DELETE"); }}
         onCancel={() => setConfirmClear(false)}
       />
     </div>

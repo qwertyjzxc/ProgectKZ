@@ -24,7 +24,7 @@ const CompleteDealModalForDealDyn = dynamic(() => import("@/components/CompleteD
 import MoneyInput from "@/components/MoneyInput";
 import { TableBroker, TableContact, TableWhatsApp } from "@/components/ui/table-people";
 import { formatDateOnly, todayRuAlmaty, toISODate } from "@/lib/format";
-import { dealReportingTime } from "@/lib/analytics-date";
+import { dealReportingTime, orderedDays } from "@/lib/analytics-date";
 import { rentalStatus, RENTAL_STATUS_LABELS } from "@/lib/rental-period";
 import { type Deal, type DealFormValues, DEAL_TABLE_MAP, normalizeDealCategory, defaultAreaUnit, isClosedDeal } from "@/lib/deal-types";
 import { useProfile } from "@/lib/profile-context";
@@ -118,6 +118,11 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   const [filterAmountMax, setFilterAmountMax] = useState("");
   const [filterDateFrom, setFilterDateFrom] = useState("");
   const [filterDateTo, setFilterDateTo] = useState("");
+  const pickDate = (from: string, to: string) => {
+    const [start, end] = orderedDays(from, to);
+    setFilterDateFrom(start);
+    setFilterDateTo(end);
+  };
   const [filterRentalEndingSoon, setFilterRentalEndingSoon] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [districtOptions, setDistrictOptions] = useState<string[]>(SHYMKENT_DISTRICTS);
@@ -433,9 +438,9 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
             <div>
               <label className="text-xs text-gray-500 mb-1 block">{category === "arenda" ? "Дата оформления" : "Дата завершения"}</label>
               <div className="flex items-center gap-2">
-                <DatePicker aria-label="Дата завершения от" value={filterDateFrom} onChange={setFilterDateFrom} placeholder="От" />
+                <DatePicker aria-label="Дата завершения от" value={filterDateFrom} onChange={value => pickDate(value, filterDateTo)} placeholder="От" />
                 <span className="text-xs text-gray-400">—</span>
-                <DatePicker aria-label="Дата завершения до" value={filterDateTo} onChange={setFilterDateTo} placeholder="До" />
+                <DatePicker aria-label="Дата завершения до" value={filterDateTo} onChange={value => pickDate(filterDateFrom, value)} placeholder="До" />
               </div>
             </div>
           </div>

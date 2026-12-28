@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import {
@@ -23,7 +23,7 @@ import { Select, SelectOption } from "@/components/ui/select";
 import { formatMoney } from "@/lib/format";
 import { OWN_KRISHA_PROFILE_ID } from "@/lib/krisha-filters";
 import { krishaListingUrl } from "@/lib/krisha-links";
-import { KRISHA_CATALOGUE_LABELS, krishaCatalogueStatus, type KrishaCatalogueStatus } from "@/lib/krisha-catalogue";
+import { KRISHA_CATALOGUE_LABELS, KRISHA_PAGE_SIZE, krishaCatalogueStatus, type KrishaCatalogueStatus } from "@/lib/krisha-catalogue";
 import { useProfile } from "@/lib/profile-context";
 import { cn } from "@/lib/utils";
 
@@ -31,11 +31,18 @@ const AssignTaskModal = dynamic(() => import("@/components/AssignTaskModal"), { 
 
 type Catalogue = {
   items: KrishaObject[];
-  total: number;
-  totalPages: number;
+  hasNext: boolean;
+  key: string;
 };
 
-const emptyCatalogue: Catalogue = { items: [], total: 0, totalPages: 1 };
+const emptyCatalogue: Catalogue = { items: [], hasNext: false, key: "" };
+
+async function countListings(filters: string, signal: AbortSignal): Promise<number> {
+  const response = await fetch("/api/krisha?part=count&" + filters, { signal });
+  const result = await response.json();
+  if (!response.ok || !Number.isSafeInteger(result.total)) throw new Error("Не удалось обновить каталог");
+  return result.total;
+}
 
 function ManageListingMenu({ item, busy, showLabel, onChange }: {
   item: KrishaObject; busy: boolean; showLabel: boolean; onChange: (to: KrishaCatalogueStatus | "delete") => void;
@@ -132,6 +139,8 @@ export default function KrishaObjectsTab() {
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [catalogue, setCatalogue] = useState(emptyCatalogue);
+  const [count, setCount] = useState<{ key: string; total: number }>();
+  const previousQuery = useRef(query);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [panel, setPanel] = useState<"add" | "search" | null>(null);
@@ -154,26 +163,38 @@ export default function KrishaObjectsTab() {
   const [changing, setChanging] = useState(false);
   const [actionError, setActionError] = useState("");
 
+  const params = new URLSearchParams({ q: query.trim(), status: mode });
+  if (scope === "own") params.set("owner", String(OWN_KRISHA_PROFILE_ID));
+  const filters = params.toString();
+  const key = refresh + ":" + filters;
+
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const params = new URLSearchParams({ page: String(page), q: query.trim() });
-    if (mode !== "saved") params.set("status", mode);
-    if (scope === "own") params.set("owner", String(OWN_KRISHA_PROFILE_ID));
-
+    const typing = query && query !== previousQuery.current;
+    previousQuery.current = query;
     const timer = window.setTimeout(async () => {
       try {
-        const response = await fetch("/api/krisha?" + params.toString(), { signal });
+        const response = await fetch("/api/krisha?part=items&page=" + page + "&" + filters, { signal });
         const data = await response.json();
         if (!response.ok || !Array.isArray(data.items)) throw new Error(data.error || "Не удалось загрузить объявления");
         if (signal.aborted) return;
 
-        const totalPages = data.totalPages || 1;
-        if (page > totalPages) {
-          setPage(totalPages);
+        if (page > 1 && !data.items.length) {
+          // Several pages may have disappeared while this tab was open.
+          const total = await countListings(filters, signal);
+          if (signal.aborted) return;
+          setCount({ key, total });
+          setPage(Math.max(1, Math.min(page - 1, Math.ceil(total / KRISHA_PAGE_SIZE))));
           return;
         }
-        setCatalogue({ items: data.items, total: data.total ?? 0, totalPages });
+        const shown = (page - 1) * KRISHA_PAGE_SIZE + data.items.length;
+        const hasNext = data.hasNext ?? (data.totalPages > page);
+        setCount(previous => {
+          if (!hasNext) return { key, total: shown };
+          return previous?.key === key && previous.total > shown ? previous : undefined;
+        });
+        setCatalogue({ items: data.items, hasNext, key });
         setError("");
         setLoading(false);
       } catch (cause) {
@@ -181,10 +202,26 @@ export default function KrishaObjectsTab() {
         setError(cause instanceof Error ? cause.message : "Не удалось загрузить объявления");
         setLoading(false);
       }
-    }, query ? 250 : 0);
+    }, typing ? 250 : 0);
 
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [mode, page, scope, query, refresh]);
+  }, [filters, key, page, query]);
+
+  // The extra row enables paging immediately. Only count multi-page results,
+  // once per filter selection, without delaying cards or repeating on every page.
+  const needsCount = catalogue.key === key && catalogue.hasNext && count?.key !== key;
+  useEffect(() => {
+    if (!needsCount) return;
+    const controller = new AbortController();
+    countListings(filters, controller.signal)
+      .then(total => {
+        if (!controller.signal.aborted) setCount({ key, total });
+      })
+      .catch(() => { /* The list and pagination remain usable without a count. */ });
+    return () => controller.abort();
+  }, [filters, key, needsCount]);
+
+  const total = count?.key === key ? count.total : null;
 
   const listedObject = objectParam ? catalogue.items.find(item => String(item.krisha_id) === objectParam) : undefined;
   const visibleObject = selected ?? listedObject ?? resolved;
@@ -378,6 +415,7 @@ export default function KrishaObjectsTab() {
             )}
           </div>
           <Select aria-label="Чьи объявления" value={scope} onChange={value => {
+            if (scope === value) return;
             setScope(value);
             changePage(1);
           }} className="w-full sm:w-52">
@@ -418,13 +456,13 @@ export default function KrishaObjectsTab() {
                   onOpen={() => { setActionError(""); setSelected(item); }} onPick={() => setPicking(item)} manage={manageListing(item)} />)}
               </ul>
               <footer className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm text-muted-foreground sm:px-5">
-                <span>Всего: {catalogue.total.toLocaleString("ru-RU")}</span>
-                {catalogue.totalPages > 1 && (
+                <span>{total === null ? "На странице: " + catalogue.items.length : "Всего: " + total.toLocaleString("ru-RU")}</span>
+                {(page > 1 || catalogue.hasNext) && (
                   <nav aria-label="Страницы каталога" className="flex items-center gap-2">
                     <Button size="icon-sm" variant="outline" aria-label="Предыдущая страница" disabled={page === 1}
                       onClick={() => changePage(page - 1)}><ChevronLeft className="size-4" /></Button>
-                    <span className="tabular-nums">Страница {page} из {catalogue.totalPages}</span>
-                    <Button size="icon-sm" variant="outline" aria-label="Следующая страница" disabled={page === catalogue.totalPages}
+                    <span className="tabular-nums">Страница {page}{total !== null && " из " + Math.ceil(total / KRISHA_PAGE_SIZE)}</span>
+                    <Button size="icon-sm" variant="outline" aria-label="Следующая страница" disabled={!catalogue.hasNext}
                       onClick={() => changePage(page + 1)}><ChevronRight className="size-4" /></Button>
                   </nav>
                 )}

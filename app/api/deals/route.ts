@@ -35,8 +35,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Неверная страница" }, { status: 400 });
     }
     try {
-      return NextResponse.json(await dealPage(supabase, table, normalizeDealCategory(category), params, page));
+      return NextResponse.json(await dealPage(supabase, table, normalizeDealCategory(category), params, page, request.signal));
     } catch (error) {
+      if (request.signal.aborted) return new NextResponse(null, { status: 499 });
       console.error("[deals] Page load failed", error);
       return NextResponse.json({ error: "Не удалось загрузить сделки" }, { status: 500 });
     }

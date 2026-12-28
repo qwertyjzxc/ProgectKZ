@@ -36,28 +36,31 @@ function buildOr(q: string, f: Filter, phoneLike: boolean, pattern: string): str
 }
 
 async function run(
-  db: SupabaseClient,
+  ctx: { db: SupabaseClient; signal: AbortSignal; scope: string; failed: Set<string> },
   table: string,
   cols: string,
   or: string,
   map: (row: Row) => SearchHit | null
 ): Promise<SearchHit[]> {
-  if (!or) return [];
+  const { db, scope, signal } = ctx;
+  if (!or || (scope === "owners" && table !== "owners") ||
+      (scope === "objects" && table !== "properties" && table !== "objects") ||
+      (scope === "contexts" && table === "tasks")) return [];
   try {
     const isClient = table === "clients_arenda" || table === "clients_prodaja";
     const query = isClient
       ? db.rpc("crm_visible_clients", { p_table: table }).select(cols)
       : db.from(table).select(cols);
     const visible = table === "objects" ? query.not("is_active", "is", null) : query;
-    const { data, error } = await visible.or(or).limit(PER_SOURCE * 2);
-    if (error || !data) return [];
+    const { data, error } = await visible.or(or).limit(PER_SOURCE * 2).abortSignal(signal);
+    if (error || !data) throw error;
     const out: SearchHit[] = [];
     // Older versions of crm_visible_clients also return archived records.
     const candidates = data as unknown as Row[];
     let activeIds: Set<number> | undefined;
     if (isClient && candidates.length) {
-      const active = await db.from(table).select("id").in("id", candidates.map(row => Number(row.id))).is("archived_at", null);
-      if (active.error) return [];
+      const active = await db.from(table).select("id").in("id", candidates.map(row => Number(row.id))).is("archived_at", null).abortSignal(signal);
+      if (active.error) throw active.error;
       activeIds = new Set(active.data.map(row => Number(row.id)));
     }
     for (const r of candidates) {
@@ -68,6 +71,7 @@ async function run(
     }
     return out;
   } catch {
+    ctx.failed.add(table);
     return [];
   }
 }
@@ -90,7 +94,12 @@ export async function GET(request: NextRequest) {
   if (raw.length < 2) return NextResponse.json([]);
   const gate = await requireUser();
   if (gate.denied) return gate.denied;
-  const { supabase } = gate;
+  const ctx = {
+    db: gate.supabase,
+    signal: AbortSignal.any([request.signal, AbortSignal.timeout(10000)]),
+    scope: request.nextUrl.searchParams.get("scope") || "",
+    failed: new Set<string>(),
+  };
 
   const digits = raw.replace(/\D/g, "");
   const phoneLike = /^[\d\s+\-]+$/.test(raw) && digits.length >= 4;
@@ -139,12 +148,10 @@ export async function GET(request: NextRequest) {
   };
 
   // Всё параллельно: время ответа = самый медленный из запросов, а не их сумма.
-  // Клиенты — service-клиент: колонка phone закрыта для authenticated (RLS v2),
-  // маска/видимость решается выше.
   const [clientsA, clientsP, owners, deals, tasks, props, krisha] = await Promise.all([
-    run(supabase, "clients_arenda", "id,name,phone,address,jk,contract,broker,type", buildOr(text, clientFilter, phoneLike, pattern), clientHit("arenda", "Аренда")),
-    run(supabase, "clients_prodaja", "id,name,phone,address,jk,contract,broker,type", buildOr(text, clientFilter, phoneLike, pattern), clientHit("prodaja", "Покупка")),
-      run(supabase, "owners", "id,name,phone,legacy_data,object_details",
+    run(ctx, "clients_arenda", "id,name,phone,address,jk,contract,broker,type", buildOr(text, clientFilter, phoneLike, pattern), clientHit("arenda", "Аренда")),
+    run(ctx, "clients_prodaja", "id,name,phone,address,jk,contract,broker,type", buildOr(text, clientFilter, phoneLike, pattern), clientHit("prodaja", "Покупка")),
+      run(ctx, "owners", "id,name,phone,legacy_data,object_details",
         ownerQuery,
         r => ({
           kind: "Собственник",
@@ -157,7 +164,7 @@ export async function GET(request: NextRequest) {
           ref: { source: "owner", id: String(r.id), table: "owners" },
         })),
     Promise.all(dealSources.map(s =>
-          run(supabase, s.table, "id,name,client,phone,amount,category,contract,number",
+          run(ctx, s.table, "id,name,client,phone,amount,category,contract,number",
             buildOr(text, dealFilter, phoneLike, pattern),
             r => ({
               kind: "Сделка",
@@ -171,18 +178,18 @@ export async function GET(request: NextRequest) {
               ref: { source: "deal", id: String(r.id), table: s.table },
             }))
         )).then(a => a.flat()),
-    run(supabase, "tasks", "id,title,client", buildOr(text, { fields: ["title", "client"] }, false, ""), r => ({
+    run(ctx, "tasks", "id,title,client", buildOr(text, { fields: ["title", "client"] }, false, ""), r => ({
       kind: "Задача", title: String(r.title || "—"), subtitle: String(r.client || ""), href: taskListLink(r.id as number),
       ref: { source: "task", id: String(r.id), table: "tasks" },
     })),
-    run(supabase, "properties", "id,property_type,address,district,city,rooms,area,area_unit,price,rental_price,deal_type,complex_name,contract_number", buildOr(text, propFilter, false, ""), r => ({
+    run(ctx, "properties", "id,property_type,address,district,city,rooms,area,area_unit,price,rental_price,deal_type,complex_name,contract_number", buildOr(text, propFilter, false, ""), r => ({
       kind: "Объект",
       title: propertyDisplayTitle(r),
       subtitle: [r.complex_name, r.address, r.contract_number ? "Договор " + r.contract_number : "", money(r.price), r.deal_type === "both" && r.rental_price ? "Аренда " + money(r.rental_price) + "/мес" : ""].filter(Boolean).join(" · "),
       href: propertyListLink(String(r.id)),
       ref: { source: "ours", id: String(r.id), table: "properties" },
     })),
-    run(supabase, "objects", "krisha_id,prop_type,address,district,complex_name,rooms,area,price,deal_type", buildOr(text, krishaFilter, false, ""), r => ({
+    run(ctx, "objects", "krisha_id,prop_type,address,district,complex_name,rooms,area,price,deal_type", buildOr(text, krishaFilter, false, ""), r => ({
       kind: "Krisha",
       title: propertyDisplayTitle(r),
       subtitle: ["ID " + r.krisha_id, r.address, money(r.price), r.deal_type].filter(Boolean).join(" · "),
@@ -192,5 +199,9 @@ export async function GET(request: NextRequest) {
   ]);
 
   // По несколько штук от каждого источника, чтобы один раздел не вытеснил остальные
-  return NextResponse.json([...clientsA, ...clientsP, ...owners.slice(0, 8), ...deals.slice(0, 8), ...props, ...krisha, ...tasks]);
+  const hits = [...clientsA, ...clientsP, ...owners.slice(0, 8), ...deals.slice(0, 8), ...props, ...krisha, ...tasks];
+  if (ctx.failed.size && !hits.length) {
+    return NextResponse.json({ error: "Не удалось выполнить поиск" }, { status: 503 });
+  }
+  return NextResponse.json(hits, { headers: { "X-Search-Partial": ctx.failed.size ? "1" : "0" } });
 }

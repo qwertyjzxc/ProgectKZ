@@ -25,60 +25,47 @@ const KIND_ICONS: Record<string, React.ComponentType<{ className?: string }>> = 
 export default function GlobalSearch() {
   const router = useRouter();
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState<Hit[]>([]);
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<{ term: string; hits: Hit[]; error?: string }>();
+  const [retry, setRetry] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Устаревший запрос отменяем: ответ на «ива» не должен перетереть ответ на «иван»
-  const abortRef = useRef<AbortController | null>(null);
+  const term = q.trim();
+  const current = open && result?.term === term ? result : undefined;
+  const hits = current?.hits ?? [];
+  const loading = open && term.length >= 2 && !current;
 
   useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    const outside = (event: PointerEvent) => {
+      if (!boxRef.current?.contains(event.target as Node)) setOpen(false);
     };
-    document.addEventListener("mousedown", onClick);
-    return () => {
-      document.removeEventListener("mousedown", onClick);
-      if (timer.current) clearTimeout(timer.current);
-      abortRef.current?.abort();
-    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
   }, []);
 
-  const run = (value: string) => {
-    setQ(value);
-    if (timer.current) clearTimeout(timer.current);
-    abortRef.current?.abort();
-    if (value.trim().length < 2) {
-      setHits([]);
-      // пустой запрос — показываем подсказку, что именно ищет поиск
-      setOpen(true);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    timer.current = setTimeout(async () => {
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
+  useEffect(() => {
+    if (!open || term.length < 2) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
       try {
-        const res = await fetch("/api/search?q=" + encodeURIComponent(value.trim()), { signal: ctrl.signal });
-        const json = await res.json();
-        if (Array.isArray(json)) {
-          setHits(json);
-          setOpen(true);
-        }
-        setLoading(false);
-      } catch (e) {
-        // отменённый запрос — это не ошибка; остальное тихо: поиск не должен мешать
-        if (!(e instanceof DOMException && e.name === "AbortError")) setLoading(false);
+        const res = await fetch("/api/search?q=" + encodeURIComponent(term), { signal: controller.signal });
+        if (!res.ok) throw new Error();
+        const rows = await res.json();
+        if (!Array.isArray(rows)) throw new Error();
+        if (!controller.signal.aborted) setResult({
+          term, hits: rows,
+          error: res.headers.get("X-Search-Partial") === "1" ? "Часть разделов недоступна" : undefined,
+        });
+      } catch {
+        if (!controller.signal.aborted) setResult({ term, hits: [], error: "Не удалось выполнить поиск" });
       }
     }, 200);
-  };
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [term, open, retry]);
 
   const go = (h: Hit) => {
     setOpen(false);
     setQ("");
-    setHits([]);
+    setResult(undefined);
     router.push(h.href);
   };
 
@@ -88,9 +75,24 @@ export default function GlobalSearch() {
         {loading ? <Loader2 className="w-4 h-4 text-gray-400 animate-spin shrink-0" /> : <Search className="w-4 h-4 text-gray-400 shrink-0" />}
         <input
           value={q}
-          onChange={e => run(e.target.value)}
-          onFocus={() => setOpen(true)}
-          onKeyDown={e => { if (e.key === "Enter" && hits.length > 0) go(hits[0]); if (e.key === "Escape") setOpen(false); }}
+          onChange={event => {
+            if (event.target.value.trim() !== term) setResult(undefined);
+            setQ(event.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => { if (!open) setResult(undefined); setOpen(true); }}
+          onClick={() => { if (!open) { setResult(undefined); setOpen(true); } }}
+          onKeyDown={e => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Escape" && open) {
+              e.preventDefault();
+              setOpen(false);
+            }
+            if (e.key === "Enter" && open) {
+              e.preventDefault();
+              if (hits.length && !current?.error) go(hits[0]);
+            }
+          }}
           placeholder="Поиск по CRM…"
           aria-label="Поиск по CRM: клиент, телефон, собственник, адрес, ЖК, договор"
           title={"Ищет: " + SEARCH_SCOPE.join(", ")}
@@ -99,7 +101,16 @@ export default function GlobalSearch() {
       </div>
       {open && (
         <div className={menuSurface + " fixed left-2 right-2 top-16 z-40 max-h-96 p-1 sm:absolute sm:left-0 sm:right-0 sm:top-11"}>
-          {q.trim().length < 2 ? (
+          {current?.error && (
+            <div role="alert" className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+              {current.error}
+              <button type="button" className="text-blue-600 hover:underline" onClick={() => {
+                setResult(undefined);
+                setRetry(n => n + 1);
+              }}>Повторить</button>
+            </div>
+          )}
+          {term.length < 2 ? (
             <div className="px-3 py-3">
               <p className="text-xs font-medium text-gray-500 mb-2">Поиск ищет по:</p>
               <div className="flex flex-wrap gap-1.5">
@@ -111,7 +122,7 @@ export default function GlobalSearch() {
             </div>
           ) : hits.length === 0 ? (
             loading ? <p className="px-3 py-6 text-center text-sm text-gray-400">Ищем…</p>
-            : <p className="px-3 py-6 text-center text-sm text-gray-400">Ничего не найдено</p>
+            : current?.error ? null : <p className="px-3 py-6 text-center text-sm text-gray-400">Ничего не найдено</p>
           ) : (
             hits.map((h, i) => {
               const Icon = KIND_ICONS[h.kind] || Search;

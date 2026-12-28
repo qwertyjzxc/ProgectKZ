@@ -28,8 +28,9 @@ export async function GET(request: NextRequest) {
   if (searchParams.get("count") === "1") {
     if (!profileId) return NextResponse.json({ unread: 0 });
     if (!owned.has(Number(profileId))) return forbidden();
-    const { count } = await supabase.from("notifications").select("id", { count: "exact", head: true }).eq("profile_id", profileId).eq("is_read", false);
-    return NextResponse.json({ unread: count || 0 });
+    const { count, error } = await supabase.from("notifications").select("id", { count: "exact", head: true }).eq("profile_id", profileId).eq("is_read", false);
+    if (error || count === null) return NextResponse.json({ error: "Не удалось получить счётчик" }, { status: 500 });
+    return NextResponse.json({ unread: count });
   }
 
   const paged = searchParams.has("page");
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
   if (paged && (!profileId || !Number.isSafeInteger(page) || page < 1 || page > 10000000)) {
     return NextResponse.json({ error: "Неверная страница или профиль" }, { status: 400 });
   }
-  const size = paged ? 50 : fetchAll ? 500 : 20;
+  const size = paged ? (searchParams.get("preview") === "1" ? 20 : 50) : fetchAll ? 500 : 20;
   const start = (page - 1) * size;
   let query = supabase.from("notifications").select("*", paged ? { count: "exact" } : {})
     .order("created_at", { ascending: false }).order("id", { ascending: false }).range(start, start + size - 1);
@@ -56,7 +57,16 @@ export async function GET(request: NextRequest) {
       supabase.from("notifications").select("id", { count: "exact", head: true })
         .eq("profile_id", profileId).eq("is_read", false),
     ]);
-    if (rows.error || unread.error) return NextResponse.json({ error: "Не удалось загрузить уведомления" }, { status: 500 });
+    // PostgREST may return 416 when deletion removed the last page.
+    if (page > 1 && rows.error?.code === "PGRST103" && !unread.error && unread.count !== null) {
+      const total = await supabase.from("notifications").select("id", { count: "exact", head: true }).eq("profile_id", profileId);
+      if (!total.error && total.count !== null && total.count <= start) {
+        return NextResponse.json({ rows: [], total: total.count, unread: unread.count, size });
+      }
+    }
+    if (rows.error || unread.error || rows.count === null || unread.count === null) {
+      return NextResponse.json({ error: "Не удалось загрузить уведомления" }, { status: 500 });
+    }
     return NextResponse.json({ rows: rows.data, total: rows.count, unread: unread.count, size });
   }
   const { data, error } = await query;

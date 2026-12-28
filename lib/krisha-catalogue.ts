@@ -1,3 +1,5 @@
+export const KRISHA_PAGE_SIZE = 20;
+
 export const KRISHA_CATALOGUE_ACTIVE = {
   saved: true,
   inactive: false,

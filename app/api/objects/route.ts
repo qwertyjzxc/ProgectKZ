@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/route-auth";
 import { OWN_KRISHA_PROFILE_ID } from "@/lib/krisha-filters";
 import { parseKrishaListingLink } from "@/lib/krisha-links";
@@ -7,7 +6,7 @@ import { resolveKrishaReference } from "@/lib/krisha-reference";
 
 export async function GET(request: NextRequest) {
   try {
-    const { denied } = await requireUser();
+    const { denied, supabase } = await requireUser();
     if (denied) return denied;
     const { searchParams } = request.nextUrl;
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
@@ -19,8 +18,6 @@ export async function GET(request: NextRequest) {
     const own = searchParams.get("own") === "1";
     const krishaId = Number(searchParams.get("krisha_id") || 0);
 
-    const supabase = await createClient();
-
     // Одно объявление по ID — для карточки объекта по ссылке (?object=ID из поиска)
     if (krishaId > 0) {
       const { data, error } = await supabase.from("objects").select("*").eq("krisha_id", krishaId).limit(1);
@@ -28,28 +25,25 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ item: data?.[0] ?? null });
     }
 
-    let countQuery = supabase.from("objects").select("id", { count: "exact", head: true });
-    if (status === "active") countQuery = countQuery.eq("is_active", true);
-    else if (status === "inactive") countQuery = countQuery.eq("is_active", false);
-    else countQuery = countQuery.not("is_active", "is", null);
-    if (own) countQuery = countQuery.eq("owner_id", OWN_KRISHA_PROFILE_ID);
-    const { count } = await countQuery;
-
-    // Снятые — сначала недавно снятые; остальные — по дате добавления
-    let dataQuery = supabase
-      .from("objects")
-      .select("*")
+    const listings = (head = false) => {
+      let query = supabase.from("objects").select(head ? "id" : "*", { count: "exact", head });
+      if (status === "active") query = query.eq("is_active", true);
+      else if (status === "inactive") query = query.eq("is_active", false);
+      else query = query.not("is_active", "is", null);
+      return own ? query.eq("owner_id", OWN_KRISHA_PROFILE_ID) : query;
+    };
+    // Снятые — сначала недавно снятые; остальные — по дате добавления.
+    const result = await listings()
       .order(status === "inactive" ? "last_seen_at" : "created_at", { ascending: false })
+      .order("id", { ascending: false })
       .range(from, to);
-    if (status === "active") dataQuery = dataQuery.eq("is_active", true);
-    else if (status === "inactive") dataQuery = dataQuery.eq("is_active", false);
-    else dataQuery = dataQuery.not("is_active", "is", null);
-    if (own) dataQuery = dataQuery.eq("owner_id", OWN_KRISHA_PROFILE_ID);
-    const { data, error } = await dataQuery;
+    // PostgREST can return 416 for an out-of-range page with an exact count.
+    const outOfRange = page > 1 && result.error?.code === "PGRST103";
+    const { error, count } = outOfRange ? await listings(true) : result;
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     const total = count ?? 0;
     return NextResponse.json({
-      items: data,
+      items: outOfRange ? [] : result.data,
       total,
       page,
       perPage,

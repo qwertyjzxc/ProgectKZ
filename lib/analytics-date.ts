@@ -22,6 +22,11 @@ function localToInstant(wallTime: number): number {
   return wallTime - almatyOffset(wallTime - almatyOffset(wallTime));
 }
 
+// DatePicker returns ISO days. Empty bounds stay open.
+export function orderedDays(from: string, to: string): [string, string] {
+  return from && to && from > to ? [to, from] : [from, to];
+}
+
 export function analyticsDayBound(raw: string, endOfDay = false): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
   if (!match) return null;
