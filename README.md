@@ -87,6 +87,7 @@ CRON_SECRET=                 # Bearer-секрет для /api/cleanup, /api/pin
 
 24. [Ускорение аналитики](supabase-crm-insights-speed.sql) обновляет crm_insights после supabase-crm-dual-property-offers.sql и supabase-crm-performance.sql.
 25. [Индексы каталога Krisha](supabase-krisha-catalogue-speed.sql) ускоряют сортировку сохранённых и снятых объявлений. Примените после supabase-crm-upgrade.sql.
+26. [Статусы клиентов](supabase-crm-client-funnel.sql) объединяет «В процессе» и «Сделка в процессе» в фильтрах и счётчиках без изменения карточек. Примените после supabase-crm-client-preferences.sql.
 
 История отдельных миграций и разовых исправлений доступна в Git до коммита
 `60b78c1` включительно. Актуальные файлы рассчитаны на применение в описанном порядке.

@@ -66,7 +66,7 @@ export async function GET(
       const data: { district: string | null; jk: string | null }[] = [];
       for (;;) {
         const { data: rows, count, error } = await gate.supabase.from(table)
-          .select("district,jk", { count: "exact" }).order("id").range(data.length, data.length + 999);
+          .select("district,jk", { count: "exact" }).order("id").range(data.length, data.length + 999).abortSignal(request.signal);
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
         if (!rows?.length) break;
         data.push(...rows);
@@ -93,7 +93,7 @@ export async function GET(
       p_limit: limit,
       p_offset: offset,
       p_types: sp.get("types") || null,
-      p_completed: sp.get("completed") === "Без статуса" ? null : (sp.get("completed") || null),
+      p_completed: sp.get("completed") === "Без статуса" ? null : (activeClientStatus(sp.get("completed") || "") || null),
       p_no_status: sp.get("completed") === "Без статуса",
       p_active_only: sp.get("activeOnly") !== "0",
       // В таблице можно показать закрытые карточки, не включая архив.
@@ -114,8 +114,8 @@ export async function GET(
     };
     const archiveOnly = sp.get("archiveOnly") === "1";
     const result = archiveOnly
-      ? await serviceClient.rpc("crm_clients_page_v3", { ...pageArgs, p_date_order: dateOrder, p_archive_only: true })
-      : await serviceClient.rpc("crm_clients_page_v2", { ...pageArgs, p_date_order: dateOrder });
+      ? await serviceClient.rpc("crm_clients_page_v3", { ...pageArgs, p_date_order: dateOrder, p_archive_only: true }).abortSignal(request.signal)
+      : await serviceClient.rpc("crm_clients_page_v2", { ...pageArgs, p_date_order: dateOrder }).abortSignal(request.signal);
     let archivePage;
     if (archiveOnly && result.error?.code === "PGRST202") {
       // v2 applies the same per-user ACL. Keep only the requested page in memory
@@ -155,11 +155,7 @@ export async function GET(
     if (error) return NextResponse.json({ error: error.code === "PGRST202" ? "Для сортировки по дате примените supabase-crm-client-preferences.sql" : error.message }, { status: 500 });
     // «Следующее действие» — ближайшая открытая задача каждого клиента страницы
     const rows = (data?.rows || []) as Array<Record<string, unknown> & { id?: number; broker?: string; phone?: string }>;
-    const nextActions = await fetchNextActions(gate.supabase, table, rows.map(r => Number(r.id)).filter(Boolean));
-    for (const r of rows) {
-      (r as { next_action?: unknown }).next_action = nextActions.get(Number(r.id)) || null;
-    }
-    return NextResponse.json({
+    const page = {
       rows,
       // RPC total counts the entire category. byStatus uses the same filters as rows.
       total: data?.byStatus ? Object.values(data.byStatus).reduce<number>((sum, count) => sum + Number(count), 0) : data?.total || 0,
@@ -168,7 +164,28 @@ export async function GET(
       byType: data?.byType || {},
       byStatus: data?.byStatus || {},
       byStatusAll: data?.byStatusAll ?? null,
-    });
+    };
+    const ids = rows.map(r => Number(r.id)).filter(Boolean);
+    if (request.headers.get("accept") === "application/x-ndjson" && ids.length) {
+      // Send rows first. Task titles remain subject to the signed-in user's RLS.
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(encoder.encode(JSON.stringify(page) + "\n"));
+          const actions = await fetchNextActions(gate.supabase, table, ids, request.signal);
+          controller.enqueue(encoder.encode(JSON.stringify(Object.fromEntries(actions)) + "\n"));
+          controller.close();
+        },
+      });
+      return new Response(body, { headers: {
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+        "Cache-Control": "private, no-store", Vary: "Accept",
+      } });
+    }
+    const nextActions = await fetchNextActions(gate.supabase, table, ids);
+    for (const row of rows) row.next_action = nextActions.get(Number(row.id)) ?? null;
+    return NextResponse.json(page, { headers: { "Cache-Control": "private, no-store", Vary: "Accept" } });
+
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Unknown error" }, { status: 400 });
   }

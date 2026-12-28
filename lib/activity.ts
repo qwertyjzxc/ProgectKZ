@@ -227,20 +227,23 @@ export async function logActivity(input: ActivityInput | ActivityInput[], option
 export async function fetchNextActions(
   supabase: Awaited<ReturnType<typeof createClient>>,
   table: string,
-  clientIds: Array<number | string>
+  clientIds: Array<number | string>,
+  signal?: AbortSignal,
 ): Promise<Map<number, { id: number; title: string; due_date: string }>> {
   const map = new Map<number, { id: number; title: string; due_date: string }>();
   if (clientIds.length === 0) return map;
   try {
     const pageSize = 1000;
     for (let offset = 0; ; offset += pageSize) {
-      const { data, error } = await supabase.from("tasks")
+      const query = supabase.from("tasks")
         .select("id,title,due_date,status,client_id")
         .eq("client_table", table)
         .in("client_id", clientIds)
         .not("status", "in", '("Завершено","Отменена")')
         .order("id", { ascending: true })
         .range(offset, offset + pageSize - 1);
+      if (signal) query.abortSignal(signal);
+      const { data, error } = await query;
       if (error) throw error;
       const tasks = (data || []) as Array<{ id: number; title: string; due_date: string | null; client_id: number | null }>;
       for (const task of tasks) {
@@ -256,6 +259,7 @@ export async function fetchNextActions(
       if (tasks.length < pageSize) break;
     }
   } catch (error) {
+    if (signal) throw error;
     console.error("[next-actions] Не удалось загрузить задачи", error);
     map.clear();
   }

@@ -26,7 +26,8 @@ describe("client preferences", () => {
   });
 
   it("maps old statuses to the current funnel", () => {
-    for (const status of ["Варианты отправлены", "Просмотр", "Подготовка к сделке", "Заморожен"]) {
+    expect(activeClientStatus("В процессе")).toBe("Сделка в процессе");
+    for (const status of ["Варианты отправлены", "Просмотр", "Подготовка к сделке", "В процессе", "Заморожен"]) {
       expect(CLIENT_FUNNEL_STATUSES).not.toContain(status);
       expect(CLIENT_FUNNEL_STATUSES).toContain(activeClientStatus(status));
     }

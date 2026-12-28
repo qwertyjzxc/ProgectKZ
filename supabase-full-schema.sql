@@ -677,6 +677,19 @@ INSERT INTO residential_complexes (name) VALUES
   ('Мерей-Art'),('София'),('Улы Дала'),('Шымкент Плаза')
 ON CONFLICT (name) DO NOTHING;
 
+-- Shared by the active and archived client lists. Leave original values intact.
+CREATE OR REPLACE FUNCTION public.crm_client_funnel_status(value text)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path = public AS $$
+  SELECT CASE value
+    WHEN 'Варианты отправлены' THEN 'Подбор объектов'
+    WHEN 'Просмотр' THEN 'Подбор объектов'
+    WHEN 'В процессе' THEN 'Сделка в процессе'
+    WHEN 'Подготовка к сделке' THEN 'Сделка в процессе'
+    WHEN 'Заморожен' THEN 'Приостановлен'
+    WHEN 'Заморожено' THEN 'Приостановлен'
+    ELSE value END
+$$;
+
 -- Отдельный архив клиентов. После supabase-crm-upgrade.sql и supabase-crm-client-preferences.sql.
 CREATE OR REPLACE FUNCTION public.crm_clients_page_v3(
   p_user uuid,

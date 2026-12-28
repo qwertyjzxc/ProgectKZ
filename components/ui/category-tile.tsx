@@ -5,11 +5,13 @@ type CategoryTileProps = {
   label: string;
   subtitle: string;
   onClick: () => void;
+  onIntent?: () => void;
 };
 
-export function CategoryTile({ icon: Icon, label, subtitle, onClick }: CategoryTileProps) {
+export function CategoryTile({ icon: Icon, label, subtitle, onClick, onIntent }: CategoryTileProps) {
   return (
-    <button type="button" onClick={onClick} className="crm-tile group flex flex-col items-center justify-center p-5 text-center lg:p-8">
+    <button type="button" onClick={onClick} onMouseEnter={onIntent} onFocus={onIntent} onPointerDown={onIntent}
+      className="crm-tile group flex flex-col items-center justify-center p-5 text-center lg:p-8">
       <span className="mb-4 grid size-12 place-items-center rounded-xl bg-blue-50 text-blue-700">
         <Icon className="size-6" strokeWidth={1.6} />
       </span>

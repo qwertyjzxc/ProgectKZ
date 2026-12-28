@@ -1,5 +1,6 @@
 "use client";
-import { useListState, useListScroll } from "@/lib/list-memory";
+import { clientTypes, listParams, listResponse, readList, discardPreview, PAGE_SIZE } from "@/lib/client-list-request";
+import { useDraftMemory, useListState, useListScroll } from "@/lib/list-memory";
 
 import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
@@ -112,20 +113,13 @@ const AssignTaskModal = dynamic(() => import("@/components/AssignTaskModal"), { 
 const CompleteDealModal = dynamic(() => import("@/components/CompleteDealModal"), { ssr: false });
 
 // ====== MAIN CONTENT ======
-// Перф: кэш списка в памяти модуля (stale-while-revalidate) — повторный вход
-// на страницу рисуется мгновенно без повторной выгрузки ~3МБ, фоном данные обновляются.
-// Мутации инвалидируют кэш, следующий монт тянет свежие данные.
 type StatusCounts = { byType: Record<string, number>; byStatus: Record<string, number>; byStatusAll: Record<string, number> | null };
-const clientsCache: Record<string, { rows: Client[]; total: number; totalAll: number | null; counts: StatusCounts }> = {};
-// distincts меняются редко (новый район/ЖК) — кэшируем на сессию
-const distinctsCache: Record<string, { districts: string[]; jk: string[] }> = {};
-
-// Размер страницы серверной пагинации. Живые CRM (react-admin, atomic-crm)
-// держат 25 строк на страницу; у нас строки тяжёлые (7 колонок, меню) — берём 50.
-const PAGE_SIZE = 50;
+type CachedPage = { rows: Client[]; total: number; totalAll: number | null; counts: StatusCounts; at: number };
+type Options = { districts: string[]; jk: string[] };
 
 export default function ClientCategoryContent({ category, propertyType, onBack }: { category: "arenda" | "prodaja"; propertyType?: RentCategory; onBack?: () => void }) {
   const { currentProfile, allProfiles } = useProfile();
+  const memory = useDraftMemory();
   const isAdmin = currentProfile?.role === "admin";
   const [clients, setClients] = useState<Client[]>([]);
   const currentProfileId = currentProfile?.id;
@@ -310,25 +304,9 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   // Есть ли ещё страницы: страница короче PAGE_SIZE = конец выборки.
   const [hasMore, setHasMore] = useState(true);
 
-  // types= для сервера — те же значения, которыми раньше фильтровался список типов
-  const typesParam = useMemo(() => {
-    if (!propertyType) return "";
-    const label = RENT_TYPE_SINGULAR[propertyType];
-    if (label === "Земля") return "Земля,Дома,Дом";
-    if (label === "Помещение") return "Помещение,Помещения";
-    return "Квартира,Квартиры";
-  }, [propertyType]);
-
-  const isDefaultView = dateOrder === "created" && !showArchive && !searchQuery.trim() && !filterName.trim() && !filterCompleted && !filterDistrict && !filterBroker && !filterRooms.trim() && !filterJk && !filterAddress.trim() && !filterAreaMin.trim() && !filterAreaMax.trim() && !filterAmountMin.trim() && !filterAmountMax.trim() && !filterDateFrom.trim() && !filterDateTo.trim();
-
+  const typesParam = propertyType ? clientTypes[propertyType] : "";
   const buildListParams = useCallback((offset: number) => {
-    const p = new URLSearchParams();
-    p.set("limit", String(PAGE_SIZE));
-    p.set("offset", String(offset));
-    p.set("dateOrder", dateOrder);
-    if (typesParam) p.set("types", typesParam);
-    if (filterCompleted) p.set("completed", filterCompleted);
-    else p.set("allStatuses", "1");
+    const p = listParams(typesParam, dateOrder, offset, filterCompleted);
     if (showArchive) p.set("archiveOnly", "1");
     if (searchQuery.trim()) p.set("search", searchQuery.trim());
     if (filterName.trim()) p.set("name", filterName.trim());
@@ -347,6 +325,12 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   }, [typesParam, filterCompleted, showArchive, searchQuery, filterName, filterDistrict, filterBroker, filterRooms, filterJk, filterAddress, filterAreaMin, filterAreaMax, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo, dateOrder]);
 
   const queryScope = cacheScope + ":" + buildListParams(0).toString();
+  const firstUrl = "/api/clients/" + category + "?" + buildListParams(0);
+  useEffect(() => {
+    // Only remember non-sensitive, single-page views for intent prefetching.
+    const key = "intent:" + cacheScope + ":" + propertyType;
+    memory.set(key, showArchive || hasAdvancedFilters || searchQuery.trim() || lastDepth !== PAGE_SIZE ? null : firstUrl);
+  }, [memory, cacheScope, propertyType, showArchive, hasAdvancedFilters, searchQuery, lastDepth, firstUrl]);
   const [loadedScope, setLoadedScope] = useState("");
   const [selectionScope, setSelectionScope] = useState(queryScope);
   if (selectionScope !== queryScope) {
@@ -361,11 +345,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     ? clients.filter(c => !c.archived_at && selection.has(c.id)).map(c => c.id)
     : []);
 
-  // Одна загрузка на всё: строки + тотал + разбивки приходят одним RPC.
-  // keepPreviousData (как у react-query в живых CRM): при смене фильтра старые
-  // строки остаются на экране, скелетон — только на холодном монте без данных.
-  // Устаревшие запросы отменяем через AbortController, чтобы поздний ответ
-  // не затёр свежий (гонка при быстрой печати).
+  // Only render results matching the current profile, category and filters.
   const listAbort = useRef<AbortController | null>(null);
   const clientsRef = useRef<Client[]>([]);
   useEffect(() => {
@@ -382,24 +362,20 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     lastQuery.current = queryKey;
     const limit = reset ? depth.current : PAGE_SIZE;
     params.set("limit", String(limit));
-    const cacheKey = cacheScope + ":" + typesParam;
-    const hadRows = clientsRef.current.length > 0;
+    const cacheKey = "page:" + queryScope;
+    const cacheable = reset && limit === PAGE_SIZE && currentProfileId && !showArchive && !hasAdvancedFilters && !searchQuery.trim();
     if (reset) {
-      const cached = !hadRows && isDefaultView && currentProfileId ? clientsCache[cacheKey] : undefined;
-      if (cached && limit === PAGE_SIZE) {
+      const cached = cacheable ? memory.get(cacheKey) as CachedPage | undefined : undefined;
+      if (cached && Date.now() - cached.at < 30000) {
         setLoadedScope(queryScope);
         setClients(cached.rows);
         setTotalCount(cached.total);
         setTotalAll(cached.totalAll);
         setStatusCounts(cached.counts);
-        setLoading(false);
-        setHasMore(cached.rows.length >= PAGE_SIZE);
-      } else if (!hadRows) {
-        setLoading(true);
       }
+      setLoading(true);
       setHasMore(true);
       setError(null);
-      if (hadRows) setLoading(true);
       // Новый сброс перебивает зависшую догрузку: устаревший «Показать ещё» уже
       // прерван AbortController выше, а его finally выходит по неактуальному
       // контроллеру, не сбрасывая флаг — иначе кнопка навсегда бы осталась
@@ -408,9 +384,22 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     } else {
       setLoadingMore(true);
     }
+    let receivedPage = false;
     try {
-      const res = await fetch("/api/clients/" + category + "?" + params.toString(), { signal: ctl.signal });
-      const data = await res.json();
+      const url = "/api/clients/" + category + "?" + params;
+      const res = reset
+        ? await listResponse(memory, cacheScope, url, ctl.signal)
+        : await fetch(url, { signal: ctl.signal });
+      const data = await readList(res, first => {
+        if (ctl.signal.aborted) return;
+        receivedPage = true;
+        memory.delete(cacheKey);
+        setClients(first.rows);
+        setLoadedScope(queryScope);
+        setTotalCount(first.total);
+        setTotalAll(first.totalAll ?? null);
+        setStatusCounts({ byType: first.byType, byStatus: first.byStatus, byStatusAll: first.byStatusAll ?? null });
+      });
       if (!res.ok) throw new Error(data.error || "Ошибка загрузки");
       if (ctl.signal.aborted) return;
       const rows: Client[] = Array.isArray(data) ? data : data.rows || [];
@@ -437,7 +426,12 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
         // Страница короче PAGE_SIZE — конец выборки; не ждать повторного клика
         // «Показать ещё», чтобы поймать пустую вторую страницу.
         setHasMore(page.length >= limit);
-        if (isDefaultView && currentProfileId && !Array.isArray(data)) clientsCache[cacheKey] = { rows: page.slice(0, PAGE_SIZE), total, totalAll: fetchedTotalAll, counts };
+        if (cacheable && !Array.isArray(data)) {
+          memory.delete(cacheKey);
+          memory.set(cacheKey, { rows: page, total, totalAll: fetchedTotalAll, counts, at: Date.now() });
+          const keys = [...memory.keys()].filter(k => k.startsWith("page:"));
+          for (const key of keys.slice(0, -12)) memory.delete(key);
+        }
       } else {
         setClients(prev => {
           const seen = new Set(prev.map(row => row.id));
@@ -447,18 +441,25 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       }
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
-      if (!ctl.signal.aborted) setError(err instanceof Error ? err.message : "Ошибка загрузки");
+      if (!ctl.signal.aborted) {
+        if (reset && !receivedPage) {
+          memory.delete(cacheKey);
+          setLoadedScope("");
+          setClients([]);
+        }
+        setError(err instanceof Error ? err.message : "Ошибка загрузки");
+      }
     } finally {
       if (listAbort.current !== ctl || ctl.signal.aborted) return;
       listAbort.current = null;
       if (reset) setLoading(false);
       else setLoadingMore(false);
     }
-  }, [category, typesParam, isDefaultView, buildListParams, cacheScope, currentProfileId, setLastDepth, queryScope]);
+  }, [category, memory, showArchive, hasAdvancedFilters, searchQuery, buildListParams, cacheScope, currentProfileId, setLastDepth, queryScope]);
 
   const loadDistincts = useCallback(async (signal: AbortSignal) => {
     if (!currentProfileId) return;
-    const cached = distinctsCache[cacheScope];
+    const cached = memory.get("options:" + cacheScope) as Options | undefined;
     if (cached) {
       setUniqueDistricts(cached.districts);
       setUniqueJk(cached.jk);
@@ -472,20 +473,21 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
         const jk = Array.isArray(data.jk) ? data.jk : [];
         setUniqueDistricts(districts);
         setUniqueJk(jk);
-        distinctsCache[cacheScope] = { districts, jk };
+        memory.set("options:" + cacheScope, { districts, jk });
       }
     } catch {
       // опции фильтров не должны ронять список
     }
-  }, [category, cacheScope, currentProfileId]);
+  }, [category, cacheScope, currentProfileId, memory]);
 
   // Мутации инвалидируют кэш — следующий монт тянет свежие данные с сервера
   const invalidateClientsCache = useCallback(() => {
-    Object.keys(clientsCache).forEach(k => {
-      if (k.startsWith(category + ":")) delete clientsCache[k];
-    });
-    delete distinctsCache[cacheScope];
-  }, [category, cacheScope]);
+    discardPreview(memory);
+    for (const key of memory.keys()) {
+      if (key.startsWith("page:" + category + ":")) memory.delete(key);
+    }
+    memory.delete("options:" + cacheScope);
+  }, [category, cacheScope, memory]);
 
   useEffect(() => {
     const refresh = () => { invalidateClientsCache(); void loadAll(true, 0); };
@@ -500,12 +502,13 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     };
   }, [invalidateClientsCache, loadAll]);
 
-  // Опции фильтров Район/ЖК, пока список грузится (отдельный запрос, кэш на категорию)
+  // Load district and complex options only when the panel is opened.
   useEffect(() => {
+    if (!showFilters) return;
     const controller = new AbortController();
     const timer = setTimeout(() => void loadDistincts(controller.signal), 0);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [loadDistincts]);
+  }, [loadDistincts, showFilters]);
 
   // Один запрос при входе и смене селектов, задержка только для свободного ввода.
   const textFilters = JSON.stringify([searchQuery, filterName, filterAddress, filterAreaMin, filterAreaMax,
@@ -524,10 +527,11 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   }, [loadAll, clients.length]);
 
   // Фильтрация — на сервере; здесь только серверные итоги для пилюль.
-  const statusOptions = [...CLIENT_FUNNEL_STATUSES, "Без статуса"];
+  const statusOptions: string[] = [...CLIENT_FUNNEL_STATUSES, "Без статуса"];
   const statusFacet: Record<string, number> = {};
   for (const [status, count] of Object.entries(statusCounts.byStatusAll ?? statusCounts.byType)) {
     const active = activeClientStatus(status);
+    if (active && !statusOptions.includes(active)) statusOptions.push(active);
     statusFacet[active] = (statusFacet[active] ?? 0) + count;
   }
 
@@ -682,14 +686,14 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
           <DropdownMenuTrigger aria-label="Фильтр по статусу клиента" className={"flex h-9 min-w-0 max-w-full items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-blue-500 " + (filterCompleted ? "border-blue-200 bg-blue-50 text-blue-700" : "border-gray-200 bg-card text-gray-700 hover:bg-gray-50")}>
             {filterCompleted && <span aria-hidden="true" className={"size-2 shrink-0 rounded-full " + (STATUS_PILLS[filterCompleted] || STATUS_PILL_DEFAULT).dot} />}
             <span className="max-w-[11rem] truncate">{filterCompleted || defaultLabel}</span>
-            <span className="shrink-0 rounded-md bg-gray-100 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{totalCount}</span>
+            <span className="shrink-0 rounded-md bg-gray-100 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{currentList ? totalCount : "…"}</span>
             <ChevronDown className="size-3.5 shrink-0 text-gray-500" aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-72 max-w-[calc(100vw-1.5rem)] max-h-[min(28rem,70dvh)] overflow-y-auto">
             <DropdownMenuItem onClick={() => setFilterCompleted("")} className={filterCompleted === "" ? "bg-blue-50 text-blue-700 font-medium" : ""}>
               <span className="w-4 shrink-0">{filterCompleted === "" && <Check className="size-4" />}</span>
               <span className="flex-1">{defaultLabel}</span>
-              <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{defaultCount}</span>
+              <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{currentList ? defaultCount : "…"}</span>
             </DropdownMenuItem>
             {statusOptions.map(status => (
               <DropdownMenuItem key={status} onClick={() => setFilterCompleted(status === filterCompleted ? "" : status)} className={status === filterCompleted ? "bg-blue-50 text-blue-700 font-medium" : ""}>
@@ -697,7 +701,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                   {status === filterCompleted ? <Check className="size-4" /> : <span className={"size-2 rounded-full " + (STATUS_PILLS[status] || STATUS_PILL_DEFAULT).dot} />}
                 </span>
                 <span className="min-w-0 flex-1 break-words">{status}</span>
-                <span className="shrink-0 rounded-md bg-gray-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{statusFacet[status === "Без статуса" ? "" : status] ?? 0}</span>
+                <span className="shrink-0 rounded-md bg-gray-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{currentList ? (statusFacet[status === "Без статуса" ? "" : status] ?? 0) : "…"}</span>
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
@@ -803,12 +807,15 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
         </div>
       )}
 
-      {/* Loading / Error — скелетон только на холодном монте; при смене
-          фильтра старые строки остаются (keepPreviousData), сверху — «Обновление…» */}
-      {loading && (clients.length === 0 || !currentList && clients.some(c => !!c.archived_at !== showArchive)) && (
-        <div className="bg-white rounded-xl shadow-sm border p-12 text-center">
-          <Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" />
-          <p className="text-gray-500 mt-2">Загрузка из Supabase...</p>
+      {!currentList && !error && (
+        <div role="status" aria-label="Загрузка клиентов" className="rounded-xl border bg-card divide-y">
+          {Array.from({ length: 6 }, (_, index) => (
+            <div key={index} className="flex items-center justify-between gap-5 p-4 motion-safe:animate-pulse" aria-hidden="true">
+              {[22, 16, 10, 12, 14, 12].map((width, column) => (
+                <span key={column} className="h-4 rounded bg-muted" style={{ width: width + "%" }} />
+              ))}
+            </div>
+          ))}
         </div>
       )}
       {error && (
@@ -819,7 +826,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       )}
 
       {/* Clients table */}
-      {(currentList || (clients.length > 0 && !error && clients.every(c => !!c.archived_at === showArchive))) && (
+      {currentList && (
         <TableFrame scrollRef={scrollRef} footer={
             <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-card px-4 py-3 text-xs text-gray-600 rounded-b-xl">
             <span>
@@ -950,7 +957,9 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                     </div>
                   </td>
                   <td onClick={e => e.stopPropagation()}>
-                    {c.next_action ? (
+                    {c.next_action === undefined && (loading || error) ? (
+                      <span className="text-xs text-muted-foreground">{error ? "Задачи недоступны" : "Загрузка…"}</span>
+                    ) : c.next_action ? (
                       <div className="min-w-0 space-y-1" title={c.next_action.title + (c.next_action.due_date ? " · " + dueLabel(c.next_action.due_date) : "")}>
                         <p className="break-words text-sm leading-snug font-medium text-gray-800">{c.next_action.title}</p>
                         {c.next_action.due_date && <p className="text-xs text-gray-500 tabular-nums">{dueLabel(c.next_action.due_date)}</p>}

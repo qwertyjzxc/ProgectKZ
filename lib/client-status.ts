@@ -195,6 +195,7 @@ export function activeClientStatus(status: string): string {
   switch (status) {
     case "Варианты отправлены":
     case "Просмотр": return "Подбор объектов";
+    case "В процессе":
     case "Подготовка к сделке": return "Сделка в процессе";
     case "Заморожен":
     case "Заморожено": return "Приостановлен";

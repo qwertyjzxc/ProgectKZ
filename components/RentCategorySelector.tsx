@@ -1,6 +1,9 @@
 "use client";
 
 import { CategoryTile } from "@/components/ui/category-tile";
+import { useDraftMemory } from "@/lib/list-memory";
+import { useProfile } from "@/lib/profile-context";
+import { clientTypes, listParams, prefetchList } from "@/lib/client-list-request";
 import { Home, Building2, Building, type LucideIcon } from "lucide-react";
 
 export type RentCategory = "houses" | "premises" | "apartments";
@@ -28,6 +31,17 @@ export default function RentCategorySelector({
   onSelect: (category: RentCategory) => void;
   category?: "arenda" | "prodaja";
 }) {
+  const memory = useDraftMemory();
+  const { currentProfile } = useProfile();
+  const warm = (id: RentCategory) => {
+    if (!currentProfile) return;
+    const scope = [category, currentProfile.id, currentProfile.role].join(":");
+    const lastUrl = memory.get("intent:" + scope + ":" + id);
+    if (lastUrl === null) return;
+    const params = listParams(clientTypes[id], "created", 0, "");
+    const url = typeof lastUrl === "string" ? lastUrl : "/api/clients/" + category + "?" + params;
+    prefetchList(memory, scope, url);
+  };
   const heading = category === "prodaja" ? "Клиенты · Покупка" : "Клиенты · Аренда";
   const subtitle = category === "prodaja" ? "Выберите тип недвижимости для покупки" : "Выберите категорию недвижимости";
 
@@ -47,6 +61,7 @@ export default function RentCategorySelector({
               label={displayLabel}
               subtitle={id === "houses" && category === "arenda" ? "Частные дома, коттеджи, таунхаусы" : subtitle}
               onClick={() => onSelect(id)}
+              onIntent={() => warm(id)}
             />
           );
         })}
