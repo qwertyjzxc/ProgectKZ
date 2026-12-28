@@ -24,11 +24,11 @@ import { OWNER_OBJECT_TYPES, OWNER_PARTY_TYPES, OWNER_DIRECTION_STATUS_LABELS, O
 import { getInitials } from "@/lib/client-types";
 import type { ActivityEntry } from "@/lib/activity";
 
-const STATUS_STYLE: Record<keyof typeof OWNER_DIRECTION_STATUS_LABELS, string> = {
-  active: "bg-green-50 text-green-700",
-  paused: "bg-amber-50 text-amber-700",
-  archived: "bg-muted text-muted-foreground",
-  completed: "bg-blue-50 text-blue-700",
+const STATUS_STYLE: Record<keyof typeof OWNER_DIRECTION_STATUS_LABELS, { pill: string; dot: string }> = {
+  active: { pill: "bg-green-50 text-green-700", dot: "bg-green-500" },
+  paused: { pill: "bg-amber-50 text-amber-700", dot: "bg-amber-500" },
+  archived: { pill: "bg-gray-100 text-gray-600", dot: "bg-gray-400" },
+  completed: { pill: "bg-blue-50 text-blue-700", dot: "bg-blue-500" },
 };
 
 function OwnerStatus({ owner, direction = "" }: { owner: CrmOwner; direction?: string }) {
@@ -40,18 +40,35 @@ function OwnerStatus({ owner, direction = "" }: { owner: CrmOwner; direction?: s
     { key: "active", label: "Свободно" }, { key: "paused", label: "Сдано" },
     { key: "completed", label: "Продано" }, { key: "archived", label: "Архив" },
   ];
-  if (!counts) return <span className="text-xs text-gray-500">{owner.status === "archived" ? "Архив" : "—"}</span>;
-  return <div className="space-y-1.5 text-xs">
-    {owner.status === "archived" && <span className="inline-flex rounded-md bg-gray-100 px-2 py-0.5 text-gray-600">Собственник в архиве</span>}
-    {!counts.total && <p className="text-gray-500">Нет связанных объектов</p>}
+  const archived = owner.status === "archived";
+  if (!counts && !archived) return <span className="text-xs text-muted-foreground">—</span>;
+  return <div className="space-y-1 text-xs leading-4">
+    {archived && <span className="inline-flex min-h-7 items-center gap-1.5 rounded-md bg-gray-100 px-2 py-1 font-medium text-gray-600">
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-gray-400" />
+      Собственник в архиве
+    </span>}
+    {counts?.total === 0 && <p className="flex min-h-7 items-center gap-1.5 text-muted-foreground">
+      <Building2 aria-hidden="true" className="size-3.5 shrink-0" />
+      Нет связанных объектов
+    </p>}
     {directions.filter(group => !direction || direction === group.key).map(group => {
-      const offer = counts.directions[group.key];
+      const offer = counts?.directions[group.key];
       if (!offer || !states.some(state => offer[state.key] > 0)) return null;
-      return <div key={group.key} className="flex flex-wrap items-center gap-1.5">
-        <span className="min-w-[3.5rem] font-medium text-gray-600">{group.label}</span>
-        {states.filter(state => offer[state.key] > 0).map(state => <span key={state.key} className={"inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 font-medium tabular-nums " + STATUS_STYLE[state.key]}>
-          {group.key === "pokupka" && state.key === "paused" ? "Занято" : state.label} {offer[state.key]}
-        </span>)}
+      return <div key={group.key} className="flex flex-wrap items-start gap-x-2 gap-y-1">
+        <span className="flex min-h-7 w-16 items-center font-medium text-muted-foreground" title={group.label}>
+          {group.key === "unknown" ? "Не задано" : group.label}
+        </span>
+        <div className="flex min-w-0 flex-1 basis-32 flex-wrap gap-1">
+          {states.filter(state => offer[state.key] > 0).map(state => {
+            const style = STATUS_STYLE[state.key];
+            const label = group.key === "pokupka" && state.key === "paused" ? "Занято" : state.label;
+            return <span key={state.key} className={"inline-flex min-h-7 w-32 max-w-full items-center gap-1.5 rounded-md px-2 py-1 font-medium " + style.pill}>
+              <span aria-hidden="true" className={"size-1.5 shrink-0 rounded-full " + style.dot} />
+              <span>{label}</span>
+              <span className="ml-auto border-l border-current/20 pl-1.5 text-right font-semibold tabular-nums">{offer[state.key]}</span>
+            </span>;
+          })}
+        </div>
       </div>;
     })}
   </div>;
