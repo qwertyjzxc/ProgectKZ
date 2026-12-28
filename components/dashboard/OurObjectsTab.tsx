@@ -11,7 +11,7 @@ import { listPages } from "@/lib/list-pages";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Copy, Check, Loader2, Trash2, Plus, X, Filter, Square, CheckSquare, ChevronLeft, ChevronRight, Building2, MapPin, Search, ArrowUpRight, MoreHorizontal, Eye } from "lucide-react";
+import { Copy, Check, Loader2, Trash2, Plus, X, Filter, Square, CheckSquare, ChevronLeft, ChevronRight, Building2, MapPin, Search, ArrowUpRight, MoreHorizontal, Eye, Maximize2 } from "lucide-react";
 // Форма тяжёлая (загрузчик файлов, справочники) — отдельным чанком, только при открытии
 const AddPropertyForm = dynamic(() => import("@/components/AddPropertyForm"), { ssr: false });
 const SendToClientModal = dynamic(() => import("@/components/dashboard/SendToClientModal"), { ssr: false });
@@ -32,6 +32,7 @@ import PropertyWhatsAppButton from "@/components/PropertyWhatsAppButton";
 import PropertyPhotoViewer from "@/components/PropertyPhotoViewer";
 import PropertyPhotoSlides from "@/components/PropertyPhotoSlides";
 import { propertyPhotoUrls, propertyPhotoImageProps } from "@/lib/property-photos";
+import { ROOM_FILTER_OPTIONS } from "@/components/RoomCountSelect";
 
 export interface Property {
   id: string; title: string; price: number; rental_price?: number | null; rooms: number | null;
@@ -112,7 +113,9 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
           {cur && <section className="min-w-0 overflow-hidden rounded-xl border bg-card" aria-label="Фотографии объекта">
           <div className="relative aspect-[4/3] bg-gray-900 flex items-center justify-center">
             <PropertyPhotoSlides images={photos} index={Math.min(idx, photos.length - 1)} sizes="(max-width: 768px) 100vw, 768px" alt={title} />
-            <button type="button" className="absolute inset-0 cursor-zoom-in" aria-label="Увеличить фотографию" onClick={() => setExpandedPhotos(true)} />
+            <button type="button" className="absolute inset-0 cursor-zoom-in focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white" aria-label="Открыть фотографию на весь экран" onClick={() => setExpandedPhotos(true)}>
+              <span className="absolute right-3 top-3 rounded-lg bg-black/60 p-2 text-white"><Maximize2 className="size-5" /></span>
+            </button>
             {photos.length> 1 && (
               <>
                 <button type="button" onClick={() => setIdx(i => (i - 1 + photos.length) % photos.length)} className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 hover:bg-white flex items-center justify-center shadow" aria-label="Предыдущее фото"><ChevronLeft className="w-5 h-5" /></button>
@@ -468,7 +471,7 @@ export default function OurObjectsTab() {
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Новые:</span>{[["","Все"],["7","7 дней"],["30","30 дней"],["90","90 дней"]].map(([v,label])=>(<button key={v||"all"} onClick={() => setRecent(v ? { days: v, cutoff: Date.now() - Number(v) * 86400000 } : undefined)} className={`px-3 py-1 rounded-full text-xs border transition-colors ${(recent?.days ?? "") === v?"bg-blue-600 text-white border-blue-600":"bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{label}</button>))}</div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Город:</span><Select aria-label="Город" value={filterCity} onChange={next =>setFilterCity(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption>{[...new Set(props.map(p=>p.city).filter(Boolean))].sort().map(c=><SelectOption key={c}>{c}</SelectOption>)}</Select></div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Тип дома:</span><Select aria-label="Тип дома" value={filterBType} onChange={next =>setFilterBType(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption>{[...new Set(props.map(p=>p.building_type).filter(Boolean))].sort().map(t=><SelectOption key={t}>{t}</SelectOption>)}</Select></div>
-          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Кол-во комнат:</span>{["1","2","3","4","5+"].map(n=>(<button key={n} onClick={()=>setFilterRooms(filterRooms===n?"":n)} className={`w-8 h-8 rounded-lg text-xs border transition-colors ${filterRooms===n?"bg-blue-600 text-white border-blue-600":"bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{n}</button>))}</div>
+          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Кол-во комнат:</span>{ROOM_FILTER_OPTIONS.map(({value, label}) => (<button key={value} type="button" aria-pressed={filterRooms === value} onClick={() => setFilterRooms(filterRooms === value ? "" : value)} className={`h-8 whitespace-nowrap px-2.5 rounded-lg text-xs border transition-colors ${filterRooms === value ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{label}</button>))}</div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Санузел:</span><Select aria-label="Санузел" value={filterBath} onChange={next =>setFilterBath(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption><SelectOption>Совмещённый</SelectOption><SelectOption>Раздельный</SelectOption></Select></div>
           <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Цена:</span><input value={filterPriceMin} onChange={e=>setFilterPriceMin(e.target.value)} placeholder="От" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/><span className="text-xs text-gray-400">—</span><input value={filterPriceMax} onChange={e=>setFilterPriceMax(e.target.value)} placeholder="До" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/></div>
           <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Площадь:</span><input value={filterAreaMin} onChange={e=>setFilterAreaMin(e.target.value)} placeholder="От, м²" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/><span className="text-xs text-gray-400">—</span><input value={filterAreaMax} onChange={e=>setFilterAreaMax(e.target.value)} placeholder="До, м²" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/></div>
@@ -520,7 +523,7 @@ export default function OurObjectsTab() {
                   className="object-cover transition-transform duration-300 group-hover:scale-[1.02]" /> : <Building2 className="size-12 text-slate-300" aria-hidden="true" />}
                 {cover && !deleteMode && <button type="button" aria-label="Открыть фотографии" className="absolute inset-0 z-10 cursor-zoom-in rounded-xl focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
                   onClick={() => setGallery(photos)} />}
-                {cover && !deleteMode && <span className="pointer-events-none absolute bottom-2 right-2 z-[11] rounded-md bg-black/55 px-2 py-0.5 text-xs font-medium text-white">{photos.length} фото</span>}
+                {cover && !deleteMode && <span className="pointer-events-none absolute bottom-2 right-2 z-[11] rounded-md bg-black/55 px-2 py-0.5 text-xs font-medium text-white"><Maximize2 className="mr-1 inline size-3.5" aria-hidden="true" />{photos.length} фото</span>}
                 {p.status && <span className={"pointer-events-none absolute top-2 left-2 z-[2] rounded-md px-2.5 py-1 text-xs font-medium " + (statusColors[p.status] || statusColors["Неактивно"])}>{p.status}</span>}
               </div>
               <div className="flex min-w-0 items-start gap-1.5 pt-2.5">

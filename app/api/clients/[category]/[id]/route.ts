@@ -93,6 +93,9 @@ export async function PUT(
       if (reasonError) return NextResponse.json({ error: reasonError }, { status: 400 });
     }
 
+    if ((body.payment_method || body.pet_details) && (!Object.hasOwn(existing, "payment_method") || !Object.hasOwn(existing, "pet_details"))) {
+      return NextResponse.json({ error: "Не удалось сохранить новые поля. Примените supabase-crm-client-preferences.sql" }, { status: 503 });
+    }
     const updateRow: Record<string, unknown> = {
       type: body.type,
       area: body.area,
@@ -105,6 +108,8 @@ export async function PUT(
       contract_comment: body.contract_comment,
       move_in_date: body.move_in_date,
       pets: body.pets,
+      pet_details: body.pet_details,
+      payment_method: body.payment_method,
       contract_status: body.contract_status,
       contract_date: body.contract_date,
       contract_valid_until: body.contract_valid_until,
@@ -197,6 +202,26 @@ export async function DELETE(
     // ТЗ: удаление клиентов — только администратор
     const gate = await requireAdmin();
     if (gate.denied) return gate.denied;
+    if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)) || !Object.hasOwn(TABLE_MAP, category)) {
+      return NextResponse.json({ error: "Некорректная карточка" }, { status: 400 });
+    }
+    if (request.nextUrl.searchParams.get("mode") === "permanent") {
+      const { data: removed, error } = await serviceClient.rpc("crm_delete_client", {
+        p_actor: gate.user.id, p_table: table, p_id: Number(id),
+      });
+      if (error) {
+        const status = error.code === "PT409" ? 409 : error.code === "P0002" ? 404 : error.code === "42501" ? 403 : 500;
+        if (status === 500) console.error("[clients] permanent delete", error.code);
+        return NextResponse.json({ error: status === 500 ? "Не удалось удалить клиента" : error.message }, { status });
+      }
+      after(async () => {
+        await logActivity({
+          client_table: table, client_id: Number(id), client_name: removed.name || "",
+          action: "delete", message: "Удалил карточку клиента навсегда",
+        });
+      });
+      return NextResponse.json({ success: true, deleted: removed.id });
+    }
     const supabase = await createClient();
     // Удаление сразу возвращает строки — отдельный select не нужен.
     // Удаление и id автора — независимо, параллельно.

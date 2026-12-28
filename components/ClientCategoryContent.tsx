@@ -9,14 +9,15 @@ import { useLinkedRecord } from "@/lib/use-linked-record";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { UserPlus, MoreHorizontal, Trash2, Edit3, Filter, Search, X, Eye, Check, ChevronDown, Loader2, ArrowLeft, ListTodo, Square, CheckSquare } from "lucide-react";
+import { UserPlus, MoreHorizontal, Archive, Trash2, Edit3, Filter, Search, X, Eye, Check, ChevronDown, Loader2, ArrowLeft, ListTodo, Square, CheckSquare } from "lucide-react";
 import { getRentCategoryLabel, type RentCategory } from "@/components/RentCategorySelector";
 import Combobox from "@/components/Combobox";
+import RoomCountSelect from "@/components/RoomCountSelect";
 import DatePicker from "@/components/DatePicker";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { TableContact, TableWhatsApp } from "@/components/ui/table-people";
 import { formatMoney } from "@/lib/format";
-import { CLOSED_LOST_STATUS, DEAL_DONE_STATUS } from "@/lib/client-status";
+import { CLOSED_LOST_STATUS, DEAL_DONE_STATUS, CLIENT_FUNNEL_STATUSES, activeClientStatus } from "@/lib/client-status";
 import { formatBudgetRange } from "@/lib/budget-range";
 import { parseBudgetRange } from "@/lib/budget-range";
 import { useProfile, profileName } from "@/lib/profile-context";
@@ -94,20 +95,6 @@ const EMPTY = <span className="text-gray-400">—</span>;
 
 import { type Client, type ClientFormData } from "@/lib/client-types";
 
-const CLIENT_STATUSES = [
-  "Новый Клиент",
-  "Запрос уточняется",
-  "Подбор объектов",
-  "Варианты отправлены",
-  "Просмотр",
-  "Переговоры",
-  "Подготовка к сделке",
-  "Сделка в процессе",
-  "Сделка завершена",
-  "Заморожен",
-  "Приостановлен",
-  "Закрыт без сделки",
-];
 
 import { getInitials } from "@/lib/client-types";
 
@@ -254,11 +241,13 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const [filterDateFrom, setFilterDateFrom] = useListState(listKey + "filterDateFrom", "");
   const [filterDateTo, setFilterDateTo] = useListState(listKey + "filterDateTo", "");
   const [showFilters, setShowFilters] = useListState(listKey + "showFilters", false);
+  const [dateOrder, setDateOrder] = useListState<"created" | "desc" | "asc">(listKey + "dateOrder", "created");
 
   // Режим удаления
   const [deleteMode, setDeleteMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [permanentTarget, setPermanentTarget] = useState<Client | null>(null);
   const [singleDelete, setSingleDelete] = useState<Client | null>(null);
   const [deleting, setDeleting] = useState(false);
   const dragRef = useRef(false);
@@ -267,6 +256,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const hasActiveFilters = hasAdvancedFilters || filterCompleted;
 
   const resetAllFilters = () => {
+    setDateOrder("created");
     setFilterName("");
     setFilterCompleted("");
     setFilterDistrict("");
@@ -347,7 +337,6 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   // Опции фильтров на всю категорию — с distincts-endpoint (а не из загруженной страницы)
   const [uniqueDistricts, setUniqueDistricts] = useState<string[]>([]);
   const [uniqueJk, setUniqueJk] = useState<string[]>([]);
-  const roomsFilterOptions = ["1", "2", "3", "4", "5"];
   const brokerNames = useMemo(() => allProfiles.map(p => profileName(p)).filter(Boolean).sort(), [allProfiles]);
 
   // Количество строк после всех фильтров, включая статус.
@@ -368,12 +357,13 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     return "Квартира,Квартиры";
   }, [propertyType]);
 
-  const isDefaultView = !showArchive && !searchQuery.trim() && !filterName.trim() && !filterCompleted && !filterDistrict && !filterBroker && !filterRooms.trim() && !filterJk && !filterAddress.trim() && !filterAreaMin.trim() && !filterAreaMax.trim() && !filterAmountMin.trim() && !filterAmountMax.trim() && !filterDateFrom.trim() && !filterDateTo.trim();
+  const isDefaultView = dateOrder === "created" && !showArchive && !searchQuery.trim() && !filterName.trim() && !filterCompleted && !filterDistrict && !filterBroker && !filterRooms.trim() && !filterJk && !filterAddress.trim() && !filterAreaMin.trim() && !filterAreaMax.trim() && !filterAmountMin.trim() && !filterAmountMax.trim() && !filterDateFrom.trim() && !filterDateTo.trim();
 
   const buildListParams = useCallback((offset: number) => {
     const p = new URLSearchParams();
     p.set("limit", String(PAGE_SIZE));
     p.set("offset", String(offset));
+    p.set("dateOrder", dateOrder);
     if (typesParam) p.set("types", typesParam);
     if (filterCompleted) p.set("completed", filterCompleted);
     if (showArchive) p.set("activeOnly", "0");
@@ -391,7 +381,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     if (filterDateFrom.trim()) p.set("dateFrom", filterDateFrom.trim());
     if (filterDateTo.trim()) p.set("dateTo", filterDateTo.trim());
     return p;
-  }, [typesParam, filterCompleted, showArchive, searchQuery, filterName, filterDistrict, filterBroker, filterRooms, filterJk, filterAddress, filterAreaMin, filterAreaMax, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo]);
+  }, [typesParam, filterCompleted, showArchive, searchQuery, filterName, filterDistrict, filterBroker, filterRooms, filterJk, filterAddress, filterAreaMin, filterAreaMax, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo, dateOrder]);
 
   // Одна загрузка на всё: строки + тотал + разбивки приходят одним RPC.
   // keepPreviousData (как у react-query в живых CRM): при смене фильтра старые
@@ -550,16 +540,13 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
 
   // Фильтрация — на сервере; здесь только серверные итоги для пилюль.
   // ТЗ §7: по умолчанию только активные; завершённые — через пилюлю «Сделка завершена»
-  const clientStatusList = useMemo(() => {
-    return Object.entries(statusCounts.byType)
-      .sort((a, b) => b[1] - a[1])
-      .map(([s]) => (s === "" ? "Без статуса" : s))
-      // Мусорные статусы (числа вроде "1" из старых импортов) пилюлями не показываем
-      .filter(s => s.trim() !== "" && isNaN(Number(s)));
-  }, [statusCounts.byType]);
+  const statusOptions = [...CLIENT_FUNNEL_STATUSES, "Без статуса"];
+  const statusFacet: Record<string, number> = {};
+  for (const [status, count] of Object.entries(statusCounts.byStatusAll ?? statusCounts.byType)) {
+    const active = activeClientStatus(status);
+    statusFacet[active] = (statusFacet[active] ?? 0) + count;
+  }
 
-  const statusOptions = [...new Set([...clientStatusList, ...CLIENT_STATUSES, "Без статуса", ...(filterCompleted ? [filterCompleted] : [])])];
-  const statusFacet = statusCounts.byStatusAll ?? statusCounts.byType;
   const defaultCount = !filterCompleted ? totalCount : Math.max(0,
     (totalAll ?? totalCount) - (showArchive ? 0 : (statusFacet[DEAL_DONE_STATUS] ?? 0) + (statusFacet[CLOSED_LOST_STATUS] ?? 0))
   );
@@ -572,9 +559,30 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     });
     const saved = await res.json();
     if (!res.ok) throw new Error(saved.error || "Ошибка сохранения");
+    if (!id && data.completed === DEAL_DONE_STATUS) setCompleteClient(saved);
     setClients(rows => id ? rows.map(c => c.id === id ? saved : c) : [saved, ...rows.filter(c => c.id !== saved.id)]);
     invalidateClientsCache();
     void loadAll(true, 0);
+  };
+
+  const removePermanently = async () => {
+    if (!permanentTarget || deleting) return;
+    const id = permanentTarget.id;
+    setDeleting(true);
+    setSaveError(null);
+    try {
+      const res = await fetch("/api/clients/" + category + "/" + id + "?mode=permanent", { method: "DELETE" });
+      const result = await res.json();
+      if (!res.ok || Number(result.deleted) !== id) throw new Error(result.error || "Не удалось удалить клиента");
+      invalidateClientsCache();
+      setClients(rows => rows.filter(row => row.id !== id));
+      void loadAll(true, 0);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Не удалось удалить клиента");
+    } finally {
+      setDeleting(false);
+      setPermanentTarget(null);
+    }
   };
 
   const handleDelete = async (id: number) => {
@@ -634,7 +642,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     <div>
       {saveError && (
         <div className="mb-4 flex items-center justify-between gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-700">
-          <span>Не удалось сохранить: {saveError}</span>
+          <span role="alert">{saveError}</span>
           <button onClick={() => setSaveError(null)} className="text-red-500 hover:text-red-700 shrink-0"><X className="w-4 h-4" /></button>
         </div>
       )}
@@ -700,10 +708,10 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
           {hasAdvancedFilters && <span className="ml-1 w-2 h-2 rounded-full bg-current" aria-label="Есть активные фильтры" />}
         </Button>
         <Button variant={showArchive ? "blue" : "outline"} aria-pressed={showArchive}
-          onClick={() => setShowArchive(value => !value)}>{showArchive ? "Включая архив" : "Показать архив"}</Button>
+          onClick={() => setShowArchive(value => !value)}>{showArchive ? "Скрыть архив" : "Показать архив"}</Button>
         {isAdmin && !deleteMode ? (
           <Button variant="outline" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} className="gap-1.5 text-gray-600 hover:text-red-700">
-            <Trash2 className="w-4 h-4" />Архивировать
+            <Archive className="w-4 h-4" />Архивировать
           </Button>
         ) : isAdmin && deleteMode ? (
           <>
@@ -739,7 +747,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Комнат</label>
-              <Combobox value={filterRooms} onChange={setFilterRooms} options={roomsFilterOptions} placeholder="Любые" />
+              <RoomCountSelect value={filterRooms} onChange={setFilterRooms} />
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Площадь, м²</label>
@@ -843,7 +851,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                 <th scope="col" title={"Совпадения от " + threshold + "%"}>Подбор</th>
                 <th scope="col">Статус</th>
                 <th scope="col">Следующее действие</th>
-                <th scope="col">Брокер / Дата</th>
+                <th scope="col" aria-sort={dateOrder === "created" ? "none" : dateOrder === "desc" ? "descending" : "ascending"}><span>Брокер / </span><button type="button" className="inline-flex items-center gap-1 hover:text-blue-600" onClick={() => setDateOrder(previous => previous === "desc" ? "asc" : "desc")}>Дата обращения <span aria-hidden="true">{dateOrder === "asc" ? "↑" : dateOrder === "desc" ? "↓" : "↕"}</span></button></th>
                 <th scope="col" aria-label="Действия" className="text-center">
                   {deleteMode && (
                     <button onClick={handleSelectAll} className="text-gray-600 hover:text-blue-600 transition-colors" aria-label={allVisibleSelected ? "Снять выделение" : "Выделить все"} title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
@@ -928,11 +936,11 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                     <div className="flex flex-col items-start gap-1">
                       {c.completed ? (
                         (() => {
-                          const p = STATUS_PILLS[c.completed] || STATUS_PILL_DEFAULT;
+                          const p = STATUS_PILLS[activeClientStatus(c.completed)] || STATUS_PILL_DEFAULT;
                           return (
                             <span className={"inline-flex max-w-full items-start gap-1.5 rounded-md px-2 py-1 text-xs leading-snug font-medium " + p.pill}>
                               <span aria-hidden="true" className={"mt-[5px] size-1.5 shrink-0 rounded-full " + p.dot} />
-                              <span className="break-words">{c.completed}</span>
+                              <span className="break-words">{activeClientStatus(c.completed)}</span>
                             </span>
                           );
                         })()
@@ -960,7 +968,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                           <span className="min-w-0 break-words text-xs font-medium text-gray-700">{c.broker}</span>
                         </span>
                       ) : EMPTY}
-                      <p className="text-xs text-gray-500 tabular-nums" title="Дата обращения">{c.date || "—"}</p>
+                      <button type="button" className="block text-left text-xs text-gray-500 tabular-nums hover:text-blue-600 hover:underline" title="Сортировать по дате обращения" onClick={event => { event.stopPropagation(); setDateOrder(previous => previous === "desc" ? "asc" : "desc"); }}>{c.date || "—"}</button>
                     </div>
                   </td>
                   <td className="px-1 text-center" onClick={e => e.stopPropagation()}>
@@ -980,7 +988,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                         <DropdownMenuTrigger aria-label={"Действия с клиентом " + (c.name || "Без имени")} className="inline-flex shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-blue-500 size-8">
                           <MoreHorizontal className="w-4 h-4" />
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-44">
+                        <DropdownMenuContent align="end" className="w-52">
                           <DropdownMenuItem onClick={() => setViewClient(c)}>
                             <Eye className="w-4 h-4 mr-2" />Просмотр
                           </DropdownMenuItem>
@@ -990,9 +998,14 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                           <DropdownMenuItem onClick={() => setEditClient(c)}>
                             <Edit3 className="w-4 h-4 mr-2" />Редактировать
                           </DropdownMenuItem>
+                          {isAdmin && !c.archived_at && (
+                            <DropdownMenuItem onClick={() => setSingleDelete(c)}>
+                              <Archive className="w-4 h-4 mr-2" />В архив
+                            </DropdownMenuItem>
+                          )}
                           {isAdmin && (
-                            <DropdownMenuItem onClick={() => setSingleDelete(c)} className="text-red-600 focus:text-red-700 focus:bg-red-50">
-                              <Trash2 className="w-4 h-4 mr-2" />В архив
+                            <DropdownMenuItem onClick={() => setPermanentTarget(c)} className="text-red-600 focus:text-red-700 focus:bg-red-50">
+                              <Trash2 className="w-4 h-4 mr-2" />Удалить навсегда
                             </DropdownMenuItem>
                           )}
                         </DropdownMenuContent>
@@ -1027,6 +1040,16 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
         cancelLabel="Отмена"
         onConfirm={handleBulkDelete}
         onCancel={() => setConfirmDelete(false)}
+      />
+
+      <ConfirmDialog
+        open={!!permanentTarget}
+        title="Удалить клиента навсегда?"
+        message={"Карточка «" + (permanentTarget?.name || "Без имени") + "» и её подборка будут удалены без возможности восстановления."}
+        hint="Объекты и журнал сохранятся. Клиентов со сделками или задачами можно перенести в архив."
+        confirmLabel={deleting ? "Удаление…" : "Удалить навсегда"}
+        onConfirm={removePermanently}
+        onCancel={() => { if (!deleting) setPermanentTarget(null); }}
       />
 
       <ConfirmDialog

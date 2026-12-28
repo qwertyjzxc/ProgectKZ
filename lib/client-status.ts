@@ -6,13 +6,9 @@ export const CLIENT_FUNNEL_STATUSES = [
   NEW_CLIENT_STATUS,
   "Запрос уточняется",
   "Подбор объектов",
-  "Варианты отправлены",
-  "Просмотр",
   "Переговоры",
-  "Подготовка к сделке",
   "Сделка в процессе",
   "Сделка завершена",
-  "Заморожен",
   "Приостановлен",
   "Закрыт без сделки",
 ] as const;
@@ -112,6 +108,35 @@ export function needsResumeDate(status: string): boolean {
   return status === PAUSED_STATUS;
 }
 
+// Завершение подтверждается только после оформления сделки через /api/deals/complete.
+export function newClientStatusFields(input: {
+  completed?: unknown; reason?: unknown; status_comment?: unknown; resume_date?: unknown;
+}) {
+  const raw = input.completed ?? NEW_CLIENT_STATUS;
+  if (typeof raw !== "string") return { error: "Выберите статус клиента" } as const;
+  const status = activeClientStatus(raw.trim() || NEW_CLIENT_STATUS);
+  if (!CLIENT_FUNNEL_STATUSES.some(value => value === status)) {
+    return { error: "Выберите статус клиента" } as const;
+  }
+  const error = clientStatusReasonError(status, input.reason, input.status_comment);
+  if (error) return { error } as const;
+  const date = needsResumeDate(status) && typeof input.resume_date === "string" ? input.resume_date.trim() : "";
+  if (needsResumeDate(status)) {
+    const time = Date.parse(date + "T00:00:00Z");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) {
+      return { error: "Укажите корректную дату повторного контакта" } as const;
+    }
+  }
+  return {
+    fields: {
+      completed: status === DEAL_DONE_STATUS ? "Сделка в процессе" : status,
+      reason: needsReason(status) && typeof input.reason === "string" ? input.reason.trim() : "",
+      status_comment: needsReason(status) && typeof input.status_comment === "string" ? input.status_comment.trim() : "",
+      resume_date: date,
+    },
+  } as const;
+}
+
 export const CLIENT_FUNNEL_COLORS: Record<string, string> = {
   "Новый Клиент": "bg-sky-100 text-sky-800",
   "Запрос уточняется": "bg-cyan-100 text-cyan-800",
@@ -148,11 +173,25 @@ export const CLIENT_TAGS = [
   "VIP",
   "Инвестор",
   "Повторный клиент",
-  "Рекомендация",
   "Срочный",
-  "Ипотека",
   "Требует внимания",
 ] as const;
+
+export function availableClientTags(type: string): string[] {
+  const commercial = ["Помещение", "Помещения"].includes(type);
+  return commercial ? [...CLIENT_TAGS.filter(tag => !["Инвестор", "Требует внимания"].includes(tag)), "Партнёры"] : [...CLIENT_TAGS];
+}
+
+export function activeClientStatus(status: string): string {
+  switch (status) {
+    case "Варианты отправлены":
+    case "Просмотр": return "Подбор объектов";
+    case "Подготовка к сделке": return "Сделка в процессе";
+    case "Заморожен":
+    case "Заморожено": return "Приостановлен";
+    default: return status;
+  }
+}
 
 export const PREMISE_TYPES = [
   "Отдельно стоящее здание",

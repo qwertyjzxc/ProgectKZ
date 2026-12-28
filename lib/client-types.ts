@@ -32,6 +32,8 @@ export interface Client {
   archived_at?: string | null;
   move_in_date?: string;
   pets?: string;
+  pet_details?: string;
+  payment_method?: string;
   contract_status?: string;
   contract_date?: string;
   contract_valid_until?: string;

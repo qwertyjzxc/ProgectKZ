@@ -9,7 +9,34 @@ import {
   DEAL_DONE_STATUS,
   PAUSE_REASONS,
   CLOSE_REASONS,
+  CLIENT_FUNNEL_STATUSES,
+  NEW_CLIENT_STATUS,
+  newClientStatusFields,
 } from "../client-status";
+
+describe("статус при создании клиента", () => {
+  it("по умолчанию создаёт нового клиента и отбрасывает скрытые поля", () => {
+    expect(newClientStatusFields({ reason: "Другое", status_comment: "старое", resume_date: "2026-01-01" }))
+      .toEqual({ fields: { completed: NEW_CLIENT_STATUS, reason: "", status_comment: "", resume_date: "" } });
+  });
+
+  it.each(CLIENT_FUNNEL_STATUSES)("принимает этап «%s», завершение ожидает оформления сделки", completed => {
+    const result = newClientStatusFields({ completed, reason: "Другое", status_comment: "Причина", resume_date: "2028-02-29" });
+    expect(result).toMatchObject({ fields: {
+      completed: completed === DEAL_DONE_STATUS ? "Сделка в процессе" : completed,
+      resume_date: completed === PAUSED_STATUS ? "2028-02-29" : "",
+    } });
+  });
+
+  it("отклоняет посторонние статусы и неполные данные", () => {
+    expect(newClientStatusFields({ completed: "произвольный" })).toHaveProperty("error");
+    expect(newClientStatusFields({ completed: CLOSED_LOST_STATUS })).toHaveProperty("error");
+    expect(newClientStatusFields({ completed: CLOSED_LOST_STATUS, reason: "Другое" })).toHaveProperty("error");
+    for (const resume_date of ["", "2026-02-29", "текст"]) {
+      expect(newClientStatusFields({ completed: PAUSED_STATUS, reason: "Изменились планы", resume_date })).toHaveProperty("error");
+    }
+  });
+});
 
 describe("client-status", () => {
   it("требует причину и непустой комментарий для «Другое»", () => {

@@ -3,6 +3,7 @@ import { Select, SelectOption } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ROOM_FILTER_OPTIONS } from "@/components/RoomCountSelect";
 import { ExternalLink, ChevronDown } from "lucide-react";
 import { buildKrishaUrl } from "@/lib/krisha-links";
 import { getReference } from "@/lib/ref-cache";
@@ -109,10 +110,10 @@ export default function FilterPanel() {
           </Select>
         </Field>
         <Field label="Кол-во комнат">
-          <div className="flex gap-1">
-            {["1", "2", "3", "4", "5+"].map(v => (
+          <div className="flex flex-wrap gap-1">
+            {ROOM_FILTER_OPTIONS.map(({value: v, label}) => (
               <button key={v} type="button" aria-pressed={f.rooms === v} onClick={() => set("rooms", f.rooms === v ? null : v)}
-                className={"flex-1 h-9 rounded-lg border text-sm font-medium transition-colors " + (f.rooms === v ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50")}>{v}</button>
+                className={"h-9 whitespace-nowrap px-2.5 rounded-lg border text-sm font-medium transition-colors " + (f.rooms === v ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50")}>{label}</button>
             ))}
           </div>
         </Field>

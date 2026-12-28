@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { clientContractStatus, contractTypeOptions, isApartmentRental } from "../client-preferences";
+import { activeClientStatus, availableClientTags, CLIENT_FUNNEL_STATUSES } from "../client-status";
+import { todayRuAlmaty } from "../format";
+
+describe("client preferences", () => {
+  it("keeps a contract signed through its last day", () => {
+    expect(clientContractStatus("Истёк", todayRuAlmaty())).toBe("Подписан");
+    expect(clientContractStatus("Истек", "31.12.2099")).toBe("Подписан");
+    expect(clientContractStatus("Истёк", "01.01.2000")).toBe("");
+    expect(clientContractStatus("Расторгнут", "31.12.2099")).toBe("Расторгнут");
+  });
+
+  it("shows occupancy requirements only for apartment rentals", () => {
+    expect(isApartmentRental("arenda", "Квартира")).toBe(true);
+    expect(isApartmentRental("prodaja", "Квартира")).toBe(false);
+    expect(isApartmentRental("arenda", "Помещение")).toBe(false);
+  });
+
+  it("restricts contract types and commercial tags", () => {
+    expect(contractTypeOptions("prodaja", "Квартира")).toEqual(["Покупка", "Подбор"]);
+    expect(contractTypeOptions("arenda", "Квартира")).not.toContain("Покупка");
+    expect(availableClientTags("Помещение")).toContain("Партнёры");
+    expect(availableClientTags("Помещение")).not.toContain("Инвестор");
+    expect(availableClientTags("Квартира")).not.toContain("Ипотека");
+  });
+
+  it("maps old statuses to the current funnel", () => {
+    for (const status of ["Варианты отправлены", "Просмотр", "Подготовка к сделке", "Заморожен"]) {
+      expect(CLIENT_FUNNEL_STATUSES).not.toContain(status);
+      expect(CLIENT_FUNNEL_STATUSES).toContain(activeClientStatus(status));
+    }
+  });
+});

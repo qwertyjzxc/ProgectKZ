@@ -52,6 +52,7 @@ const FIELD_LABELS: Record<string, string> = {
   area_max: "Площадь до",
   move_in_date: "Дата заезда",
   pets: "Животные",
+  pet_details: "Какое животное",
   contract_status: "Статус договора",
   contract_date: "Дата договора",
   contract_valid_until: "Срок действия договора",
