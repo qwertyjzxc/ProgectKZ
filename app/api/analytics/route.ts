@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireManager } from "@/lib/route-auth";
+import { reportSources, reportStatuses } from "@/lib/analytics-clients";
 import { isClosedDeal } from "@/lib/deal-types";
 import { creditShares } from "@/lib/deal-split";
 import { analyticsAlmatyCalendar, analyticsDayBound, dealReportingDirection, dealReportingTime } from "@/lib/analytics-date";
@@ -368,6 +369,10 @@ export async function GET(request: NextRequest) {
     topBrokers,
     conversion,
     finance,
-    insights: insights ? { ...insights, finance } : null,
+    insights: insights ? {
+      ...insights, finance,
+      sources: reportSources(insights.sources),
+      funnel: reportStatuses(insights.funnel),
+    } : null,
   });
 }

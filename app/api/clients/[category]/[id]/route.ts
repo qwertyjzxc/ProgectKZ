@@ -10,7 +10,7 @@ import { clientListLink, dealListLink } from "@/lib/notify-links";
 import { CLOSED_DEAL_STATUSES, DEAL_TABLE_MAP } from "@/lib/deal-types";
 import { requireUser, requireAdmin, forbidden } from "@/lib/route-auth";
 import { brokerProfile, canAccessRecord, crmRole } from "@/lib/crm-access";
-import { clientStatusReasonError, DEAL_DONE_STATUS } from "@/lib/client-status";
+import { activeClientStatus, clientStatusReasonError, DEAL_DONE_STATUS } from "@/lib/client-status";
 
 const TABLE_MAP: Record<string, string> = {
   arenda: "clients_arenda",
@@ -80,7 +80,7 @@ export async function PUT(
     if (!existing) return NextResponse.json({ error: "Клиент не найден" }, { status: 404 });
     assertAttachmentLinks(gate.user.id, [body.documents, body.contract_file], [existing.documents, existing.contract_file]);
 
-    const status = typeof body.completed === "string" ? body.completed.trim() : body.completed;
+    const status = typeof body.completed === "string" ? activeClientStatus(body.completed.trim()) : body.completed;
     if (status === DEAL_DONE_STATUS && existing.completed !== DEAL_DONE_STATUS) {
       return NextResponse.json({ error: "Завершите сделку из карточки клиента" }, { status: 400 });
     }

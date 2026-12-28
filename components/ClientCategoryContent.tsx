@@ -64,26 +64,11 @@ const STATUS_PILLS: Record<string, { pill: string; dot: string }> = {
   "Новый Клиент": { pill: "bg-sky-50 text-sky-700", dot: "bg-sky-500" },
   "Запрос уточняется": { pill: "bg-cyan-50 text-cyan-700", dot: "bg-cyan-500" },
   "Подбор объектов": { pill: "bg-blue-50 text-blue-700", dot: "bg-blue-500" },
-  "Варианты отправлены": { pill: "bg-indigo-50 text-indigo-700", dot: "bg-indigo-500" },
-  "Просмотр": { pill: "bg-violet-50 text-violet-700", dot: "bg-violet-500" },
   "Переговоры": { pill: "bg-amber-50 text-amber-700", dot: "bg-amber-500" },
-  "Подготовка к сделке": { pill: "bg-orange-50 text-orange-700", dot: "bg-orange-500" },
   "Сделка в процессе": { pill: "bg-yellow-50 text-yellow-700", dot: "bg-yellow-400" },
   "Сделка завершена": { pill: "bg-green-50 text-green-700", dot: "bg-green-500" },
-  "Заморожен": { pill: "bg-blue-50 text-blue-700", dot: "bg-blue-300" },
   "Приостановлен": { pill: "bg-gray-100 text-gray-600", dot: "bg-gray-400" },
   "Закрыт без сделки": { pill: "bg-red-50 text-red-700", dot: "bg-red-500" },
-  // легаси-статусы из данных
-  "В процессе": { pill: "bg-yellow-50 text-yellow-700", dot: "bg-yellow-400" },
-  "Завершено": { pill: "bg-green-50 text-green-700", dot: "bg-green-500" },
-  "Отказ": { pill: "bg-red-50 text-red-700", dot: "bg-red-500" },
-  "Заморожено": { pill: "bg-blue-50 text-blue-700", dot: "bg-blue-300" },
-  "Подписание договора": { pill: "bg-indigo-50 text-indigo-700", dot: "bg-indigo-500" },
-  "Оплата": { pill: "bg-cyan-50 text-cyan-700", dot: "bg-cyan-500" },
-  "VIP Клиент": { pill: "bg-amber-50 text-amber-700", dot: "bg-amber-500" },
-  "Перспективный": { pill: "bg-emerald-50 text-emerald-700", dot: "bg-emerald-500" },
-  "Думает": { pill: "bg-orange-50 text-orange-700", dot: "bg-orange-500" },
-  "Проблемный": { pill: "bg-rose-50 text-rose-700", dot: "bg-rose-500" },
 };
 const STATUS_PILL_DEFAULT = { pill: "bg-gray-100 text-gray-600", dot: "bg-gray-400" };
 
@@ -170,7 +155,8 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   // Filter state
   const [searchQuery, setSearchQuery] = useListState(listKey + "searchQuery", "");
   const [filterName, setFilterName] = useListState(listKey + "filterName", "");
-  const [filterCompleted, setFilterCompleted] = useListState(listKey + "filterCompleted", "");
+  const [savedStatus, setFilterCompleted] = useListState(listKey + "filterCompleted", "");
+  const filterCompleted = activeClientStatus(savedStatus);
   const [showArchive, setShowArchive] = useListState(listKey + "showArchive", false);
   const [filterDistrict, setFilterDistrict] = useListState(listKey + "filterDistrict", "");
   const [filterBroker, setFilterBroker] = useListState(listKey + "filterBroker", "");
@@ -531,7 +517,6 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const statusFacet: Record<string, number> = {};
   for (const [status, count] of Object.entries(statusCounts.byStatusAll ?? statusCounts.byType)) {
     const active = activeClientStatus(status);
-    if (active && !statusOptions.includes(active)) statusOptions.push(active);
     statusFacet[active] = (statusFacet[active] ?? 0) + count;
   }
 

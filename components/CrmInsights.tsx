@@ -21,38 +21,60 @@ export interface CrmInsightsData {
   finance: { turnover: number; commission: number; deals: number; withExpenses: number; expenses: number | null; profit: number | null };
 }
 
-function SourceReport({ sources, total }: { sources: Count[]; total: number }) {
-  const groups = new Map<string, Count>();
-  let missing = 0;
-  let reported = 0;
-  for (const row of sources) {
-    reported += row.count;
-    const name = row.label.trim().replace(/\s+/g, " ");
-    if (!name || /^не указан$/i.test(name)) {
-      missing += row.count;
-      continue;
-    }
-    const label = /^(krisha|крыша)([. ]?kz)?$/i.test(name) ? "Krisha.kz" : name;
-    const key = label.toLowerCase();
-    const group = groups.get(key) ?? { label, count: 0 };
-    group.count += row.count;
-    groups.set(key, group);
-  }
-  const rows = [...groups.values()].sort((a, b) => b.count - a.count);
+function ClientCounts({ title, rows }: { title: string; rows: Count[] }) {
   return (
-    <div className="space-y-2 rounded-lg bg-muted/50 p-3">
-      <h4 className="text-xs font-semibold uppercase text-muted-foreground">Источники обращений за период</h4>
-      {rows.map(row => (
-        <div key={row.label} className="flex justify-between gap-3 text-sm">
-          <span className="break-all">{row.label}</span>
-          <span className="tabular-nums">{row.count}</span>
-        </div>
-      ))}
-      {missing > 0 && <p className="text-xs text-muted-foreground">Источник не заполнен у {missing} из {total} обращений</p>}
-      {/* crm_insights возвращает только первые 30 групп. */}
-      {reported < total && <p className="text-xs text-muted-foreground">Вне списка источников · {total - reported}</p>}
-      {!total && <p className="text-sm text-muted-foreground">Нет обращений за период</p>}
+    <div className="min-w-0">
+      <h4 className="mb-1 text-sm font-semibold">{title}</h4>
+      {!rows.length && <p className="text-sm text-muted-foreground">Нет данных</p>}
+      <dl className="divide-y divide-border/60 text-sm">
+        {rows.map(row => (
+          <div key={row.label} className="flex items-baseline justify-between gap-3 py-1.5">
+            <dt className="min-w-0 break-words">{row.label}</dt>
+            <dd className="shrink-0 font-medium tabular-nums">{row.count}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
+  );
+}
+
+function ClientReport({ data }: { data: CrmInsightsData }) {
+  const { clients, sources, funnel } = data;
+  const reported = sources.reduce((sum, row) => sum + row.count, 0);
+  const known = sources.filter(row => row.label !== "Не указан");
+  const missing = sources.find(row => row.label === "Не указан");
+  if (missing) known.push({ label: "Источник не заполнен", count: missing.count });
+  if (reported < clients.new) known.push({ label: "Остальные источники", count: clients.new - reported });
+  return (
+    <section className="crm-panel min-w-0 p-4 @container">
+      <h3 className="font-semibold">Клиенты</h3>
+      <div className="mt-3 grid gap-4 @[32rem]:grid-cols-2 @[32rem]:gap-6">
+        <div className="min-w-0">
+          <div className="mb-3 flex items-baseline justify-between gap-2 border-b pb-2">
+            <span className="text-sm text-muted-foreground">Обращения за период</span>
+            <strong className="text-lg tabular-nums">{clients.new}</strong>
+          </div>
+          <ClientCounts title="Источники обращений" rows={known} />
+          {clients.withoutLinkedDeal > 0 && (
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              Обращения за период со статусом «Сделка завершена» без привязанной сделки · {clients.withoutLinkedDeal}
+            </p>
+          )}
+        </div>
+        <div className="min-w-0">
+          <div className="mb-3 flex items-baseline justify-between gap-2 border-b pb-2">
+            <span className="text-sm text-muted-foreground">Сейчас в работе</span>
+            <strong className="text-lg tabular-nums">{clients.active}</strong>
+          </div>
+          <ClientCounts title="Текущие статусы за всё время" rows={funnel} />
+        </div>
+      </div>
+      {clients.unclassified > 0 && (
+        <p className="mt-3 border-t pt-3 text-xs leading-5 text-muted-foreground">
+          Карточки без распознанного типа недвижимости исключены из отчёта. Всего таких карточек за всё время · {clients.unclassified}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -87,18 +109,7 @@ export default function CrmInsights({ data, showRentals }: { data: CrmInsightsDa
     <div className="space-y-4">
       <div className="grid items-start gap-4 xl:grid-cols-2">
         <div className="min-w-0 space-y-4">
-          <section className="space-y-3 crm-panel min-w-0 p-4">
-            <h3 className="font-semibold">Клиенты</h3>
-            <p className="text-sm">Обращений за период {data.clients.new} · Сейчас в работе {data.clients.active}</p>
-            {data.clients.unclassified > 0 && <p className="text-xs text-muted-foreground">За всё время без распознанной категории недвижимости · {data.clients.unclassified}. Эти записи исключены из отчёта по обращениям.</p>}
-            {data.clients.withoutLinkedDeal > 0 && <p className="text-xs text-muted-foreground">
-              Среди обращений за период со статусом «Сделка завершена» без связанной сделки · {data.clients.withoutLinkedDeal}
-            </p>}
-            <div className="grid items-start gap-2 sm:grid-cols-2">
-              <SourceReport sources={data.sources} total={data.clients.new} />
-              <List title="Текущие статусы клиентов" data={data.funnel} />
-            </div>
-          </section>
+          <ClientReport data={data} />
           <section className="space-y-3 crm-panel min-w-0 p-4">
             <h3 className="font-semibold">Подборки и просмотры</h3>
             <p className="text-sm">За период · отправлено {data.viewings.sent} · просмотров {data.viewings.viewed}

@@ -273,7 +273,7 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
               <div className="flex items-center gap-3 mt-2 flex-wrap">
                 {client.archived_at && <Badge className="bg-gray-100 text-gray-700">В архиве</Badge>}
                 <Badge className={"text-sm px-3 py-1 " + (rent === "active" || rent === "scheduled"
-                  ? "bg-blue-100 text-blue-800" : completedColors[client.completed] || "bg-gray-100 text-gray-700")}>
+                  ? "bg-blue-100 text-blue-800" : completedColors[activeClientStatus(client.completed)] || "bg-gray-100 text-gray-700")}>
                   {rent ? RENTAL_STATUS_LABELS[rent] : closed && isArenda && dealResult?.key !== dealKey ? "Проверяем статус аренды…" : activeClientStatus(client.completed) || "Без статуса"}
                 </Badge>
                 {linkedDeals.length === 1 && (rent === "active" || rent === "scheduled") && linkedDeal?.rental_end_date && (
