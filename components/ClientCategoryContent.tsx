@@ -2,7 +2,6 @@
 import { useListState, useListScroll } from "@/lib/list-memory";
 
 import { DataTable, TableFrame } from "@/components/ui/data-table";
-import { useMatchPreferences } from "@/lib/match-preferences";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, usePathname } from "next/navigation";
 import { useLinkedRecord } from "@/lib/use-linked-record";
@@ -17,7 +16,7 @@ import DatePicker from "@/components/DatePicker";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { TableContact, TableWhatsApp } from "@/components/ui/table-people";
 import { formatMoney } from "@/lib/format";
-import { acceptsMatches, CLOSED_LOST_STATUS, DEAL_DONE_STATUS, CLIENT_FUNNEL_STATUSES, activeClientStatus } from "@/lib/client-status";
+import { CLOSED_LOST_STATUS, DEAL_DONE_STATUS, CLIENT_FUNNEL_STATUSES, activeClientStatus } from "@/lib/client-status";
 import { formatBudgetRange } from "@/lib/budget-range";
 import { parseBudgetRange } from "@/lib/budget-range";
 import { useProfile, profileName } from "@/lib/profile-context";
@@ -122,63 +121,15 @@ const clientsCache: Record<string, { rows: Client[]; total: number; totalAll: nu
 const distinctsCache: Record<string, { districts: string[]; jk: string[] }> = {};
 
 // Размер страницы серверной пагинации. Живые CRM (react-admin, atomic-crm)
-// держат 25 строк на страницу; у нас строки тяжёлые (11 колонок, меню) — берём 50.
+// держат 25 строк на страницу; у нас строки тяжёлые (7 колонок, меню) — берём 50.
 const PAGE_SIZE = 50;
-
-type CountRecord = Record<string, number | null>;
-const countCache = new WeakMap<Client, { scope: string; value: number; expires: number }>();
-
-function useMatchCounts(source: string, clients: Client[], threshold: number, profileId?: number): CountRecord {
-  const scope = [profileId, source, threshold].join(":");
-  const [counts, setCounts] = useState<{ scope: string; values: CountRecord }>({ scope, values: {} });
-  useEffect(() => {
-    if (!clients.length) return;
-    const controller = new AbortController();
-    const load = async () => {
-      const cached: CountRecord = {};
-      const list = clients.filter(client => {
-        if (client.id <= 0 || client.archived_at || !acceptsMatches(client.completed)) return false;
-        const hit = countCache.get(client);
-        if (!hit || hit.scope !== scope || hit.expires < Date.now()) return true;
-        cached[client.id] = hit.value;
-        return false;
-      });
-      setCounts({ scope, values: cached });
-      for (let start = 0; start < list.length; start += PAGE_SIZE) {
-        const page = list.slice(start, start + PAGE_SIZE);
-        const query = new URLSearchParams({ source, ids: page.map(client => client.id).join(","), minScore: String(threshold) });
-        let values: Record<string, number | null>;
-        try {
-          const response = await fetch("/api/matches?" + query, { signal: controller.signal });
-          if (!response.ok) throw new Error();
-          values = (await response.json()).counts;
-          if (controller.signal.aborted) return;
-          for (const client of page) {
-            const value = values[client.id];
-            if (typeof value === "number") countCache.set(client, { scope, value, expires: Date.now() + 60_000 });
-          }
-        } catch {
-          values = Object.fromEntries(page.map(client => [client.id, null]));
-        }
-        if (controller.signal.aborted) return;
-        setCounts(previous => ({ scope, values: { ...previous.values, ...values } }));
-      }
-    };
-    const timer = setTimeout(load, 250);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [source, clients, threshold, scope]);
-  return counts.scope === scope ? counts.values : {};
-}
 
 export default function ClientCategoryContent({ category, propertyType, onBack }: { category: "arenda" | "prodaja"; propertyType?: RentCategory; onBack?: () => void }) {
   const { currentProfile, allProfiles } = useProfile();
   const isAdmin = currentProfile?.role === "admin";
   const [clients, setClients] = useState<Client[]>([]);
-  const { threshold } = useMatchPreferences(currentProfile?.id);
-  const matchCounts = useMatchCounts("clients_" + category, clients, threshold, currentProfile?.id);
   const currentProfileId = currentProfile?.id;
   const cacheScope = [category, currentProfile?.id, currentProfile?.role].join(":");
-  const [matchClientId, setMatchClientId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -208,7 +159,6 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   }
 
   const closeViewClient = useCallback(() => {
-    setMatchClientId(null);
     setViewClient(null);
     const params = new URLSearchParams(searchParams.toString());
     if (params.has("view")) {
@@ -893,12 +843,11 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
           </div>
           }>
           <DataTable inert={!currentList} aria-busy={loading || !currentList}
-            className="table-fixed max-md:block md:min-w-[1130px] text-left [&_thead_th]:normal-case [&_thead_th]:text-xs [&_thead_th]:tracking-normal">
+            className="table-fixed max-md:block md:min-w-[1040px] text-left [&_thead_th]:normal-case [&_thead_th]:text-xs [&_thead_th]:tracking-normal">
             <colgroup className="max-md:hidden">
               <col className="w-[22%]" />
               <col className="w-[19%]" />
               <col className="w-[11%]" />
-              <col className="w-24" />
               <col className="w-[14%]" />
               <col className="w-[17%]" />
               <col className="w-[13%]" />
@@ -909,10 +858,17 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                 <th scope="col" className={TH_STICKY_CLIENT}>Клиент</th>
                 <th scope="col">Запрос</th>
                 <th scope="col">Бюджет, ₸</th>
-                <th scope="col" title={"Совпадения от " + threshold + "%"}>Подбор</th>
                 <th scope="col">Статус</th>
                 <th scope="col">Следующее действие</th>
-                <th scope="col" aria-sort={dateOrder === "created" ? "none" : dateOrder === "desc" ? "descending" : "ascending"}><span>Брокер / </span><button type="button" className="inline-flex items-center gap-1 hover:text-blue-600" onClick={sortByDate}>Дата обращения <span aria-hidden="true">{dateOrder === "asc" ? "↑" : dateOrder === "desc" ? "↓" : "↕"}</span></button></th>
+                <th scope="col" aria-sort={dateOrder === "created" ? "none" : dateOrder === "desc" ? "descending" : "ascending"}>
+                  <div className="@container">
+                    <span>Брокер / </span>
+                    <button type="button" aria-label="Дата обращения" title="Сортировать по дате обращения" className="inline-flex items-center gap-1 hover:text-blue-600" onClick={sortByDate}>
+                      <span>Дата<span className="hidden @[180px]:inline"> обращения</span></span>
+                      <span aria-hidden="true">{dateOrder === "asc" ? "↑" : dateOrder === "desc" ? "↓" : "↕"}</span>
+                    </button>
+                  </div>
+                </th>
                 <th scope="col" aria-label="Действия" className="text-center">
                   {deleteMode && (
                     <button onClick={handleSelectAll} className="text-gray-600 hover:text-blue-600 transition-colors" aria-label={allVisibleSelected ? "Снять выделение" : "Выделить все"} title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
@@ -925,7 +881,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
             <tbody className="max-md:block">
               {clients.length === 0 && (
                 <tr className="max-md:block">
-                  <td colSpan={8} className="max-md:block px-6 py-16 text-center text-gray-400">
+                  <td colSpan={7} className="max-md:block px-6 py-16 text-center text-gray-400">
                     <p className="text-lg">{showArchive ? "В архиве нет подходящих клиентов" : "Нет клиентов"}</p>
                     <p className="text-sm mt-1">{hasActiveFilters || searchQuery ? "Попробуйте изменить фильтры или поисковый запрос" : "Нажмите «Добавить клиента»"}</p>
                     {(hasActiveFilters || searchQuery) && (
@@ -980,20 +936,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                       <span className="text-sm leading-snug font-semibold tabular-nums text-gray-900 dark:text-price">{budgetCompact(c.amount_min, c.amount)} <span className="text-xs font-medium text-gray-500 dark:text-price">₸</span></span>
                     ) : EMPTY}
                   </td>
-                  <td className="max-md:col-start-1 max-md:row-start-3">
-                    {deleteMode || c.archived_at || !acceptsMatches(c.completed) ? EMPTY : (
-                      <button type="button" className="min-w-9 rounded-md border px-2 py-1 text-xs font-medium tabular-nums text-blue-700 hover:bg-blue-50"
-                        aria-label={"Подходящие объекты для " + c.name}
-                        onClick={event => {
-                          event.stopPropagation();
-                          setMatchClientId(c.id);
-                          setViewClient(c);
-                        }}>
-                        <span className="md:hidden">Подбор · </span>{matchCounts[c.id] === null ? "Открыть" : matchCounts[c.id] ?? "…"}
-                      </button>
-                    )}
-                  </td>
-                  <td className="max-md:col-span-2" onClick={e => e.stopPropagation()}>
+                  <td className="max-md:col-span-full" onClick={e => e.stopPropagation()}>
                     <div className="flex flex-col items-start gap-1">
                       {c.completed ? (
                         (() => {
@@ -1088,7 +1031,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       {/* Modals */}
       {showAdd && <ClientFormModal defaultType={propertyType ? (propertyType === "houses" && category === "arenda" ? "Дом" : RENT_TYPE_SINGULAR[propertyType]) : ""} category={category} onClose={() => setShowAdd(false)} onSave={data => saveClient(data)} />}
       {editClient && <ClientFormModal client={editClient} category={category} onClose={() => setEditClient(null)} onSave={data => saveClient(data, editClient.id)} />}
-      {viewClient && <ViewClientModal client={viewClient} category={category} isAdmin={isAdmin} showMatches={matchClientId === viewClient.id} onClose={closeViewClient} onEdit={() => { setEditClient(viewClient); closeViewClient(); }} onAssign={() => setAssignClient(viewClient)} onComplete={() => setCompleteClient(viewClient)} />}
+      {viewClient && <ViewClientModal client={viewClient} category={category} isAdmin={isAdmin} onClose={closeViewClient} onEdit={() => { setEditClient(viewClient); closeViewClient(); }} onAssign={() => setAssignClient(viewClient)} onComplete={() => setCompleteClient(viewClient)} />}
       {assignClient && <AssignTaskModal clientName={assignClient.name || ""} clientId={assignClient.id} clientTable={"clients_" + category} onClose={() => setAssignClient(null)} />}
       {linkError && <p role="alert" className="text-sm text-red-600">{linkError}</p>}
       {completeClient && <CompleteDealModal client={completeClient} category={category} onClose={() => setCompleteClient(null)} onDone={() => {

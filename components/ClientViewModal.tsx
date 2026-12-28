@@ -87,7 +87,7 @@ function WhatsAppIcon() {
   );
 }
 
-export default function ViewClientModal({ client, category, isAdmin, onClose, onEdit, onAssign, onComplete, showMatches }: { client: Client; category: string; isAdmin: boolean; onClose: () => void; onEdit?: () => void; onAssign: () => void; onComplete?: () => void; showMatches?: boolean }) {
+export default function ViewClientModal({ client, category, isAdmin, onClose, onEdit, onAssign, onComplete }: { client: Client; category: string; isAdmin: boolean; onClose: () => void; onEdit?: () => void; onAssign: () => void; onComplete?: () => void }) {
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [activityLoading, setActivityLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<ActivityEntry | null>(null);
@@ -362,7 +362,7 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
           {/* Справа: Запрос клиента → Условия → Контакт → Следующее действие (ТЗ) */}
           <div className={"order-1 min-w-0 shrink-0 bg-gray-50/50 p-3 sm:p-4 space-y-3 " + (journalSidebar ? "lg:flex-1 lg:overflow-y-auto" : "")}>
             {canMatch && <MatchPanel key={taskKey + ":" + matchesVersion} source={clientTable} id={String(client.id)}
-              initialOpen={showMatches} phone={phoneVisible ? client.phone : null} onAdded={() => {
+              phone={phoneVisible ? client.phone : null} onAdded={() => {
                 setObjectsVersion(value => value + 1);
                 refreshObjectActivity();
               }} />}
