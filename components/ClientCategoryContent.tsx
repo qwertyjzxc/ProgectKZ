@@ -16,7 +16,7 @@ import DatePicker from "@/components/DatePicker";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { TableContact, TableWhatsApp } from "@/components/ui/table-people";
 import { formatMoney } from "@/lib/format";
-import { CLOSED_LOST_STATUS, DEAL_DONE_STATUS, CLIENT_FUNNEL_STATUSES, activeClientStatus } from "@/lib/client-status";
+import { DEAL_DONE_STATUS, CLIENT_FUNNEL_STATUSES, activeClientStatus } from "@/lib/client-status";
 import { formatBudgetRange } from "@/lib/budget-range";
 import { parseBudgetRange } from "@/lib/budget-range";
 import { useProfile, profileName } from "@/lib/profile-context";
@@ -308,7 +308,6 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const [statusCounts, setStatusCounts] = useState<StatusCounts>({ byType: {}, byStatus: {}, byStatusAll: null });
   const [loadingMore, setLoadingMore] = useState(false);
   // Есть ли ещё страницы: страница короче PAGE_SIZE = конец выборки.
-  // Надёжнее сравнения с total (в нём и завершённые, которых activeOnly не отдаёт).
   const [hasMore, setHasMore] = useState(true);
 
   // types= для сервера — те же значения, которыми раньше фильтровался список типов
@@ -329,6 +328,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     p.set("dateOrder", dateOrder);
     if (typesParam) p.set("types", typesParam);
     if (filterCompleted) p.set("completed", filterCompleted);
+    else p.set("allStatuses", "1");
     if (showArchive) p.set("archiveOnly", "1");
     if (searchQuery.trim()) p.set("search", searchQuery.trim());
     if (filterName.trim()) p.set("name", filterName.trim());
@@ -524,7 +524,6 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   }, [loadAll, clients.length]);
 
   // Фильтрация — на сервере; здесь только серверные итоги для пилюль.
-  // ТЗ §7: по умолчанию только активные; завершённые — через пилюлю «Сделка завершена»
   const statusOptions = [...CLIENT_FUNNEL_STATUSES, "Без статуса"];
   const statusFacet: Record<string, number> = {};
   for (const [status, count] of Object.entries(statusCounts.byStatusAll ?? statusCounts.byType)) {
@@ -532,10 +531,8 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     statusFacet[active] = (statusFacet[active] ?? 0) + count;
   }
 
-  const defaultCount = !filterCompleted ? totalCount : Math.max(0,
-    (totalAll ?? totalCount) - (showArchive ? 0 : (statusFacet[DEAL_DONE_STATUS] ?? 0) + (statusFacet[CLOSED_LOST_STATUS] ?? 0))
-  );
-  const defaultLabel = showArchive ? "Все статусы" : "Без закрытых";
+  const defaultCount = totalAll ?? totalCount;
+  const defaultLabel = "Все статусы";
 
   const saveClient = async (data: ClientFormData, id?: number) => {
     setSaveError(null);

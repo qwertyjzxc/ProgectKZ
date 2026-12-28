@@ -96,7 +96,8 @@ export async function GET(
       p_completed: sp.get("completed") === "Без статуса" ? null : (sp.get("completed") || null),
       p_no_status: sp.get("completed") === "Без статуса",
       p_active_only: sp.get("activeOnly") !== "0",
-      p_exclude_status: sp.get("activeOnly") !== "0" ? DEAL_DONE_STATUS : null,
+      // В таблице можно показать закрытые карточки, не включая архив.
+      p_exclude_status: sp.get("activeOnly") !== "0" && sp.get("allStatuses") !== "1" ? DEAL_DONE_STATUS : null,
       p_words: wordsOrNull(sp.get("search")),
       p_name_words: wordsOrNull(sp.get("name")),
       p_district: sp.get("district") || null,
