@@ -1,8 +1,8 @@
 "use client";
+import { useFormDraft } from "./useFormDraft";
 
 import { Select as PickerSelect, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, useMemo } from "react";
-import { useEscapeKey } from "@/lib/use-escape";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import Combobox from "@/components/Combobox";
@@ -124,8 +124,8 @@ function splitMulti(v?: string): string[] {
 export default function ClientFormModal({ client, onClose, onSave, defaultType, category }: { client?: Client; onClose: () => void; onSave: (data: ClientFormData) => Promise<void>; defaultType?: string; category?: "arenda" | "prodaja" }) {
   const { currentProfile, allProfiles } = useProfile();
   const [saving, setSaving] = useState(false);
-  const dismiss = () => { if (!saving) onClose(); };
-  useEscapeKey(dismiss);
+  const [contractBusy, setContractBusy] = useState(false);
+  const [documentsBusy, setDocumentsBusy] = useState(false);
   const brokerNames = useMemo(() => allProfiles.map(p => profileName(p)).filter(Boolean).sort(), [allProfiles]);
   const [districtOptions, setDistrictOptions] = useState<string[]>(SHYMKENT_DISTRICTS);
   const [jkOptions, setJkOptions] = useState<string[]>(SHYMKENT_JK);
@@ -209,6 +209,66 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   });
   const [formError, setFormError] = useState("");
 
+  const { dismiss, clear, cancel, dialogs } = useFormDraft(
+    !client && currentProfile ? ["client", currentProfile.id, category, defaultType].join(":") : null,
+    { type, date, name, source, phone, broker, completed,
+      reason, statusComment, resumeDate, districts, jks, address, rooms,
+      area, areaMin, areaMax, areaUnit, amountFrom, amountTo, furniture,
+      plotType, purpose, communications, access, plotShape, relief, restrictions,
+      premiseType, finishing, rentalPeriod, moveInDate, whoLives, peopleCount, pets,
+      petDetails, paymentMethod, contract, contractComment, contractStatus, contractType, contractDate,
+      contractValidUntil, contractFile, preferences, notes, tags, documents },
+    draft => {
+      setType(draft.type);
+      setDate(draft.date);
+      setName(draft.name);
+      setSource(draft.source);
+      setPhone(draft.phone);
+      setBroker(draft.broker);
+      setCompleted(draft.completed);
+      setReason(draft.reason);
+      setStatusComment(draft.statusComment);
+      setResumeDate(draft.resumeDate);
+      setDistricts(draft.districts);
+      setJks(draft.jks);
+      setAddress(draft.address);
+      setRooms(draft.rooms);
+      setArea(draft.area);
+      setAreaMin(draft.areaMin);
+      setAreaMax(draft.areaMax);
+      setAreaUnit(draft.areaUnit);
+      setAmountFrom(draft.amountFrom);
+      setAmountTo(draft.amountTo);
+      setFurniture(draft.furniture);
+      setPlotType(draft.plotType);
+      setPurpose(draft.purpose);
+      setCommunications(draft.communications);
+      setAccess(draft.access);
+      setPlotShape(draft.plotShape);
+      setRelief(draft.relief);
+      setRestrictions(draft.restrictions);
+      setPremiseType(draft.premiseType);
+      setFinishing(draft.finishing);
+      setRentalPeriod(draft.rentalPeriod);
+      setMoveInDate(draft.moveInDate);
+      setWhoLives(draft.whoLives);
+      setPeopleCount(draft.peopleCount);
+      setPets(draft.pets);
+      setPetDetails(draft.petDetails);
+      setPaymentMethod(draft.paymentMethod);
+      setContract(draft.contract);
+      setContractComment(draft.contractComment);
+      setContractStatus(draft.contractStatus);
+      setContractType(draft.contractType);
+      setContractDate(draft.contractDate);
+      setContractValidUntil(draft.contractValidUntil);
+      setContractFile(draft.contractFile);
+      setPreferences(draft.preferences);
+      setNotes(draft.notes);
+      setTags(draft.tags);
+      setDocuments(draft.documents);
+    }, saving || contractBusy || documentsBusy, onClose,
+  );
   const reasonOptions = useMemo(() => {
     const opts = reasonsFor(completed, category);
     if (reason && !opts.includes(reason)) return [...opts, reason];
@@ -238,7 +298,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || contractBusy || documentsBusy) return;
     const missing = [!name.trim() && "имя клиента", !type && "тип недвижимости"].filter(Boolean);
     if (missing.length) { setFormError("Заполните: " + missing.join(", ")); return; }
     // ТЗ §5: причина обязательна для Приостановлен / Закрыт без сделки
@@ -310,6 +370,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
     setSaving(true);
     try {
       await onSave(payload);
+      clear();
       onClose();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Ошибка сохранения");
@@ -324,6 +385,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
           <h2 className="text-lg font-semibold tracking-tight">{client ? "Редактировать клиента" : "Новый клиент"}</h2>
           <Button variant="ghost" size="icon" onClick={dismiss}><X className="w-4 h-4" /></Button>
         </div>
+        {dialogs}
         <form id="client-form" onSubmit={handleSubmit} className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-4">
           <div className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
             <div className="contents lg:block lg:space-y-3">
@@ -426,7 +488,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
               <Input className="mt-1" value={contractComment} onChange={e => setContractComment(e.target.value)} />
             </label>
             <div className="sm:col-span-2">
-              <FileUploader title="Файл договора" files={contractFile} onChange={setContractFile} multiple={false} />
+              <FileUploader title="Файл договора" onUploadStateChange={setContractBusy} files={contractFile} onChange={setContractFile} multiple={false} />
             </div>
           </FormBlock>
             </div>
@@ -566,7 +628,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
               <textarea value={notes} onChange={e => setNotes(e.target.value)} placeholder="Дополнительная информация..." rows={2} className="w-full rounded-lg border px-3 py-2 text-sm resize-y" />
             </div>
             <div className="sm:col-span-2">
-              <FileUploader title="Документы" files={documents} onChange={setDocuments} />
+              <FileUploader title="Документы" onUploadStateChange={setDocumentsBusy} files={documents} onChange={setDocuments} />
             </div>
           </FormBlock>
             </div>
@@ -574,8 +636,8 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
         </form>
         <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 px-4 py-3 sm:px-6 border-t bg-card">
           {formError && <p role="alert" className="mr-auto rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
-          <Button variant="outline" type="button" onClick={dismiss} className="px-6">Отмена</Button>
-          <Button type="submit" disabled={saving} form="client-form" variant="blue" className="px-8">
+          <Button variant="outline" type="button" onClick={cancel} className="px-6">Отмена</Button>
+          <Button type="submit" disabled={saving || contractBusy || documentsBusy} form="client-form" variant="blue" className="px-8">
             {client ? "Сохранить" : completed === DEAL_DONE_STATUS ? "Добавить и оформить сделку" : "Добавить"}
           </Button>
         </div>

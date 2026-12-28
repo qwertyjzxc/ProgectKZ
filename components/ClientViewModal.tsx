@@ -8,7 +8,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import { formatBudgetRange } from "@/lib/budget-range";
 import { formatDateOnly, todayRuAlmaty, toISODate } from "@/lib/format";
 import { formatPhone, phoneToWa } from "@/components/PhoneInput";
-import { DEAL_DONE_STATUS, parseTags, availableClientTags, activeClientStatus } from "@/lib/client-status";
+import { acceptsMatches, DEAL_DONE_STATUS, parseTags, availableClientTags, activeClientStatus } from "@/lib/client-status";
 import { clientContractStatus, isApartmentRental, isCommercial, contractTypeOptions } from "@/lib/client-preferences";
 import { normalizeClientSource } from "@/lib/client-source";
 import { rentalStatus, RENTAL_STATUS_LABELS } from "@/lib/rental-period";
@@ -140,6 +140,7 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
   const shownContractStatus = clientContractStatus(client.contract_status, client.contract_valid_until);
   const shownTags = parseTags(client.tags).filter(tag => availableClientTags(client.type).includes(tag));
   const closed = client.completed === DEAL_DONE_STATUS;
+  const canMatch = !client.archived_at && acceptsMatches(client.completed);
   const [dealResult, setDealResult] = useState<{
     key: string; deals?: Array<{ href: string; address?: string } & Parameters<typeof rentalStatus>[0]>; error?: boolean;
   }>();
@@ -270,6 +271,7 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
             <div className="min-w-0">
               <h2 className="text-xl font-semibold tracking-tight text-gray-900 break-words">{client.name || "Без имени"}</h2>
               <div className="flex items-center gap-3 mt-2 flex-wrap">
+                {client.archived_at && <Badge className="bg-gray-100 text-gray-700">В архиве</Badge>}
                 <Badge className={"text-sm px-3 py-1 " + (rent === "active" || rent === "scheduled"
                   ? "bg-blue-100 text-blue-800" : completedColors[client.completed] || "bg-gray-100 text-gray-700")}>
                   {rent ? RENTAL_STATUS_LABELS[rent] : closed && isArenda && dealResult?.key !== dealKey ? "Проверяем статус аренды…" : activeClientStatus(client.completed) || "Без статуса"}
@@ -359,7 +361,7 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
           </div>
           {/* Справа: Запрос клиента → Условия → Контакт → Следующее действие (ТЗ) */}
           <div className={"order-1 min-w-0 shrink-0 bg-gray-50/50 p-3 sm:p-4 space-y-3 " + (journalSidebar ? "lg:flex-1 lg:overflow-y-auto" : "")}>
-            {!closed && <MatchPanel key={taskKey + ":" + matchesVersion} source={clientTable} id={String(client.id)}
+            {canMatch && <MatchPanel key={taskKey + ":" + matchesVersion} source={clientTable} id={String(client.id)}
               initialOpen={showMatches} phone={phoneVisible ? client.phone : null} onAdded={() => {
                 setObjectsVersion(value => value + 1);
                 refreshObjectActivity();
@@ -528,7 +530,7 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
             })())}
 
             {/* Предложенные объекты: связь с разделом Krisha (ТЗ п.16) — внизу справа */}
-            <ClientObjectsBlock key={objectsVersion} clientTable={clientTable} clientId={client.id} open={objectsOpen}
+            <ClientObjectsBlock canAdd={canMatch} key={objectsVersion} clientTable={clientTable} clientId={client.id} open={objectsOpen}
               clientPhone={phoneVisible ? client.phone : null}
               onOpenChange={setObjectsOpen} onChanged={() => {
                 setMatchesVersion(value => value + 1);

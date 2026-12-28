@@ -3,6 +3,7 @@ import { serviceClient } from "@/lib/supabase/service";
 import { propertyDisplayTitle } from "@/lib/property-title";
 import { formatBudgetRange } from "@/lib/budget-range";
 import { formatMoney } from "@/lib/format";
+import { acceptsMatches } from "@/lib/client-status";
 import type { ClientObjectStatus } from "@/lib/client-objects";
 import { candidatePattern, prepareOffer, prepareRequest, scorePair, type OfferRow, type RequestRow } from "@/lib/match-score";
 
@@ -36,9 +37,6 @@ type Links = {
   status: ClientObjectStatus;
 };
 
-const paused = new Set(["Сделка завершена", "Закрыт без сделки", "Приостановлен", "Заморожен",
-  "Завершено", "Заморожено", "Отказ", "Закрыт", "Завершена"]);
-
 interface Query {
   range(from: number, to: number): PromiseLike<{
     data: unknown[] | null;
@@ -69,7 +67,7 @@ async function clients(db: SupabaseClient, table: ClientSource, ids?: string[], 
   if (pattern) query.regexMatch("type", pattern);
   if (brokerId !== undefined) query.eq("broker_id", brokerId);
   const rows = await pages<RequestRow>(query);
-  return rows.filter(row => !paused.has(row.completed?.trim())).map(row => ({
+  return rows.filter(row => acceptsMatches(row.completed)).map(row => ({
     table, row, id: String(row.id), request: prepareRequest(row, table === "clients_arenda"),
   }));
 }

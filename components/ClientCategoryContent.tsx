@@ -17,7 +17,7 @@ import DatePicker from "@/components/DatePicker";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { TableContact, TableWhatsApp } from "@/components/ui/table-people";
 import { formatMoney } from "@/lib/format";
-import { CLOSED_LOST_STATUS, DEAL_DONE_STATUS, CLIENT_FUNNEL_STATUSES, activeClientStatus } from "@/lib/client-status";
+import { acceptsMatches, CLOSED_LOST_STATUS, DEAL_DONE_STATUS, CLIENT_FUNNEL_STATUSES, activeClientStatus } from "@/lib/client-status";
 import { formatBudgetRange } from "@/lib/budget-range";
 import { parseBudgetRange } from "@/lib/budget-range";
 import { useProfile, profileName } from "@/lib/profile-context";
@@ -137,7 +137,7 @@ function useMatchCounts(source: string, clients: Client[], threshold: number, pr
     const load = async () => {
       const cached: CountRecord = {};
       const list = clients.filter(client => {
-        if (client.id <= 0) return false;
+        if (client.id <= 0 || client.archived_at || !acceptsMatches(client.completed)) return false;
         const hit = countCache.get(client);
         if (!hit || hit.scope !== scope || hit.expires < Date.now()) return true;
         cached[client.id] = hit.value;
@@ -245,7 +245,10 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
 
   // Режим удаления
   const [deleteMode, setDeleteMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [selection, setSelectedIds] = useState<Set<number>>(new Set());
+  const [undoArchive, setUndoArchive] = useState<{ ids: number[]; archivedAt: string } | null>(null);
+  const [restoredCount, setRestoredCount] = useState(0);
+  const [revision, setRevision] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [permanentTarget, setPermanentTarget] = useState<Client | null>(null);
   const [singleDelete, setSingleDelete] = useState<Client | null>(null);
@@ -253,9 +256,11 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const dragRef = useRef(false);
 
   const hasAdvancedFilters = filterName || filterDistrict || filterBroker || filterRooms || filterJk || filterAddress || filterAreaMin || filterAreaMax || filterAmountMin || filterAmountMax || filterDateFrom || filterDateTo;
-  const hasActiveFilters = hasAdvancedFilters || filterCompleted;
+  const hasActiveFilters = hasAdvancedFilters || budgetInput || filterCompleted || showArchive || searchQuery || dateOrder !== "created";
+  const sortByDate = () => setDateOrder(previous => previous === "desc" ? "asc" : previous === "asc" ? "created" : "desc");
 
   const resetAllFilters = () => {
+    setShowArchive(false);
     setDateOrder("created");
     setFilterName("");
     setFilterCompleted("");
@@ -299,7 +304,13 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   useEffect(() => {
     const up = () => { dragRef.current = false; };
     window.addEventListener("pointerup", up);
-    return () => window.removeEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("blur", up);
+    return () => {
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("blur", up);
+    };
   }, []);
 
   const toggleSelect = useCallback((id: number) => {
@@ -314,11 +325,12 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const handleRowContextMenu = (e: React.MouseEvent, id: number) => {
     if (!deleteMode) return;
     e.preventDefault();
+    if ("pointerType" in e.nativeEvent && e.nativeEvent.pointerType !== "mouse") return;
     toggleSelect(id);
   };
 
   const handleRowPointerDown = (e: React.PointerEvent, id: number) => {
-    if (!deleteMode || e.button !== 0) return;
+    if (!deleteMode || e.button !== 0 || e.pointerType !== "mouse") return;
     e.preventDefault();
     dragRef.current = true;
     toggleSelect(id);
@@ -330,6 +342,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   };
 
   const exitDeleteMode = () => {
+    dragRef.current = false;
     setDeleteMode(false);
     setSelectedIds(new Set());
   };
@@ -366,7 +379,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     p.set("dateOrder", dateOrder);
     if (typesParam) p.set("types", typesParam);
     if (filterCompleted) p.set("completed", filterCompleted);
-    if (showArchive) p.set("activeOnly", "0");
+    if (showArchive) p.set("archiveOnly", "1");
     if (searchQuery.trim()) p.set("search", searchQuery.trim());
     if (filterName.trim()) p.set("name", filterName.trim());
     if (filterDistrict) p.set("district", filterDistrict);
@@ -382,6 +395,21 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     if (filterDateTo.trim()) p.set("dateTo", filterDateTo.trim());
     return p;
   }, [typesParam, filterCompleted, showArchive, searchQuery, filterName, filterDistrict, filterBroker, filterRooms, filterJk, filterAddress, filterAreaMin, filterAreaMax, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo, dateOrder]);
+
+  const queryScope = cacheScope + ":" + buildListParams(0).toString();
+  const [loadedScope, setLoadedScope] = useState("");
+  const [selectionScope, setSelectionScope] = useState(queryScope);
+  if (selectionScope !== queryScope) {
+    setSelectionScope(queryScope);
+    setSelectedIds(new Set());
+    setConfirmDelete(false);
+    setSingleDelete(null);
+    setPermanentTarget(null);
+  }
+  const currentList = loadedScope === queryScope;
+  const selectedIds = new Set(currentList && !showArchive
+    ? clients.filter(c => !c.archived_at && selection.has(c.id)).map(c => c.id)
+    : []);
 
   // Одна загрузка на всё: строки + тотал + разбивки приходят одним RPC.
   // keepPreviousData (как у react-query в живых CRM): при смене фильтра старые
@@ -409,6 +437,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     if (reset) {
       const cached = !hadRows && isDefaultView && currentProfileId ? clientsCache[cacheKey] : undefined;
       if (cached && limit === PAGE_SIZE) {
+        setLoadedScope(queryScope);
         setClients(cached.rows);
         setTotalCount(cached.total);
         setTotalAll(cached.totalAll);
@@ -447,6 +476,11 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       if (reset) {
         const fetchedTotalAll: number | null = Array.isArray(data) ? null : (data.totalAll ?? null);
         setClients(page);
+        setLoadedScope(queryScope);
+        setSelectedIds(previous => {
+          if (!previous.size) return previous;
+          return new Set(page.filter(row => previous.has(row.id)).map(row => row.id));
+        });
         setTotalCount(total);
         setTotalAll(fetchedTotalAll);
         setStatusCounts(counts);
@@ -470,7 +504,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       if (reset) setLoading(false);
       else setLoadingMore(false);
     }
-  }, [category, typesParam, isDefaultView, buildListParams, cacheScope, currentProfileId, setLastDepth]);
+  }, [category, typesParam, isDefaultView, buildListParams, cacheScope, currentProfileId, setLastDepth, queryScope]);
 
   const loadDistincts = useCallback(async (signal: AbortSignal) => {
     if (!currentProfileId) return;
@@ -528,11 +562,12 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo]);
   const lastTextFilters = useRef(textFilters);
   useEffect(() => {
+    dragRef.current = false;
     const delay = lastTextFilters.current === textFilters ? 0 : 350;
     lastTextFilters.current = textFilters;
     const timer = setTimeout(() => void loadAll(true, 0), delay);
     return () => { clearTimeout(timer); listAbort.current?.abort(); };
-  }, [loadAll, textFilters]);
+  }, [loadAll, textFilters, revision]);
 
   const loadMore = useCallback(() => {
     loadAll(false, clients.length);
@@ -550,7 +585,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const defaultCount = !filterCompleted ? totalCount : Math.max(0,
     (totalAll ?? totalCount) - (showArchive ? 0 : (statusFacet[DEAL_DONE_STATUS] ?? 0) + (statusFacet[CLOSED_LOST_STATUS] ?? 0))
   );
-  const defaultLabel = showArchive ? "Все клиенты" : "Без закрытых";
+  const defaultLabel = showArchive ? "Все статусы" : "Без закрытых";
 
   const saveClient = async (data: ClientFormData, id?: number) => {
     setSaveError(null);
@@ -585,20 +620,35 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     }
   };
 
-  const handleDelete = async (id: number) => {
-    // Оптимистично: строка исчезает сразу, сервер догоняет фоном
-    setClients(prev => prev.filter(c => c.id !== id));
-    invalidateClientsCache();
+  const changeArchive = async (ids: number[], archivedAt?: string) => {
+    if (!ids.length || deleting) return;
+    setRestoredCount(0);
+    setDeleting(true);
+    setSaveError(null);
+    setConfirmDelete(false);
+    exitDeleteMode();
     try {
-      const res = await fetch("/api/clients/" + category + "/" + id, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Ошибка удаления");
+      const res = await fetch("/api/clients/" + category, {
+        method: archivedAt ? "PATCH" : "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(archivedAt ? { action: "restore", ids, archivedAt } : { ids }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "Не удалось изменить архив");
+      if (archivedAt) {
+        setUndoArchive(previous => previous?.archivedAt === archivedAt ? null : previous);
+        setRestoredCount(result.restored);
+        if (result.restored !== ids.length) setSaveError("Часть карточек уже изменилась. Список обновлён.");
+      } else {
+        setUndoArchive(result.ids?.length ? { ids: result.ids, archivedAt: result.archivedAt } : null);
+      }
     } catch (err) {
-      // Откат: перечитываем список с сервера
-      loadAll(true, 0);
-      setSaveError(err instanceof Error ? err.message : "Ошибка удаления");
-      return;
+      setSaveError(err instanceof Error ? err.message : "Не удалось изменить архив");
+    } finally {
+      invalidateClientsCache();
+      setRevision(value => value + 1);
+      setDeleting(false);
     }
-    loadAll(true, 0);
   };
 
   const allVisibleSelected = clients.length > 0 && clients.every(c => selectedIds.has(c.id));
@@ -611,35 +661,43 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     });
   };
 
-  const handleBulkDelete = async () => {
-    if (selectedIds.size === 0) return;
-    // Оптимистично: строки исчезают и режим закрывается сразу
-    const removed = new Set(selectedIds);
-    setClients(prev => prev.filter(c => !removed.has(c.id)));
-    invalidateClientsCache();
-    exitDeleteMode();
-    setDeleting(true);
-    try {
-      const res = await fetch("/api/clients/" + category, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [...removed] }) });
-      if (!res.ok) throw new Error((await res.json()).error || "Ошибка удаления");
-    } catch (err) {
-      loadAll(true, 0);
-      setSaveError(err instanceof Error ? err.message : "Ошибка удаления");
-    } finally {
-      setDeleting(false);
-      setConfirmDelete(false);
-    }
-    loadAll(true, 0);
-  };
-
   const categoryLabel = CATEGORY_LABELS[category] || category;
 
   const isHouses = propertyType === "houses";
   // Комнаты: показываем в разделе «Квартиры» (в остальных убраны по просьбе)
   const showRoomsCol = propertyType === "apartments";
+  const chips: [string, string, () => void][] = [
+    ["Поиск", searchQuery, () => setSearchQuery("")],
+    ["Имя", filterName, () => setFilterName("")],
+    ["Статус", filterCompleted, () => setFilterCompleted("")],
+    ["Район", filterDistrict, () => setFilterDistrict("")],
+    ["ЖК", filterJk, () => setFilterJk("")],
+    ["Адрес", filterAddress, () => setFilterAddress("")],
+    ["Брокер", filterBroker, () => setFilterBroker("")],
+    ["Комнат", filterRooms, () => setFilterRooms("")],
+    ["Площадь от", filterAreaMin, () => setFilterAreaMin("")],
+    ["Площадь до", filterAreaMax, () => setFilterAreaMax("")],
+    ["Бюджет", budgetInput, () => onBudgetChange("")],
+    ["С", filterDateFrom, () => setFilterDateFrom("")],
+    ["По", filterDateTo, () => setFilterDateTo("")],
+    ["Дата", dateOrder === "created" ? "" : dateOrder === "asc" ? "сначала старые" : "сначала новые", () => setDateOrder("created")],
+  ];
 
   return (
     <div>
+      {restoredCount > 0 && (
+        <div role="status" className="mb-3 flex items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
+          Восстановлено из архива · {restoredCount}. Статусы сохранены.
+          <button className="ml-auto" aria-label="Закрыть уведомление" onClick={() => setRestoredCount(0)}><X className="size-4" /></button>
+        </div>
+      )}
+      {undoArchive && isAdmin && (
+        <div role="status" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
+          Перенесено в архив · {undoArchive.ids.length}
+          <button className="font-medium text-blue-600" disabled={deleting} onClick={() => changeArchive(undoArchive.ids, undoArchive.archivedAt)}>Отменить</button>
+          <button className="ml-auto" aria-label="Закрыть уведомление" onClick={() => setUndoArchive(null)}><X className="size-4" /></button>
+        </div>
+      )}
       {saveError && (
         <div className="mb-4 flex items-center justify-between gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-700">
           <span role="alert">{saveError}</span>
@@ -654,11 +712,11 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
               <ArrowLeft className="w-4 h-4" />Назад к категориям
             </button>
           )}
-          <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Клиенты · {categoryLabel}{propertyType ? " · " + getRentCategoryLabel(propertyType, category) : ""}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-gray-900">{showArchive ? "Архив клиентов" : "Клиенты"} · {categoryLabel}{propertyType ? " · " + getRentCategoryLabel(propertyType, category) : ""}</h1>
         </div>
-        <Button variant="blue" className="gap-2" onClick={() => setShowAdd(true)}>
+        {!showArchive && <Button variant="blue" className="gap-2" onClick={() => setShowAdd(true)}>
           <UserPlus className="w-4 h-4" />Добавить клиента
-        </Button>
+        </Button>}
       </div>
 
       {/* Search + Filters bar */}
@@ -708,14 +766,14 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
           {hasAdvancedFilters && <span className="ml-1 w-2 h-2 rounded-full bg-current" aria-label="Есть активные фильтры" />}
         </Button>
         <Button variant={showArchive ? "blue" : "outline"} aria-pressed={showArchive}
-          onClick={() => setShowArchive(value => !value)}>{showArchive ? "Скрыть архив" : "Показать архив"}</Button>
-        {isAdmin && !deleteMode ? (
-          <Button variant="outline" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} className="gap-1.5 text-gray-600 hover:text-red-700">
+          onClick={() => { exitDeleteMode(); setFilterCompleted(""); setShowArchive(value => !value); }}>{showArchive ? "К списку клиентов" : "Архив"}</Button>
+        {isAdmin && !showArchive && !deleteMode ? (
+          <Button variant="outline" disabled={!currentList || deleting || !clients.length} onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} className="gap-1.5 text-gray-600 hover:text-red-700">
             <Archive className="w-4 h-4" />Архивировать
           </Button>
         ) : isAdmin && deleteMode ? (
           <>
-            <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={selectedIds.size === 0 || deleting} className="gap-1">
+            <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={selectedIds.size === 0 || deleting || loading || selectedIds.size > 500} className="gap-1">
               {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
               В архив ({selectedIds.size})
             </Button>
@@ -726,10 +784,22 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
         ) : null}
       </div>
 
+      {hasActiveFilters && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+          {chips.map(([title, value, clear]) => value && (
+            <button type="button" key={title} className="flex min-w-0 max-w-full items-center gap-1 rounded-md border bg-card px-2 py-1 text-gray-700 hover:text-blue-600"
+              onClick={clear} aria-label={`Снять фильтр «${title} ${value}»`}>
+              <span className="truncate">{title} · {value}</span><X className="size-3 shrink-0" />
+            </button>
+          ))}
+          <button type="button" className="px-1 py-1 text-blue-600" onClick={resetAllFilters}>Сбросить всё</button>
+        </div>
+      )}
       {deleteMode && (
         <div className="mb-4 flex items-center gap-2 text-xs text-gray-500 bg-blue-50/60 border border-blue-100 rounded-lg px-3 py-2">
           <CheckSquare className="w-4 h-4 text-blue-500 shrink-0" />
-          Выберите клиентов флажками в последнем столбце таблицы. Затем нажмите «В архив».
+          {selectedIds.size > 500 ? "Выберите до 500 клиентов за один раз." : "Отметьте клиентов и нажмите «В архив»."}
+          <button className="ml-auto text-blue-600 md:hidden" disabled={!currentList || loading} onClick={handleSelectAll}>{allVisibleSelected ? "Снять выделение" : "Выбрать всех"}</button>
         </div>
       )}
 
@@ -783,19 +853,12 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
             </div>
           </div>
 
-          {hasActiveFilters && (
-            <div className="pt-2 border-t">
-              <button onClick={resetAllFilters} className="text-xs text-red-500 hover:text-red-600 flex items-center gap-1">
-                <X className="w-3 h-3" /> Сбросить все фильтры
-              </button>
-            </div>
-          )}
         </div>
       )}
 
       {/* Loading / Error — скелетон только на холодном монте; при смене
           фильтра старые строки остаются (keepPreviousData), сверху — «Обновление…» */}
-      {loading && clients.length === 0 && (
+      {loading && (clients.length === 0 || !currentList && clients.some(c => !!c.archived_at !== showArchive)) && (
         <div className="bg-white rounded-xl shadow-sm border p-12 text-center">
           <Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" />
           <p className="text-gray-500 mt-2">Загрузка из Supabase...</p>
@@ -809,7 +872,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       )}
 
       {/* Clients table */}
-      {(clients.length > 0 || (!loading && !error)) && (
+      {(currentList || (clients.length > 0 && !error && clients.every(c => !!c.archived_at === showArchive))) && (
         <TableFrame scrollRef={scrollRef} footer={
             <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-card px-4 py-3 text-xs text-gray-600 rounded-b-xl">
             <span>
@@ -820,20 +883,18 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
               {hasMore && clients.length < totalCount && (
                 <button
                   onClick={loadMore}
-                  disabled={loadingMore || loading}
+                  disabled={loadingMore || loading || !currentList}
                   className="px-3 py-1.5 rounded-lg text-xs font-medium text-blue-600 border border-blue-200 bg-blue-50 hover:bg-blue-100 transition-colors disabled:opacity-50"
                 >
                   {loadingMore ? "Загрузка…" : `Показать ещё (${totalCount - clients.length})`}
                 </button>
               )}
-              {hasActiveFilters && (
-                <button onClick={resetAllFilters} className="text-blue-500 hover:text-blue-600">Сбросить всё</button>
-              )}
             </div>
           </div>
           }>
-          <DataTable className="table-fixed min-w-[1130px] text-left [&_thead_th]:normal-case [&_thead_th]:text-xs [&_thead_th]:tracking-normal">
-            <colgroup>
+          <DataTable inert={!currentList} aria-busy={loading || !currentList}
+            className="table-fixed max-md:block md:min-w-[1130px] text-left [&_thead_th]:normal-case [&_thead_th]:text-xs [&_thead_th]:tracking-normal">
+            <colgroup className="max-md:hidden">
               <col className="w-[22%]" />
               <col className="w-[19%]" />
               <col className="w-[11%]" />
@@ -843,7 +904,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
               <col className="w-[13%]" />
               <col className="w-12" />
             </colgroup>
-            <thead>
+            <thead className="max-md:hidden">
               <tr>
                 <th scope="col" className={TH_STICKY_CLIENT}>Клиент</th>
                 <th scope="col">Запрос</th>
@@ -851,7 +912,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                 <th scope="col" title={"Совпадения от " + threshold + "%"}>Подбор</th>
                 <th scope="col">Статус</th>
                 <th scope="col">Следующее действие</th>
-                <th scope="col" aria-sort={dateOrder === "created" ? "none" : dateOrder === "desc" ? "descending" : "ascending"}><span>Брокер / </span><button type="button" className="inline-flex items-center gap-1 hover:text-blue-600" onClick={() => setDateOrder(previous => previous === "desc" ? "asc" : "desc")}>Дата обращения <span aria-hidden="true">{dateOrder === "asc" ? "↑" : dateOrder === "desc" ? "↓" : "↕"}</span></button></th>
+                <th scope="col" aria-sort={dateOrder === "created" ? "none" : dateOrder === "desc" ? "descending" : "ascending"}><span>Брокер / </span><button type="button" className="inline-flex items-center gap-1 hover:text-blue-600" onClick={sortByDate}>Дата обращения <span aria-hidden="true">{dateOrder === "asc" ? "↑" : dateOrder === "desc" ? "↓" : "↕"}</span></button></th>
                 <th scope="col" aria-label="Действия" className="text-center">
                   {deleteMode && (
                     <button onClick={handleSelectAll} className="text-gray-600 hover:text-blue-600 transition-colors" aria-label={allVisibleSelected ? "Снять выделение" : "Выделить все"} title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
@@ -861,11 +922,11 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-md:block">
               {clients.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="px-6 py-16 text-center text-gray-400">
-                    <p className="text-lg">Нет клиентов</p>
+                <tr className="max-md:block">
+                  <td colSpan={8} className="max-md:block px-6 py-16 text-center text-gray-400">
+                    <p className="text-lg">{showArchive ? "В архиве нет подходящих клиентов" : "Нет клиентов"}</p>
                     <p className="text-sm mt-1">{hasActiveFilters || searchQuery ? "Попробуйте изменить фильтры или поисковый запрос" : "Нажмите «Добавить клиента»"}</p>
                     {(hasActiveFilters || searchQuery) && (
                       <button onClick={resetAllFilters} className="mt-2 text-blue-500 hover:text-blue-600 text-sm">Сбросить фильтры</button>
@@ -883,11 +944,11 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                   className={
                     // Без transition-colors: строка и sticky-колонки подсвечиваются
                     // в одном кадре; с плавным переходом они «разъезжались» на два блока
-                    "cursor-pointer border-b border-gray-100 group " +
+                    "cursor-pointer border-b border-gray-100 group max-md:grid max-md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.75rem] max-md:items-center max-md:py-2 max-md:[&>td]:min-w-0 max-md:[&>td]:px-2 max-md:[&>td]:py-1 " +
                     (selectedIds.has(c.id) ? "bg-red-50 hover:bg-red-100 " : "hover:bg-gray-50 ")
                   }
                 >
-                  <td className={"md:sticky md:left-0 md:z-[5] md:border-r md:border-gray-100 " + (selectedIds.has(c.id) ? "bg-red-50 group-hover:bg-red-100" : "bg-card group-hover:bg-gray-50")}>
+                  <td className={"max-md:col-span-2 md:sticky md:left-0 md:z-[5] md:border-r md:border-gray-100 " + (selectedIds.has(c.id) ? "bg-red-50 group-hover:bg-red-100" : "bg-card group-hover:bg-gray-50")}>
                     <div className="flex min-w-0 items-center gap-2">
                       <div className="min-w-0 flex-1 [&>div]:justify-start">
                         {deleteMode ? <TableContact name={c.name} phone={c.phone} masked={c.phone_masked} /> : (
@@ -914,13 +975,13 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                       </p>
                     </div>
                   </td>
-                  <td onClick={e => e.stopPropagation()} title={formatBudgetRange(c.amount_min ?? null, c.amount ?? null)}>
+                  <td className="max-md:col-span-2" onClick={e => e.stopPropagation()} title={formatBudgetRange(c.amount_min ?? null, c.amount ?? null)}>
                     {budgetCompact(c.amount_min, c.amount) ? (
                       <span className="text-sm leading-snug font-semibold tabular-nums text-gray-900 dark:text-price">{budgetCompact(c.amount_min, c.amount)} <span className="text-xs font-medium text-gray-500 dark:text-price">₸</span></span>
                     ) : EMPTY}
                   </td>
-                  <td>
-                    {deleteMode || c.completed === DEAL_DONE_STATUS ? EMPTY : (
+                  <td className="max-md:col-start-1 max-md:row-start-3">
+                    {deleteMode || c.archived_at || !acceptsMatches(c.completed) ? EMPTY : (
                       <button type="button" className="min-w-9 rounded-md border px-2 py-1 text-xs font-medium tabular-nums text-blue-700 hover:bg-blue-50"
                         aria-label={"Подходящие объекты для " + c.name}
                         onClick={event => {
@@ -928,11 +989,11 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                           setMatchClientId(c.id);
                           setViewClient(c);
                         }}>
-                        {matchCounts[c.id] === null ? "Открыть" : matchCounts[c.id] ?? "…"}
+                        <span className="md:hidden">Подбор · </span>{matchCounts[c.id] === null ? "Открыть" : matchCounts[c.id] ?? "…"}
                       </button>
                     )}
                   </td>
-                  <td onClick={e => e.stopPropagation()}>
+                  <td className="max-md:col-span-2" onClick={e => e.stopPropagation()}>
                     <div className="flex flex-col items-start gap-1">
                       {c.completed ? (
                         (() => {
@@ -960,7 +1021,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                       </button>
                     )}
                   </td>
-                  <td>
+                  <td className="max-md:col-span-2">
                     <div className="space-y-1">
                       {c.broker ? (
                         <span className="flex items-center gap-1.5 min-w-0" title={c.broker}>
@@ -968,10 +1029,10 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                           <span className="min-w-0 break-words text-xs font-medium text-gray-700">{c.broker}</span>
                         </span>
                       ) : EMPTY}
-                      <button type="button" className="block text-left text-xs text-gray-500 tabular-nums hover:text-blue-600 hover:underline" title="Сортировать по дате обращения" onClick={event => { event.stopPropagation(); setDateOrder(previous => previous === "desc" ? "asc" : "desc"); }}>{c.date || "—"}</button>
+                      <button type="button" className="block text-left text-xs text-gray-500 tabular-nums hover:text-blue-600 hover:underline" title="Сортировать по дате обращения" onClick={event => { event.stopPropagation(); sortByDate(); }}>{c.date || "—"}</button>
                     </div>
                   </td>
-                  <td className="px-1 text-center" onClick={e => e.stopPropagation()}>
+                  <td className="max-md:col-start-3 max-md:row-start-1 px-1 text-center" onClick={e => e.stopPropagation()}>
                     {deleteMode ? (
                       <button
                         onPointerDown={e => e.stopPropagation()}
@@ -998,6 +1059,11 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                           <DropdownMenuItem onClick={() => setEditClient(c)}>
                             <Edit3 className="w-4 h-4 mr-2" />Редактировать
                           </DropdownMenuItem>
+                          {isAdmin && c.archived_at && (
+                            <DropdownMenuItem disabled={deleting} onClick={() => changeArchive([c.id], c.archived_at ?? undefined)}>
+                              <ArrowLeft className="w-4 h-4 mr-2" />Вернуть из архива
+                            </DropdownMenuItem>
+                          )}
                           {isAdmin && !c.archived_at && (
                             <DropdownMenuItem onClick={() => setSingleDelete(c)}>
                               <Archive className="w-4 h-4 mr-2" />В архив
@@ -1032,13 +1098,13 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
       }} />}
 
       <ConfirmDialog
-        open={confirmDelete}
+        open={confirmDelete && selectedIds.size > 0}
         title="Архивация клиентов"
         message={`В архив ${selectedIds.size} ${selectedIds.size === 1 ? "клиента" : selectedIds.size < 5 ? "клиентов" : "клиентов"}?`}
         hint="Карточка и история сохранятся."
         confirmLabel="В архив"
         cancelLabel="Отмена"
-        onConfirm={handleBulkDelete}
+        onConfirm={() => changeArchive([...selectedIds])}
         onCancel={() => setConfirmDelete(false)}
       />
 
@@ -1059,7 +1125,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
         hint="Карточка и история сохранятся."
         confirmLabel="В архив"
         cancelLabel="Отмена"
-        onConfirm={() => { const target = singleDelete; setSingleDelete(null); if (target) handleDelete(target.id); }}
+        onConfirm={() => { const target = singleDelete; setSingleDelete(null); if (target) changeArchive([target.id]); }}
         onCancel={() => setSingleDelete(null)}
       />
     </div>

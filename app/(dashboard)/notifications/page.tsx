@@ -32,9 +32,18 @@ function formatTime(dateStr: string): string {
 }
 
 function NotificationsContent() {
+  const { currentProfile } = useProfile();
+  return currentProfile ? <Inbox key={currentProfile.id} profileId={currentProfile.id} /> : null;
+}
+
+function Inbox({ profileId }: { profileId: number }) {
   const router = useRouter();
   const openLinkedCard = useOpenLinkedCard();
-  const { currentProfile } = useProfile();
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [unread, setUnread] = useState(0);
+  const [removeId, setRemoveId] = useState<number | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [taskModal, setTaskModal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,16 +52,20 @@ function NotificationsContent() {
   const request = useRef<AbortController | null>(null);
   const fetchAll = useCallback(async () => {
     request.current?.abort();
-    if (!currentProfile?.id) { setLoading(false); return; }
     const controller = new AbortController();
     request.current = controller;
     const { signal } = controller;
     try {
-      const res = await fetch("/api/notifications?profile_id=" + currentProfile.id + "&all=1", { signal });
+      const res = await fetch("/api/notifications?profile_id=" + profileId + "&page=" + page, { signal });
       const data = await res.json();
       if (signal.aborted) return;
       if (!res.ok) throw new Error((data.error as string) || "Не удалось загрузить уведомления");
-      setNotifications(Array.isArray(data) ? data : []);
+      const last = Math.max(1, Math.ceil(data.total / data.size));
+      setTotal(data.total);
+      setPages(last);
+      setUnread(data.unread);
+      if (page > last) { setPage(last); return; }
+      setNotifications(data.rows);
       setError("");
     } catch (err) {
       if (signal.aborted) return;
@@ -60,7 +73,7 @@ function NotificationsContent() {
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, [currentProfile]);
+  }, [profileId, page]);
 
   useEffect(() => {
     const start = setTimeout(fetchAll, 0);
@@ -68,7 +81,7 @@ function NotificationsContent() {
     return () => { clearTimeout(start); request.current?.abort(); window.removeEventListener("match-alerts-created", fetchAll); };
   }, [fetchAll]);
 
-  const unread = notifications.filter(n => !n.is_read).length;
+  const changePage = (next: number) => { setLoading(true); setPage(next); };
 
   const markAsRead = async (id: number) => {
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
@@ -76,20 +89,23 @@ function NotificationsContent() {
       const res = await fetch("/api/notifications", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       if (!res.ok) throw new Error("Не удалось отметить уведомление");
       window.dispatchEvent(new Event("notifications-updated"));
-    } catch {
-      fetchAll();
+      void fetchAll();
+    } catch (error) {
+      request.current?.abort();
+      setError(error instanceof Error ? error.message : "Ошибка обновления");
     }
   };
 
   const markAllAsRead = async () => {
-    if (!currentProfile?.id) return;
     setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
     try {
-      const res = await fetch("/api/notifications", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mark_all: true, profile_id: currentProfile.id }) });
+      const res = await fetch("/api/notifications", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mark_all: true, profile_id: profileId }) });
       if (!res.ok) throw new Error("Не удалось отметить уведомления");
       window.dispatchEvent(new Event("notifications-updated"));
-    } catch {
-      fetchAll();
+      void fetchAll();
+    } catch (error) {
+      request.current?.abort();
+      setError(error instanceof Error ? error.message : "Ошибка обновления");
     }
   };
 
@@ -99,22 +115,25 @@ function NotificationsContent() {
       const res = await fetch("/api/notifications", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       if (!res.ok) throw new Error("Не удалось удалить уведомление");
       window.dispatchEvent(new Event("notifications-updated"));
-    } catch {
-      fetchAll();
+      void fetchAll();
+    } catch (error) {
+      request.current?.abort();
+      setError(error instanceof Error ? error.message : "Ошибка обновления");
     }
   };
 
   const [confirmClear, setConfirmClear] = useState(false);
   const removeAll = async () => {
-    if (!currentProfile?.id) return;
     setConfirmClear(false);
     setNotifications([]);
     try {
-      const res = await fetch("/api/notifications", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ all: true, profile_id: currentProfile.id }) });
+      const res = await fetch("/api/notifications", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ all: true, profile_id: profileId }) });
       if (!res.ok) throw new Error("Не удалось удалить уведомления");
       window.dispatchEvent(new Event("notifications-updated"));
-    } catch {
-      fetchAll();
+      void fetchAll();
+    } catch (error) {
+      request.current?.abort();
+      setError(error instanceof Error ? error.message : "Ошибка обновления");
     }
   };
 
@@ -140,10 +159,10 @@ function NotificationsContent() {
             <Bell className="w-6 h-6 text-blue-600" />Уведомления
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            {notifications.length === 0 ? "Пока пусто" : `Всего ${notifications.length}` + (unread > 0 ? ` · непрочитанных: ${unread}` : "")}
+            {loading ? "Загрузка…" : total === 0 ? "Пока пусто" : `Всего ${total}` + (unread > 0 ? ` · непрочитанных: ${unread}` : "")}
           </p>
         </div>
-        {notifications.length > 0 && (
+        {!error && !loading && total > 0 && (
           <div className="flex flex-wrap gap-2">
             <Button variant="blue" onClick={markAllAsRead} disabled={unread === 0}>
               Прочитать все
@@ -194,7 +213,7 @@ function NotificationsContent() {
               <button
                 type="button"
                 title="Удалить уведомление"
-                onClick={e => { e.stopPropagation(); removeOne(n.id); }}
+                onClick={e => { e.stopPropagation(); setRemoveId(n.id); }}
                 className="p-1.5 rounded-md text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0"
               >
                 <X className="w-4 h-4" />
@@ -204,11 +223,18 @@ function NotificationsContent() {
         </div>
       )}
 
+      {!error && !loading && pages > 1 && <div className="flex items-center justify-center gap-3 text-sm">
+        <Button size="sm" variant="outline" disabled={page === 1} onClick={() => changePage(page - 1)}>Назад</Button>
+        <span>{page} из {pages}</span>
+        <Button size="sm" variant="outline" disabled={page === pages} onClick={() => changePage(page + 1)}>Далее</Button>
+      </div>}
+      <ConfirmDialog open={removeId !== null} title="Удаление уведомления" message="Удалить это уведомление?"
+        onCancel={() => setRemoveId(null)} onConfirm={() => { if (removeId !== null) void removeOne(removeId); setRemoveId(null); }} />
       {taskModal && <TaskModal key={taskModal} taskId={taskModal} onClose={() => setTaskModal(null)} />}
       <ConfirmDialog
         open={confirmClear}
         title="Удаление уведомлений"
-        message="Удалить все уведомления?"
+        message={"Удалить все уведомления (" + total + ") со всех страниц?"}
         hint="Действие необратимо."
         confirmLabel="Удалить"
         cancelLabel="Отмена"

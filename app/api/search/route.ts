@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { propertyDisplayTitle } from "@/lib/property-title";
-import { createClient } from "@/lib/supabase/server";
-import { unauthorized } from "@/lib/route-auth";
+import { requireUser } from "@/lib/route-auth";
 import { clientListLink, ownerListLink, propertyListLink, dealListLink, taskListLink } from "@/lib/notify-links";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -45,14 +44,24 @@ async function run(
 ): Promise<SearchHit[]> {
   if (!or) return [];
   try {
-    const query = table === "clients_arenda" || table === "clients_prodaja"
+    const isClient = table === "clients_arenda" || table === "clients_prodaja";
+    const query = isClient
       ? db.rpc("crm_visible_clients", { p_table: table }).select(cols)
       : db.from(table).select(cols);
     const visible = table === "objects" ? query.not("is_active", "is", null) : query;
     const { data, error } = await visible.or(or).limit(PER_SOURCE * 2);
     if (error || !data) return [];
     const out: SearchHit[] = [];
-    for (const r of data as unknown as Row[]) {
+    // Older versions of crm_visible_clients also return archived records.
+    const candidates = data as unknown as Row[];
+    let activeIds: Set<number> | undefined;
+    if (isClient && candidates.length) {
+      const active = await db.from(table).select("id").in("id", candidates.map(row => Number(row.id))).is("archived_at", null);
+      if (active.error) return [];
+      activeIds = new Set(active.data.map(row => Number(row.id)));
+    }
+    for (const r of candidates) {
+      if (activeIds && !activeIds.has(Number(r.id))) continue;
       const h = map(r);
       if (h) out.push(h);
       if (out.length >= PER_SOURCE) break;
@@ -79,11 +88,9 @@ export async function GET(request: NextRequest) {
   // Убираем символы, ломающие синтаксис or()-фильтра PostgREST и ilike-шаблон
   const raw = (request.nextUrl.searchParams.get("q") || "").trim().replace(/[%_,()*"\\]/g, "");
   if (raw.length < 2) return NextResponse.json([]);
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  // Без сессии поиск не работает вовсе: раньше отдавал клиентов (с телефонами
-  // в подсказках) всем подряд — это обход маскировки из phone-visibility.
-  if (!user) return unauthorized();
+  const gate = await requireUser();
+  if (gate.denied) return gate.denied;
+  const { supabase } = gate;
 
   const digits = raw.replace(/\D/g, "");
   const phoneLike = /^[\d\s+\-]+$/.test(raw) && digits.length >= 4;

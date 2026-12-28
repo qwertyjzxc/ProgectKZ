@@ -1,3 +1,4 @@
+import { dealPage } from "@/lib/deal-page";
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { logActivity } from "@/lib/activity";
@@ -27,6 +28,19 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Некорректный номер сделки" }, { status: 400 });
   }
   const table = getTable(type);
+  if (id === null && request.nextUrl.searchParams.has("page")) {
+    const params = request.nextUrl.searchParams;
+    const page = Number(params.get("page"));
+    if (!Number.isSafeInteger(page) || page < 1 || page > 10000000) {
+      return NextResponse.json({ error: "Неверная страница" }, { status: 400 });
+    }
+    try {
+      return NextResponse.json(await dealPage(supabase, table, normalizeDealCategory(category), params, page));
+    } catch (error) {
+      console.error("[deals] Page load failed", error);
+      return NextResponse.json({ error: "Не удалось загрузить сделки" }, { status: 500 });
+    }
+  }
   // Защита от выгрузки всей таблицы целиком при росте данных
   const limit = Math.min(1000, Math.max(1, parseInt(request.nextUrl.searchParams.get("limit") || "1000", 10) || 1000));
   let query = supabase.from(table).select("*");

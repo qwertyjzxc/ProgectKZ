@@ -32,6 +32,40 @@ export async function GET(request: NextRequest) {
   }
   const offset = Number(request.nextUrl.searchParams.get("offset") || 0);
   if (!Number.isSafeInteger(offset) || offset < 0) return NextResponse.json({ error: "Неверная страница" }, { status: 400 });
+  const params = request.nextUrl.searchParams;
+  if (params.get("page") === "1" && taskId === null) {
+    const assignees = parseAssignees(params.getAll("assignee"));
+    const matches = parseAssignees(params.getAll("match"));
+    const mine = parseAssignees(params.getAll("mine"));
+    const from = params.get("from");
+    const to = params.get("to");
+    const versions = request.headers.get("X-Task-Versions")?.split(",") ?? [];
+    if (!assignees || !matches || !mine || mine.length > 1 || offset > 2147483647 ||
+      versions.length > 80 || versions.some(value => !/^\d+:[a-f0-9]{32}$/.test(value)) ||
+      [from, to].some(value => value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value))))) {
+      return NextResponse.json({ error: "Некорректные фильтры задач" }, { status: 400 });
+    }
+    const { data, error } = await supabase.rpc("crm_tasks_page", {
+      p_filters: {
+        table: context?.table, id: context?.id, assignees, matches, mine: mine[0],
+        q: params.get("q") || "", status: params.get("status") || "", priority: params.get("priority") || "",
+        kind: params.get("kind") || "", due: params.get("due") || "",
+        from: from ? from + "T00:00:00+05:00" : null,
+        to: to ? new Date(Date.parse(to + "T00:00:00+05:00") + 86400000).toISOString() : null,
+      },
+      p_offset: offset,
+      p_known: Object.fromEntries(versions.map(value => value.split(":"))),
+    });
+    if (error?.code === "PGRST202") {
+      console.warn("[tasks] Не применена supabase-crm-task-page.sql");
+      return NextResponse.json({ legacy: true });
+    }
+    if (error) {
+      console.error("[tasks] Не удалось загрузить страницу", error.code);
+      return NextResponse.json({ error: "Не удалось загрузить задачи" }, { status: 500 });
+    }
+    return NextResponse.json(data, { headers: { "Cache-Control": "private, no-store" } });
+  }
   let query = supabase.from("tasks").select("*", offset ? {} : { count: "exact" })
     .order("created_at", { ascending: false }).order("id").range(offset, offset + limit - 1);
   if (taskId !== null) query = query.eq("id", taskId);

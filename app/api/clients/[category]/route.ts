@@ -10,7 +10,7 @@ import { clientListLink } from "@/lib/notify-links";
 import { requireUser, requireAdmin } from "@/lib/route-auth";
 import { brokerProfile, crmRole } from "@/lib/crm-access";
 import { todayRuAlmaty } from "@/lib/format";
-import { DEAL_DONE_STATUS, newClientStatusFields } from "@/lib/client-status";
+import { activeClientStatus, DEAL_DONE_STATUS, newClientStatusFields } from "@/lib/client-status";
 
 const TABLE_MAP: Record<string, string> = {
   arenda: "clients_arenda",
@@ -111,8 +111,44 @@ export async function GET(
       p_date_from: toRuDate(sp.get("dateFrom")),
       p_date_to: toRuDate(sp.get("dateTo")),
     };
-    const result = await serviceClient.rpc("crm_clients_page_v2", { ...pageArgs, p_date_order: dateOrder });
-    const { data, error } = result.error?.code === "PGRST202" && dateOrder === "created"
+    const archiveOnly = sp.get("archiveOnly") === "1";
+    const result = archiveOnly
+      ? await serviceClient.rpc("crm_clients_page_v3", { ...pageArgs, p_date_order: dateOrder, p_archive_only: true })
+      : await serviceClient.rpc("crm_clients_page_v2", { ...pageArgs, p_date_order: dateOrder });
+    let archivePage;
+    if (archiveOnly && result.error?.code === "PGRST202") {
+      // v2 applies the same per-user ACL. Keep only the requested page in memory
+      // while computing the archive facets until v3 is installed.
+      console.warn("[clients] Не применена supabase-crm-client-archive.sql");
+      const counts: Record<string, number> = Object.create(null);
+      const filtered: Record<string, number> = Object.create(null);
+      const rows: Record<string, unknown>[] = [];
+      let totalAll = 0;
+      let found = 0;
+      for (let start = 0; ; start += 500) {
+        const batch = await serviceClient.rpc("crm_clients_page_v2", {
+          ...pageArgs, p_active_only: false, p_exclude_status: null,
+          p_completed: null, p_no_status: false, p_date_order: dateOrder,
+          p_offset: start, p_limit: 500,
+        });
+        if (batch.error || !Array.isArray(batch.data?.rows)) {
+          return NextResponse.json({ error: "Не удалось загрузить архив клиентов" }, { status: 500 });
+        }
+        for (const row of batch.data.rows) {
+          if (!row.archived_at) continue;
+          const status = activeClientStatus(row.completed ?? "");
+          counts[status] = (counts[status] ?? 0) + 1;
+          totalAll++;
+          if (pageArgs.p_no_status ? !!status : pageArgs.p_completed && pageArgs.p_completed !== status) continue;
+          filtered[status] = (filtered[status] ?? 0) + 1;
+          if (found >= offset && rows.length < limit) rows.push(row);
+          found++;
+        }
+        if (batch.data.rows.length < 500 || start + 500 >= batch.data.totalAll) break;
+      }
+      archivePage = { rows, totalAll, total: found, byType: counts, byStatus: filtered, byStatusAll: counts };
+    }
+    const { data, error } = archivePage ? { data: archivePage, error: null } : result.error?.code === "PGRST202" && dateOrder === "created"
       ? await serviceClient.rpc("crm_clients_page", pageArgs)
       : result;
     if (error) return NextResponse.json({ error: error.code === "PGRST202" ? "Для сортировки по дате примените supabase-crm-client-preferences.sql" : error.message }, { status: 500 });
@@ -248,6 +284,37 @@ export async function POST(
   }
 }
 
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ category: string }> }
+) {
+  const gate = await requireAdmin();
+  if (gate.denied) return gate.denied;
+  const { category } = await params;
+  if (!Object.hasOwn(TABLE_MAP, category)) return NextResponse.json({ error: "Неизвестная категория" }, { status: 400 });
+  const table = TABLE_MAP[category];
+  const body = await request.json().catch(() => null);
+  if (body?.action !== "restore" || !Array.isArray(body.ids) || !body.ids.length || body.ids.length > 500 ||
+      !body.ids.every((id: number) => Number.isSafeInteger(id) && id > 0) ||
+      typeof body.archivedAt !== "string" || !Number.isFinite(Date.parse(body.archivedAt))) {
+    return NextResponse.json({ error: "Некорректный запрос восстановления" }, { status: 400 });
+  }
+  // Отмена не должна затронуть повторное архивирование другим сотрудником.
+  const { data, error } = await serviceClient.from(table).update({ archived_at: null })
+    .eq("archived_at", body.archivedAt).in("id", body.ids).select("id,name");
+  if (error) return NextResponse.json({ error: "Не удалось восстановить клиентов" }, { status: 500 });
+  const restored = data ?? [];
+  if (restored.length) {
+    after(async () => {
+      await logActivity(restored.map(row => ({
+        client_table: table, client_id: row.id, client_name: row.name || "",
+        action: "update", message: "Вернул клиента из архива",
+      })));
+    });
+  }
+  return NextResponse.json({ restored: restored.length });
+}
+
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ category: string }> }
@@ -262,8 +329,10 @@ export async function DELETE(
     const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).map(Number).filter((n: number) => Number.isFinite(n) && n > 0) : [];
     if (ids.length === 0) return NextResponse.json({ error: "Нет выбранных клиентов" }, { status: 400 });
 
+    if (ids.length > 500) return NextResponse.json({ error: "За один раз можно архивировать до 500 клиентов" }, { status: 400 });
+    const archivedAt = new Date().toISOString();
     const [delRes, actorUserId] = await Promise.all([
-      serviceClient.from(table).update({ archived_at: new Date().toISOString() }).is("archived_at", null).in("id", ids).select("id, name"),
+      serviceClient.from(table).update({ archived_at: archivedAt }).is("archived_at", null).in("id", ids).select("id, name"),
       getActorUserId(supabase),
     ]);
     if (delRes.error) return NextResponse.json({ error: delRes.error.message }, { status: 500 });
@@ -288,7 +357,7 @@ export async function DELETE(
         }),
       ]);
     });
-    return NextResponse.json({ success: true, archived: archived.length });
+    return NextResponse.json({ success: true, archived: archived.length, archivedAt, ids: archived.map(row => row.id) });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Unknown error" }, { status: 400 });
   }

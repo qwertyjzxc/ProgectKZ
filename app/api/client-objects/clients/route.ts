@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/route-auth";
+import { acceptsMatches, INACTIVE_MATCH_STATUSES } from "@/lib/client-status";
 
 // Выбор клиента для подборки: имя, раздел, статус — без телефона,
 // поэтому маскировка телефонов (phone-visibility) здесь не нужна.
@@ -7,7 +8,6 @@ const TABLES = [
   { table: "clients_arenda", label: "Аренда" },
   { table: "clients_prodaja", label: "Покупка" },
 ] as const;
-const INACTIVE = ["Сделка завершена", "Закрыт без сделки"];
 
 export async function GET(request: NextRequest) {
   const gate = await requireUser();
@@ -15,8 +15,9 @@ export async function GET(request: NextRequest) {
   const q = (request.nextUrl.searchParams.get("q") || "").trim().replace(/[%_,()*"\\]/g, "").slice(0, 60);
 
   const responses = await Promise.all(TABLES.map(async t => {
-    const inactive = "(" + INACTIVE.map(status => '"' + status + '"').join(",") + ")";
+    const inactive = "(" + INACTIVE_MATCH_STATUSES.map(status => '"' + status + '"').join(",") + ")";
     let query = gate.supabase.from(t.table).select("id,name,type,completed,broker")
+      .is("archived_at", null)
       .or("completed.is.null,completed.not.in." + inactive).order("created_at", { ascending: false }).limit(20);
     if (q) query = query.ilike("name", "%" + q + "%");
     return { ...await query, section: t };
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Не удалось загрузить клиентов" }, { status: 500 });
   }
   const results = responses.flatMap(({ data, section }) =>
-      (data || []).map(r => ({
+      (data || []).filter(r => acceptsMatches(r.completed)).map(r => ({
         id: r.id as number,
         table: section.table,
         section: section.label,

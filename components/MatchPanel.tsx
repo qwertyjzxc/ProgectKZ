@@ -83,7 +83,8 @@ function MatchResults({ source, id, threshold, phone, onAdded }: PanelProps & { 
   const [summary, setSummary] = useState({ total: 0, ownCount: 0, filteredTotal: 0 });
   const { total, ownCount, filteredTotal } = summary;
   const visible = rows ?? [];
-  const chosen = selected.filter(row => row.status !== "rejected");
+  const selectedKeys = new Set(selected.map(keyOf));
+  const chosen = visible.filter(row => selectedKeys.has(keyOf(row)) && row.status !== "rejected");
   const pending = chosen.filter(row => !row.status);
 
   useEffect(() => {
@@ -98,7 +99,7 @@ function MatchResults({ source, id, threshold, phone, onAdded }: PanelProps & { 
         const fresh = new Map(page.map(item => [keyOf(item), item]));
         setSummary({ total: body.total, ownCount: body.ownCount, filteredTotal: body.filteredTotal });
         setRows(previous => offset ? [...(previous ?? []).filter(item => !fresh.has(keyOf(item))), ...page] : page);
-        setSelected(previous => previous.map(item => fresh.get(keyOf(item)) ?? item));
+        setSelected(previous => previous.filter(item => offset || fresh.has(keyOf(item))).map(item => fresh.get(keyOf(item)) ?? item));
       })
       .catch(() => {
         if (!controller.signal.aborted) setError("Не удалось загрузить совпадения");
@@ -159,6 +160,8 @@ function MatchResults({ source, id, threshold, phone, onAdded }: PanelProps & { 
               aria-pressed={catalog === value} disabled={saving} onClick={() => {
                 if (value === catalog) return;
                 setCatalog(value);
+                setSelected([]);
+                setNotice("");
                 setRows(undefined);
                 setError("");
                 refresh();
@@ -174,7 +177,7 @@ function MatchResults({ source, id, threshold, phone, onAdded }: PanelProps & { 
           const key = keyOf(item);
           const status = item.status && CLIENT_OBJECT_STATUS_LABELS[item.status];
           return <div key={key} className="flex items-start gap-3 py-3 pr-1">
-            <input type="checkbox" aria-label={"Выбрать " + item.title} checked={selected.some(row => keyOf(row) === key)}
+            <input type="checkbox" aria-label={"Выбрать " + item.title} checked={selectedKeys.has(key)}
               disabled={saving || (!!item.status && !forClient) || item.status === "rejected"}
               onChange={event => {
                 const checked = event.target.checked;
@@ -205,7 +208,7 @@ function MatchResults({ source, id, threshold, phone, onAdded }: PanelProps & { 
           {saving ? "Добавляем…" : "В подборку (" + pending.length + ")"}
         </Button>}
         {forClient && !recipient && <span className="text-xs text-muted-foreground">Номер клиента недоступен для WhatsApp</span>}
-        {forClient && recipient && <Button type="button" size="sm" variant="outline" disabled={saving || pending.length > 0}
+        {forClient && recipient && <Button type="button" size="sm" variant="outline" disabled={saving || loading || pending.length > 0}
           title={pending.length ? "Сначала добавьте варианты в подборку" : "Открыть черновик сообщения"}
           onClick={() => openWhatsApp(chosen, recipient)}>
           В WhatsApp ({chosen.length})

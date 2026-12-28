@@ -29,7 +29,8 @@ const STATUS_STYLES: Record<ClientObjectStatus, string> = {
   rejected: "bg-red-100 text-red-800",
 };
 
-export default function ClientObjectsBlock({ clientTable, clientId, clientPhone, open, onOpenChange, onChanged }: {
+export default function ClientObjectsBlock({ clientTable, clientId, clientPhone, open, onOpenChange, onChanged, canAdd }: {
+  canAdd: boolean;
   clientTable: string; clientId: number; clientPhone?: string | null; open: boolean; onOpenChange: (open: boolean) => void; onChanged?: () => void;
 }) {
   const [items, setItems] = useState<ClientObjectItem[]>([]);
@@ -71,18 +72,19 @@ export default function ClientObjectsBlock({ clientTable, clientId, clientPhone,
         <>
           <p className="text-sm font-medium text-gray-900 tabular-nums">{summaryLine(countStatuses(items))}</p>
           <Button size="sm" variant="blue" className="mt-3" onClick={() => onOpenChange(true)}>
-            <Plus className="size-4" /> Предложить объект
+            {canAdd ? <><Plus className="size-4" /> Предложить объект</> : "Посмотреть подборку"}
           </Button>
         </>
       )}
-      {open && <ClientObjectsModal items={items} loading={loading} loadError={loadError}
+      {open && <ClientObjectsModal canAdd={canAdd} items={items} loading={loading} loadError={loadError}
         clientTable={clientTable} clientId={clientId} clientPhone={clientPhone}
         onClose={() => onOpenChange(false)} onChanged={changed} />}
     </div>
   );
 }
 
-function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, clientPhone, onClose, onChanged }: {
+function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, clientPhone, onClose, onChanged, canAdd }: {
+  canAdd: boolean;
   items: ClientObjectItem[]; loading: boolean; loadError: string; onClose: () => void; onChanged: () => Promise<void>;
   clientTable: string; clientId: number; clientPhone?: string | null;
 }) {
@@ -157,13 +159,13 @@ function ClientObjectsModal({ items, loading, loadError, clientTable, clientId, 
           <button type="button" aria-label="Закрыть" onClick={close} disabled={busyId !== null} className="text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/50 p-3 sm:p-5 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border bg-card p-3">
+          {canAdd && <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border bg-card p-3">
             <Button variant={showPicker && addSource === "ours" ? "blue" : "outline"} aria-pressed={showPicker && addSource === "ours"} disabled={adding || busyId !== null}
               onClick={() => { setShowPicker(true); setAddSource("ours"); setError(""); }}>Из каталога объектов</Button>
             <Button variant={showPicker && addSource === "krisha" ? "blue" : "outline"} aria-pressed={showPicker && addSource === "krisha"} disabled={adding || busyId !== null}
               onClick={() => { setShowPicker(true); setAddSource("krisha"); setError(""); }}>По ссылке с Крыши</Button>
-          </div>
-          {showPicker && (addSource === "krisha" ? <KrishaLinkForm buttonLabel="Добавить в подборку"
+          </div>}
+          {canAdd && showPicker && (addSource === "krisha" ? <KrishaLinkForm buttonLabel="Добавить в подборку"
             disabled={busyId !== null} onAdd={(url, preview) => add({ source: "krisha", krisha_url: url, preview })} /> : (
             <RecordPicker endpoint={"/api/client-objects?" + new URLSearchParams({
               client_table: clientTable, client_id: String(clientId), section: "object-options", category: clientTable === "clients_arenda" ? "arenda" : "pokupka",

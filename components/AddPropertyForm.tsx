@@ -1,4 +1,5 @@
 "use client";
+import { useFormDraft } from "./useFormDraft";
 import { Select, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
@@ -130,6 +131,45 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
 
   // Журнал действий объекта (как в карточках клиентов и собственников)
   const { currentProfile, allProfiles } = useProfile();
+  const { dismiss, clear, cancel, dialogs } = useFormDraft(
+    !property && currentProfile ? "property:" + currentProfile.id : null,
+    { price, rentalPrice, propType, rooms, address, district, city,
+      bType, complex, year, area, areaUnit, bath, ceil,
+      contractNumber, paymentMethod, contacts, desc, direction, video, brokerId,
+      owner, documents, propStatus, photos },
+    draft => {
+      setPrice(draft.price);
+      setRentalPrice(draft.rentalPrice);
+      setPropType(draft.propType);
+      setRooms(draft.rooms);
+      setAddress(draft.address);
+      setDistrict(draft.district);
+      setCity(draft.city);
+      setBType(draft.bType);
+      setComplex(draft.complex);
+      setYear(draft.year);
+      setArea(draft.area);
+      setAreaUnit(draft.areaUnit);
+      setBath(draft.bath);
+      setCeil(draft.ceil);
+      setContractNumber(draft.contractNumber);
+      setPaymentMethod(draft.paymentMethod);
+      setContacts(draft.contacts);
+      setDesc(draft.desc);
+      setDirection(draft.direction);
+      setVideo(draft.video);
+      setBrokerId(draft.brokerId);
+      setOwner(draft.owner);
+      setDocuments(draft.documents);
+      setPropStatus(draft.propStatus);
+      setPhotos(draft.photos.map(photo => {
+        if (!photo.file) return photo;
+        const url = URL.createObjectURL(photo.file);
+        objectUrls.current.add(url);
+        return { url, file: photo.file };
+      }));
+    }, loading || uploadingDocuments, onClose,
+  );
   const isAdmin = currentProfile?.role === "admin";
   const propertyId = property?.id || "";
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
@@ -179,6 +219,7 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
   const [confirmStatus, setConfirmStatus] = useState(false);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || uploadingDocuments) return;
     const missing = [(!price.trim() || Number(price) <= 0) && (direction === "both" ? "цену продажи" : "цену"), direction === "both" && (!rentalPrice.trim() || Number(rentalPrice) <= 0) && "стоимость аренды"].filter(Boolean);
     if (missing.length) { setStatus("error"); setMsg("Заполните: " + missing.join(", ")); return; }
     if (isEdit && property?.status && property.status !== propStatus) { setConfirmStatus(true); return; }
@@ -214,19 +255,21 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
       const res = await fetch(url, { method: isEdit ? "PUT" : "POST", body: fd });
       const data = await res.json().catch(() => null);
       if (!res.ok && data?.error) await uploaded.discard();
-      if (res.ok) { setStatus("success"); setMsg(isEdit ? "Обновлено!" : "Добавлено!"); if (!isEdit) { setPrice(""); setPropType(""); setRooms(""); setAddress(""); setDistrict(""); setCity(""); setBType(""); setComplex(""); setYear(""); setArea(""); setBath(""); setCeil(""); setContractNumber(""); setPaymentMethod(""); setContacts(""); setDesc(""); objectUrls.current.forEach(url => URL.revokeObjectURL(url)); objectUrls.current.clear(); setPhotos([]); if (fileRef.current) fileRef.current.value = ""; } onSuccess?.(); }
+      if (res.ok) { clear(); setStatus("success"); setMsg(isEdit ? "Обновлено!" : "Добавлено!"); if (!isEdit) { setPrice(""); setPropType(""); setRooms(""); setAddress(""); setDistrict(""); setCity(""); setBType(""); setComplex(""); setYear(""); setArea(""); setBath(""); setCeil(""); setContractNumber(""); setPaymentMethod(""); setContacts(""); setDesc(""); objectUrls.current.forEach(url => URL.revokeObjectURL(url)); objectUrls.current.clear(); setPhotos([]); if (fileRef.current) fileRef.current.value = ""; } onSuccess?.(); }
       else { setStatus("error"); setMsg(data?.error || (res.status === 413 ? "Фотографии слишком большие. Выберите более лёгкие файлы." : "Не удалось сохранить объект.")); }
     } catch (error) { setStatus("error"); setMsg(error instanceof Error ? error.message : "Сетевая ошибка"); }
     finally { setPhotoProgress(""); setLoading(false); }
   };
 
   return (
-    <div className="bg-card sm:rounded-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onClick={e => { if (e.target === e.currentTarget) dismiss(); }}>
+    <div role="dialog" aria-modal="true" aria-label={isEdit ? "Редактировать объект" : "Добавить объект"} className="w-full max-w-6xl max-h-[100dvh] sm:max-h-[92dvh] overflow-y-auto bg-card sm:rounded-2xl shadow-xl">
+      {dialogs}
       <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b bg-card px-4 py-3">
         <div><h2 className="text-xl font-semibold tracking-tight text-gray-900">{isEdit ? "Редактировать объект" : "Добавить объект"}</h2>
           {isEdit && property && <p className="mt-1 text-sm text-gray-500">{propertyDisplayTitle(property)}</p>}
         </div>
-        {onClose && <Button variant="ghost" size="icon" onClick={onClose} disabled={loading} aria-label="Закрыть форму"><X className="size-5" /></Button>}
+        {onClose && <Button variant="ghost" size="icon" onClick={dismiss} disabled={loading || uploadingDocuments} aria-label="Закрыть форму"><X className="size-5" /></Button>}
       </header>
       {isEdit && (
         <details className="border-b bg-gray-50/80">
@@ -333,7 +376,7 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
               <h3 className="text-base font-semibold">Расположение и характеристики</h3>
               <div className="grid grid-cols-1 @min-[28rem]:grid-cols-2 gap-x-3 gap-y-2">
                 <div className="@min-[28rem]:col-span-2"><label className="text-xs text-gray-500 mb-1 block">Адрес</label><Input value={address} onChange={e=>setAddress(e.target.value)} placeholder="ул. Абая, 42" className="text-sm" /></div>
-                <div><label className="text-xs text-gray-500 mb-1 block">Город</label><Input value={city} onChange={e=>setCity(e.target.value)} placeholder="Алматы" className="text-sm" /></div>
+                <div><label className="text-xs text-gray-500 mb-1 block">Город</label><Input value={city} onChange={e=>setCity(e.target.value)} placeholder="Шымкент" className="text-sm" /></div>
                 <div><label className="text-xs text-gray-500 mb-1 block">Район</label><Combobox value={district} onChange={setDistrict} options={districtOptions} placeholder="Выберите район Шымкента" /></div>
                 <div><label className="text-xs text-gray-500 mb-1 block">Жилой комплекс</label><Input value={complex} onChange={e=>setComplex(e.target.value)} placeholder="ЖК Комфорт" className="text-sm" /></div>
                 <div><label className="text-xs text-gray-500 mb-1 block">Кол-во комнат</label><Input value={rooms} onChange={e=>setRooms(e.target.value)} type="number" placeholder="2" className="text-sm" /></div>
@@ -390,7 +433,7 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
       {status==="success"&&<div className="flex items-center gap-2 bg-green-50 text-green-700 px-4 py-2 rounded-lg text-sm"><CheckCircle className="w-4 h-4"/>{msg}</div>}
       <footer className="sticky bottom-0 z-10 -mx-3 -mb-3 flex flex-wrap items-center justify-end gap-2 border-t bg-card p-3 sm:px-5">
         {status === "error" && <div role="alert" className="mr-auto flex w-full items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"><AlertCircle className="size-4 shrink-0"/>{msg}</div>}
-        {onClose && <Button variant="outline" disabled={loading || uploadingDocuments} onClick={onClose}>Отмена</Button>}
+        {onClose && <Button variant="outline" disabled={loading || uploadingDocuments} onClick={cancel}>Отмена</Button>}
         <Button type="submit" variant="blue" disabled={loading || uploadingDocuments} className="gap-2">{loading && <Loader2 className="size-4 animate-spin"/>}{btnText}</Button>
       </footer>
       </form>
@@ -421,6 +464,6 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
         onCancel={() => setDeleteTarget(null)}
  />
     </div>
+    </div>
   );
 }
-

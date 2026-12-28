@@ -1,13 +1,11 @@
 "use client";
 import { useListState, useListScroll } from "@/lib/list-memory";
-import { useDeferredValue } from "react";
 import { Select, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useLinkedRecord } from "@/lib/use-linked-record";
-import { listPages } from "@/lib/list-pages";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -26,7 +24,7 @@ import { ownerListLink } from "@/lib/notify-links";
 import { useProfile } from "@/lib/profile-context";
 import { fileViewHref } from "@/lib/file-links";
 import { dealListLink } from "@/lib/notify-links";
-import { propertyDirection, propertyDirectionLabel, propertyPriceFor } from "@/lib/deal-object-catalog";
+import { propertyDirectionLabel, propertyPriceFor } from "@/lib/deal-object-catalog";
 import { propertyDisplayTitle } from "@/lib/property-title";
 import PropertyWhatsAppButton from "@/components/PropertyWhatsAppButton";
 import PropertyPhotoViewer from "@/components/PropertyPhotoViewer";
@@ -175,17 +173,18 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
   );
 }
 
+const PAGE_SIZE = 36;
+
 export default function OurObjectsTab() {
   const canArchive = useProfile().currentProfile?.role === "admin";
   const [archiveError, setArchiveError] = useState("");
   const [props, setProps] = useState<Property[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [total, setTotal] = useState(0);
   const [loadError, setLoadError] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [editProp, setEditProp] = useState<Property | null>(null);
   const openLinkedCard = useOpenLinkedCard();
-  useEscapeKey(() => setShowAdd(false), showAdd);
   const [filterStatus, setFilterStatus] = useListState("ours.filterStatus", "");
   const [query, setQuery] = useListState("ours.query", "");
   const [direction, setDirection] = useListState("ours.direction", "");
@@ -200,15 +199,31 @@ export default function OurObjectsTab() {
   const [filterYearMin, setFilterYearMin] = useListState("ours.filterYearMin", "");
   const [filterYearMax, setFilterYearMax] = useListState("ours.filterYearMax", "");
   const [filterType, setFilterType] = useListState("ours.filterType", "all");
-  const [recent, setRecent] = useListState<{ days: string; cutoff: number } | undefined>("ours.recent", undefined);
+  const [days, setDays] = useListState("ours.days", "");
   const [showFilters, setShowFilters] = useListState("ours.showFilters", false);
-
-  const [visibleCount, setVisibleCount] = useListState("ours.limit", 36);
+  const filters = new URLSearchParams({
+    catalogue: "1", q: query.trim(), direction, type: filterType, status: filterStatus,
+    city: filterCity, building_type: filterBType, rooms: filterRooms, bathroom: filterBath, days,
+    priceMin: filterPriceMin, priceMax: filterPriceMax, areaMin: filterAreaMin, areaMax: filterAreaMax,
+    year_builtMin: filterYearMin, year_builtMax: filterYearMax,
+  }).toString();
+  const [position, setPosition] = useListState("ours.page", { filters, page: 0 });
+  const page = position.filters === filters ? position.page : 0;
+  const pageKey = filters + "&limit=" + PAGE_SIZE + "&offset=" + (page * PAGE_SIZE);
+  const [loadedKey, setLoadedKey] = useState("");
+  const loading = pageKey !== loadedKey;
   useListScroll("ours.scroll", !loading);
-  const deferredQuery = useDeferredValue(query);
+  const listTop = useRef<HTMLDivElement>(null);
+  const [revision, setRevision] = useState(0);
+  const load = useCallback(() => setRevision(previous => previous + 1), []);
+  const [options, setOptions] = useState<{ cities: string[]; buildings: string[] }>({ cities: [], buildings: [] });
+  const [optionsError, setOptionsError] = useState(false);
 
   const [deleteMode, setDeleteMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selection, setSelectedIds] = useState<Set<string>>(new Set());
+  const visibleRows = loading ? [] : props;
+  const selectedIds = useMemo(() => new Set(props.filter(row => !loading && row.status !== "Неактивно" && selection.has(row.id))
+    .map(row => row.id)), [props, loading, selection]);
   const [previewProp, setPreviewProp] = useState<Property | null>(null);
   const [releaseTarget, setReleaseTarget] = useState<Property | null>(null);
   const [releaseBusy, setReleaseBusy] = useState(false);
@@ -216,6 +231,8 @@ export default function OurObjectsTab() {
   const [gallery, setGallery] = useState<string[]>();
   const [pickingProperty, setPickingProperty] = useState<Property | null>(null);
   const [addedToClient, setAddedToClient] = useState<{ propertyId: string; name: string } | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const archiveTarget = visibleRows.find(row => row.id === deleteId && row.status !== "Неактивно");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const dragRef = useRef(false);
@@ -249,62 +266,114 @@ export default function OurObjectsTab() {
       window.history.replaceState(null, "", pathname + (qs ? "?" + qs : ""));
     }
   };
-  useEscapeKey(closeProperty, (editProp !== null || previewProp !== null) && pickingProperty === null);
+  useEscapeKey(closeProperty, previewProp !== null && pickingProperty === null);
 
   useEffect(() => {
     const up = () => { dragRef.current = false; };
     window.addEventListener("pointerup", up);
-    return () => window.removeEventListener("pointerup", up);
-  }, []);
-
-  const latest = useRef<AbortController | null>(null);
-  const load = useCallback(() => {
-    latest.current?.abort();
-    const controller = new AbortController();
-    latest.current = controller;
-    const { signal } = controller;
-    return listPages<Property>("/api/properties", signal)
-      .then(rows => {
-        if (!signal?.aborted) { setProps(rows); setLoadError(""); }
-      })
-      .catch(() => { if (!signal?.aborted) setLoadError("Не удалось загрузить объекты"); })
-      .finally(() => { if (!signal?.aborted) setLoading(false); });
-  }, []);
-  useEffect(() => {
-    void load();
-    const refresh = () => { if (!document.hidden) void load(); };
-    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("blur", up);
     return () => {
-      latest.current?.abort();
-      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("blur", up);
     };
-  }, [load]);
+  }, []);
 
-  const [deleteId, setDeleteId] = useState<string | null>(null);
+  if (position.filters !== filters) {
+    setPosition({ filters, page: 0 });
+    setSelectedIds(new Set());
+    setConfirmDelete(false);
+    setDeleteId(null);
+    if (filterStatus === "Неактивно") setDeleteMode(false);
+  }
+
+  const lastFilters = useRef(filters);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const debounce = lastFilters.current !== filters;
+    lastFilters.current = filters;
+    const timeout = setTimeout(async () => {
+      try {
+        const response = await fetch("/api/properties?" + pageKey, { signal });
+        if (!response.ok) throw new Error();
+        const rows: Property[] = await response.json();
+        if (signal.aborted) return;
+        const count = Number(response.headers.get("X-Total-Count") ?? rows.length);
+        const last = Math.max(0, Math.ceil(count / PAGE_SIZE) - 1);
+        if (page > last) {
+          setPosition({ filters, page: last });
+          setSelectedIds(new Set());
+          setConfirmDelete(false);
+          return;
+        }
+        setProps(rows);
+        setSelectedIds(prev => new Set(rows.filter(row => row.status !== "Неактивно" && prev.has(row.id)).map(row => row.id)));
+        setTotal(count);
+        setLoadedKey(pageKey);
+        setLoadError("");
+      } catch {
+        if (!signal.aborted) setLoadError("Не удалось загрузить объекты");
+      }
+    }, debounce ? 180 : 0);
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [pageKey, page, filters, revision, setPosition]);
+
+  useEffect(() => {
+    if (!showFilters) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetch("/api/properties?catalogue=options", { signal })
+      .then(response => { if (!response.ok) throw new Error(); return response.json(); })
+      .then(values => { if (!signal.aborted) { setOptions(values); setOptionsError(false); } })
+      .catch(() => { if (!signal.aborted) setOptionsError(true); });
+    return () => controller.abort();
+  }, [showFilters, revision]);
+
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden && !deleteMode && !deleteId) load(); };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [load, deleteMode, deleteId]);
+
   const doDel = async () => {
-    if (!deleteId) return;
+    if (!archiveTarget || deleting) return;
+    setDeleting(true);
     setArchiveError("");
     try {
-      const response = await window.fetch("/api/properties/" + deleteId, { method: "DELETE" });
+      const response = await window.fetch("/api/properties/" + archiveTarget.id, { method: "DELETE" });
       if (!response.ok) throw new Error("Не удалось архивировать объект");
-      latest.current?.abort();
-      setProps(rows => rows.map(row => row.id === deleteId ? { ...row, status: "Неактивно" } : row));
+      setLoadedKey("");
+      load();
     } catch {
       setArchiveError("Не удалось архивировать объект");
     } finally {
+      setDeleting(false);
       setDeleteId(null);
     }
   };
   const copyLink=async(id:string)=>{await navigator.clipboard.writeText(`${location.origin}/p/${id}`);setCopiedId(id);setTimeout(()=>setCopiedId(null),2000);};
-  const hasFilters = filterStatus||filterCity||filterBType||filterRooms||filterBath||filterPriceMin||filterPriceMax||filterAreaMin||filterAreaMax||filterYearMin||filterYearMax;
-
-  const matchType = (p: Property, type: string): boolean => {
-    if (type === "all") return true;
-    if (type === "Квартира") return p.property_type === "Квартира" || (!p.property_type && p.rooms != null);
-    if (type === "Участок") return p.property_type === "Участок";
-    if (type === "Дом") return p.property_type === "Дом" || (!p.property_type && p.rooms == null);
-    return p.property_type === type;
-  };
+  const activeFilters: [string, string, () => void][] = [
+    ["Поиск", query.trim(), () => setQuery("")],
+    ["Направление", propertyDirectionLabel(direction), () => setDirection("")],
+    ["Статус", filterStatus, () => setFilterStatus("")],
+    ["Тип", filterType === "all" ? "" : filterType, () => setFilterType("all")],
+    ["Добавлены за", days && days + " дней", () => setDays("")],
+    ["Город", filterCity, () => setFilterCity("")],
+    ["Тип дома", filterBType, () => setFilterBType("")],
+    ["Комнат", filterRooms, () => setFilterRooms("")],
+    ["Санузел", filterBath, () => setFilterBath("")],
+    ["Цена от", filterPriceMin, () => setFilterPriceMin("")],
+    ["Цена до", filterPriceMax, () => setFilterPriceMax("")],
+    ["Площадь от", filterAreaMin, () => setFilterAreaMin("")],
+    ["Площадь до", filterAreaMax, () => setFilterAreaMax("")],
+    ["Год от", filterYearMin, () => setFilterYearMin("")],
+    ["Год до", filterYearMax, () => setFilterYearMax("")],
+  ];
+  const chips = activeFilters.filter(([, value]) => value);
+  const hasFilters = chips.length > 0;
+  const resetFilters = () => chips.forEach(([, , clear]) => clear());
 
   const toggleSelect = useCallback((id: string) => {
     setSelectedIds(prev => {
@@ -316,7 +385,7 @@ export default function OurObjectsTab() {
   }, []);
 
   const handleCardPointerDown = (e: React.PointerEvent, id: string) => {
-    if (!deleteMode || e.button !== 0) return;
+    if (!deleteMode || e.pointerType !== "mouse" || e.button !== 0) return;
     e.preventDefault();
     dragRef.current = true;
     toggleSelect(id);
@@ -338,33 +407,13 @@ export default function OurObjectsTab() {
     setSelectedIds(new Set());
   };
 
-  const filtered = useMemo(() => {
-    let r = props;
-    const term = deferredQuery.trim().toLocaleLowerCase("ru");
-    if (term) r = r.filter(p => [propertyDisplayTitle(p), p.address, p.complex_name, p.city, p.district].some(
-      value => value?.toLocaleLowerCase("ru").includes(term)));
-    if (direction) r = r.filter(p => propertyDirection(p.deal_type) === direction || (direction !== "both" && p.deal_type === "both"));
-    if (filterType !== "all") r = r.filter(p => matchType(p, filterType));
-    if (recent) r = r.filter(p => p.created_at && new Date(p.created_at).getTime() >= recent.cutoff);
-    if (filterStatus) r = r.filter(p => p.status === filterStatus);
-    else r = r.filter(p => p.status !== "Неактивно");
-    if (deleteMode) r = r.filter(p => p.status !== "Неактивно");
-    if (filterCity) r = r.filter(p => p.city === filterCity);
-    if (filterBType) r = r.filter(p => p.building_type === filterBType);
-    if (filterRooms) r = r.filter(p => filterRooms === "5+" ? (p.rooms ?? 0) >= 5 : String(p.rooms) === filterRooms);
-    if (filterBath) r = r.filter(p => p.bathroom === filterBath);
-    if (filterPriceMin || filterPriceMax) r = r.filter(p => {
-      const prices = p.deal_type === "both" && (!direction || direction === "both") ? [p.price, p.rental_price || 0] : [propertyPriceFor(p, direction)];
-      return prices.some(price => (!filterPriceMin || price >= Number(filterPriceMin)) && (!filterPriceMax || price <= Number(filterPriceMax)));
-    });
-    if (filterAreaMin) r = r.filter(p => (p.area||0)>= Number(filterAreaMin));
-    if (filterAreaMax) r = r.filter(p => (p.area||0) <= Number(filterAreaMax));
-    if (filterYearMin) r = r.filter(p => (p.year_built||0)>= Number(filterYearMin));
-    if (filterYearMax) r = r.filter(p => (p.year_built||0) <= Number(filterYearMax));
-    return r;
-  }, [props, deferredQuery, direction, filterType, recent, filterStatus, deleteMode, filterCity, filterBType, filterRooms, filterBath, filterPriceMin, filterPriceMax, filterAreaMin, filterAreaMax, filterYearMin, filterYearMax]);
-
-  const visibleRows = filtered.slice(0, visibleCount);
+  const changePage = (next: number) => {
+    setPosition({ filters, page: next });
+    setSelectedIds(new Set());
+    setConfirmDelete(false);
+    setDeleteId(null);
+    listTop.current?.scrollIntoView({ block: "start" });
+  };
   const allVisibleSelected = visibleRows.length > 0 && visibleRows.every(p => selectedIds.has(p.id));
   const handleSelectAll = () => {
     setSelectedIds(prev => {
@@ -376,14 +425,14 @@ export default function OurObjectsTab() {
   };
 
   const handleBulkDelete = async () => {
-    if (selectedIds.size === 0) return;
+    if (selectedIds.size === 0 || deleting) return;
     setDeleting(true);
     setArchiveError("");
     try {
       const res = await window.fetch("/api/properties", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [...selectedIds] }) });
       if (res.ok) {
-        latest.current?.abort();
-        setProps(prev => prev.map(p => selectedIds.has(p.id) ? { ...p, status: "Неактивно" } : p));
+        setLoadedKey("");
+        load();
         exitDeleteMode();
       } else {
         setArchiveError("Не удалось архивировать выбранные объекты");
@@ -397,11 +446,11 @@ export default function OurObjectsTab() {
   };
 
   return (
-    <div>
+    <div ref={listTop} className="scroll-mt-20">
       {archiveError && <p role="alert" className="mb-3 text-sm text-red-700">{archiveError}</p>}
       {linkError && <p role="alert" className="mb-3 text-sm text-red-700">{linkError}</p>}
       {loadError && <p role="alert" className="mb-3 text-sm text-red-700">{loadError}{" "}
-        <button type="button" className="underline" onClick={() => { setLoading(!props.length); void load(); }}>Повторить</button>
+        <button type="button" className="underline" onClick={() => { setLoadError(""); void load(); }}>Повторить</button>
       </p>}
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div><h1 className="text-2xl font-semibold tracking-tight text-gray-900">Наши объекты</h1><p className="mt-1 text-sm text-gray-500">Объекты, сохранённые в базу</p></div>
@@ -409,21 +458,20 @@ export default function OurObjectsTab() {
       </div>
       {deleteMode && (
         <div className="mb-4 flex items-center gap-2 text-xs text-gray-500 bg-red-50/60 border border-red-100 rounded-lg px-3 py-2">
-          <button onClick={handleSelectAll} className="inline-flex items-center gap-1 text-red-600 hover:text-red-700 font-medium" title={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
+          <button disabled={!visibleRows.length || deleting} onClick={handleSelectAll} className="inline-flex items-center gap-1 text-red-600 hover:text-red-700 font-medium" title={allVisibleSelected ? "Снять выделение" : "Выделить на странице"}>
             {allVisibleSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
-            {allVisibleSelected ? "Снять выделение" : "Выделить все"}
+            {allVisibleSelected ? "Снять выделение" : "Выделить на странице"}
           </button>
           <span className="text-gray-400">•</span>
           <span>Выберите объекты для архива</span>
         </div>
       )}
-      {loading&&<div className="crm-panel p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400"/></div>}
 
       <div className="crm-toolbar mb-3">
         <div className="flex w-full flex-wrap items-center gap-2">
           <label className="relative min-w-0 basis-full sm:flex-1 sm:basis-56">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input aria-label="Поиск объекта" value={query} onChange={event => setQuery(event.target.value)}
+            <Input aria-label="Поиск объекта" maxLength={120} value={query} onChange={event => setQuery(event.target.value)}
               placeholder="Адрес, ЖК или тип объекта" className="h-9 bg-white pl-10 text-sm" />
           </label>
           <Select className="w-auto max-w-full shrink-0" aria-label="Направление" value={direction} onChange={setDirection}>
@@ -437,10 +485,10 @@ export default function OurObjectsTab() {
           </Select>
         </div>
         <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t pt-3">
-          <p className="text-xs font-medium text-gray-500">Найдено объектов: {filtered.length}</p>
+          <p className="text-xs font-medium text-gray-500">Найдено объектов: {loading ? "…" : total}</p>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant={hasFilters || showFilters ? "blue" : "outline"} size="sm" className="gap-1" aria-expanded={showFilters} onClick={()=>setShowFilters(!showFilters)}><Filter className="w-4 h-4"/> Фильтры</Button>
-          {canArchive && (!deleteMode ? (
+          {canArchive && filterStatus !== "Неактивно" && (!deleteMode ? (
             <Button variant="outline" size="sm" onClick={() => { setDeleteMode(true); setSelectedIds(new Set()); }} className="gap-1 text-red-600 hover:text-red-700">
               <Trash2 className="w-4 h-4"/>В архив
             </Button>
@@ -463,14 +511,26 @@ export default function OurObjectsTab() {
               onClick={() => setFilterType(type)}>{type === "all" ? "Все типы" : type}</Button>
           ))}
         </div>
+        {hasFilters && (
+          <div className="flex flex-wrap items-center gap-1.5" aria-label="Активные фильтры">
+            {chips.map(([label, value, clear]) => (
+              <button key={label} type="button" onClick={clear} aria-label={`Снять фильтр «${label} ${value}»`}
+                className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs hover:text-blue-600">
+                <span className="truncate">{label} {value}</span><X className="size-3 shrink-0" />
+              </button>
+            ))}
+            <Button size="sm" variant="ghost" onClick={resetFilters}>Сбросить всё</Button>
+          </div>
+        )}
       </div>
 
       {/* Filter chips */}
       {showFilters&&(
         <div className="crm-panel mb-4 space-y-3 p-4">
-          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Новые:</span>{[["","Все"],["7","7 дней"],["30","30 дней"],["90","90 дней"]].map(([v,label])=>(<button key={v||"all"} onClick={() => setRecent(v ? { days: v, cutoff: Date.now() - Number(v) * 86400000 } : undefined)} className={`px-3 py-1 rounded-full text-xs border transition-colors ${(recent?.days ?? "") === v?"bg-blue-600 text-white border-blue-600":"bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{label}</button>))}</div>
-          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Город:</span><Select aria-label="Город" value={filterCity} onChange={next =>setFilterCity(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption>{[...new Set(props.map(p=>p.city).filter(Boolean))].sort().map(c=><SelectOption key={c}>{c}</SelectOption>)}</Select></div>
-          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Тип дома:</span><Select aria-label="Тип дома" value={filterBType} onChange={next =>setFilterBType(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption>{[...new Set(props.map(p=>p.building_type).filter(Boolean))].sort().map(t=><SelectOption key={t}>{t}</SelectOption>)}</Select></div>
+          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Новые:</span>{[["","Все"],["7","7 дней"],["30","30 дней"],["90","90 дней"]].map(([v,label])=>(<button key={v||"all"} onClick={() => setDays(v)} className={`px-3 py-1 rounded-full text-xs border transition-colors ${days === v?"bg-blue-600 text-white border-blue-600":"bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{label}</button>))}</div>
+          {optionsError && <p role="alert" className="text-sm text-red-700">Не удалось загрузить варианты фильтров. <button className="underline" onClick={load}>Повторить</button></p>}
+          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Город:</span><Select aria-label="Город" value={filterCity} onChange={next =>setFilterCity(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption>{[...new Set([filterCity, ...options.cities])].filter(Boolean).map(c=><SelectOption key={c}>{c}</SelectOption>)}</Select></div>
+          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Тип дома:</span><Select aria-label="Тип дома" value={filterBType} onChange={next =>setFilterBType(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption>{[...new Set([filterBType, ...options.buildings])].filter(Boolean).map(t=><SelectOption key={t}>{t}</SelectOption>)}</Select></div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Кол-во комнат:</span>{ROOM_FILTER_OPTIONS.map(({value, label}) => (<button key={value} type="button" aria-pressed={filterRooms === value} onClick={() => setFilterRooms(filterRooms === value ? "" : value)} className={`h-8 whitespace-nowrap px-2.5 rounded-lg text-xs border transition-colors ${filterRooms === value ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{label}</button>))}</div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Санузел:</span><Select aria-label="Санузел" value={filterBath} onChange={next =>setFilterBath(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption><SelectOption>Совмещённый</SelectOption><SelectOption>Раздельный</SelectOption></Select></div>
           <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Цена:</span><input value={filterPriceMin} onChange={e=>setFilterPriceMin(e.target.value)} placeholder="От" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/><span className="text-xs text-gray-400">—</span><input value={filterPriceMax} onChange={e=>setFilterPriceMax(e.target.value)} placeholder="До" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/></div>
@@ -479,10 +539,12 @@ export default function OurObjectsTab() {
         </div>
       )}
 
-      {!loading && !filtered.length && <div className="crm-panel p-10 text-center text-sm text-muted-foreground">
-        По выбранным фильтрам объектов нет.
+      {loading && !loadError && <div role="status" aria-label="Загрузка объектов" className="crm-panel p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400"/></div>}
+      {!loading && !visibleRows.length && <div className="crm-panel p-10 text-center text-sm text-muted-foreground">
+        {hasFilters ? "По выбранным фильтрам объектов нет." : "Объектов пока нет."}
+        {hasFilters && <Button variant="outline" size="sm" className="ml-2" onClick={resetFilters}>Сбросить фильтры</Button>}
       </div>}
-      {!loading && filtered.length > 0 && (
+      {visibleRows.length > 0 && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15.5rem),1fr))] gap-x-5 gap-y-6 rounded-xl bg-card p-3 sm:p-4">
           {visibleRows.map(p=>{
             const isSelected = selectedIds.has(p.id);
@@ -559,18 +621,20 @@ export default function OurObjectsTab() {
           })}
         </div>
       )}
-      {!loading && visibleCount < filtered.length && (
-        <div className="flex justify-center py-3">
-          <Button variant="outline" onClick={() => setVisibleCount(count => count + 36)}>
-            Показать ещё ({visibleRows.length} из {filtered.length})
+      {!loading && total > PAGE_SIZE && (
+        <nav aria-label="Страницы объектов" className="flex flex-wrap items-center justify-center gap-3 py-3">
+          <Button variant="outline" size="sm" disabled={page === 0 || deleting} onClick={() => changePage(page - 1)}>
+            <ChevronLeft className="size-4" /> Назад
           </Button>
-        </div>
+          <span className="text-xs text-muted-foreground" aria-live="polite">
+            {page * PAGE_SIZE + 1}–{page * PAGE_SIZE + visibleRows.length} из {total}
+          </span>
+          <Button variant="outline" size="sm" disabled={(page + 1) * PAGE_SIZE >= total || deleting} onClick={() => changePage(page + 1)}>
+            Далее <ChevronRight className="size-4" />
+          </Button>
+        </nav>
       )}
-      {showAdd && <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onClick={() => setShowAdd(false)}>
-        <div role="dialog" aria-modal="true" aria-label="Добавить объект" className="w-full max-w-6xl max-h-[100dvh] sm:max-h-[92dvh] overflow-y-auto bg-card sm:rounded-2xl shadow-xl" onClick={e => e.stopPropagation()}>
-          <AddPropertyForm onClose={() => setShowAdd(false)} onSuccess={() => { load(); setShowAdd(false); }} />
-        </div>
-      </div>}
+      {showAdd && <AddPropertyForm onClose={() => setShowAdd(false)} onSuccess={() => { load(); setShowAdd(false); }} />}
       {previewProp && (
         <PropertyPreview key={previewProp.id} p={previewProp} onClose={closeProperty}
           onEdit={() => { setEditProp(previewProp); setPreviewProp(null); }}
@@ -584,11 +648,7 @@ export default function OurObjectsTab() {
           onClose={() => setPickingProperty(null)}
           onDone={name => { setAddedToClient({ propertyId: pickingProperty.id, name }); setPickingProperty(null); }} />
       )}
-      {editProp && <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onClick={closeProperty}>
-        <div role="dialog" aria-modal="true" aria-label="Редактировать объект" className="w-full max-w-6xl max-h-[100dvh] sm:max-h-[92dvh] overflow-y-auto bg-card sm:rounded-2xl shadow-xl" onClick={e => e.stopPropagation()}>
-          <AddPropertyForm property={editProp} onClose={closeProperty} onSuccess={() => { load(); closeProperty(); }} />
-        </div>
-      </div>}
+      {editProp && <AddPropertyForm property={editProp} onClose={closeProperty} onSuccess={() => { load(); closeProperty(); }} />}
 
       <ConfirmDialog open={!!releaseTarget} title="Объект действительно освободился?" message={releaseTarget ? propertyDisplayTitle(releaseTarget) : ""}
         hint="Аренда будет завершена, объект вернётся в доступные предложения." confirmLabel="Освободить"
@@ -604,9 +664,9 @@ export default function OurObjectsTab() {
           } catch (error) { setReleaseError(error instanceof Error ? error.message : "Не удалось освободить объект"); } finally { setReleaseBusy(false); }
         }} />
       <ConfirmDialog
-        open={deleteId !== null}
+        open={!!archiveTarget && !deleting}
         title="Архивация объекта"
-        message="Перенести объект в архив?"
+        message={archiveTarget ? `Перенести в архив «${propertyDisplayTitle(archiveTarget)}»?` : ""}
         hint="Карточка и вложения сохранятся."
         confirmLabel="В архив"
         cancelLabel="Отмена"
@@ -614,10 +674,11 @@ export default function OurObjectsTab() {
         onCancel={() => setDeleteId(null)}
  />
       <ConfirmDialog
-        open={confirmDelete}
+        open={confirmDelete && !deleting && selectedIds.size > 0}
         title="Архивация объектов"
         message={`Перенести в архив выбранные объекты (${selectedIds.size})?`}
-        hint="Карточки и вложения сохранятся."
+        hint={visibleRows.filter(row => selectedIds.has(row.id)).slice(0, 3).map(propertyDisplayTitle).join(", ")
+          + (selectedIds.size > 3 ? ` и ещё ${selectedIds.size - 3}` : "") + ". Карточки и вложения сохранятся."}
         confirmLabel="В архив"
         cancelLabel="Отмена"
         onConfirm={handleBulkDelete}

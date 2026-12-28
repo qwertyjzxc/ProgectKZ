@@ -19,7 +19,6 @@ import { PAYMENT_OPTIONS } from "@/lib/client-preferences";
 export default function DealFormModal({ deal, onClose, onSave, dealType }: {
   deal: Deal; onClose: () => void; onSave: (d: DealFormValues) => void | Promise<void>; dealType: string;
 }) {
-  useEscapeKey(onClose);
   const [contract, setContract] = useState(deal.contract || "");
   const [contractKind, setContractKind] = useState(deal.contract_kind || "");
   const [name, setName] = useState(deal.name || "");
@@ -40,6 +39,9 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
   const [docUploading, setDocUploading] = useState(false);
   const [docError, setDocError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const dismiss = () => { if (!saving && !docUploading) onClose(); };
+  useEscapeKey(dismiss);
   const submitRef = useRef(false);
 
   const handleDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -68,7 +70,8 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
     e.preventDefault();
     // Двойной клик кнопки или Enter+клик раньше слали два POST/PUT на сервер —
     // в БД появлялась дублирующая сделка (и две записи в журнале/уведомлениях).
-    if (submitRef.current) return;
+    if (submitRef.current || docUploading) return;
+    setSaveError("");
     submitRef.current = true;
     setSaving(true);
     try {
@@ -78,6 +81,9 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
         payment, notes, broker, completion_date: completionDate, dealType,
         documents: JSON.stringify(documents),
       });
+    } catch (error) {
+      setSaveError(error instanceof TypeError ? "Нет связи с сервером. Повторите сохранение."
+        : error instanceof Error ? error.message : "Ошибка сохранения");
     } finally {
       submitRef.current = false;
       setSaving(false);
@@ -85,11 +91,11 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50" onMouseDown={(e) => { if (e.target === e.currentTarget) dismiss(); }}>
       <div className="bg-card sm:rounded-2xl shadow-xl w-full max-w-6xl max-h-[100dvh] sm:max-h-[92dvh] flex flex-col border" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b shrink-0">
           <h2 className="text-lg font-semibold tracking-tight">Редактировать сделку</h2>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="w-4 h-4" /></Button>
+          <Button variant="ghost" size="icon" onClick={dismiss} disabled={saving || docUploading}><X className="w-4 h-4" /></Button>
         </div>
         <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto bg-gray-50/50 p-3 sm:p-5 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -141,7 +147,8 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
             <div className="min-w-0 lg:col-span-2"><label className="text-xs text-gray-500 mb-1 block">Заметки</label><textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3} placeholder="Заметки..." className="w-full rounded-lg border px-3 py-2 text-sm resize-y" /></div>
           </div>
           <div className="sticky bottom-0 z-10 -mx-3 sm:-mx-5 -mb-3 sm:-mb-5 flex flex-wrap justify-end gap-2 border-t bg-card p-3 sm:px-5">
-            <Button variant="outline" type="button" onClick={onClose} size="sm">Отмена</Button>
+            {saveError && <p role="alert" className="mr-auto text-sm text-red-600">{saveError}</p>}
+            <Button variant="outline" type="button" onClick={dismiss} disabled={saving || docUploading} size="sm">Отмена</Button>
             <Button type="submit" variant="blue" disabled={saving || docUploading}>{saving && <Loader2 className="w-4 h-4 animate-spin inline mr-1" />}Сохранить</Button>
           </div>
         </form>

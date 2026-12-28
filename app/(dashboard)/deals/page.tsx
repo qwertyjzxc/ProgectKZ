@@ -1,7 +1,7 @@
 "use client";
 
 import { DataTable, TableFrame } from "@/components/ui/data-table";
-import { useState, useEffect, useMemo, useCallback, useRef, Suspense } from "react";
+import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams, usePathname } from "next/navigation";
 import { useLinkedRecord } from "@/lib/use-linked-record";
@@ -24,8 +24,8 @@ const CompleteDealModalForDealDyn = dynamic(() => import("@/components/CompleteD
 import MoneyInput from "@/components/MoneyInput";
 import { TableBroker, TableContact, TableWhatsApp } from "@/components/ui/table-people";
 import { formatDateOnly, todayRuAlmaty, toISODate } from "@/lib/format";
-import { analyticsDayBound, dealReportingTime } from "@/lib/analytics-date";
-import { isRentalEndingSoon, rentalStatus, RENTAL_STATUS_LABELS } from "@/lib/rental-period";
+import { dealReportingTime } from "@/lib/analytics-date";
+import { rentalStatus, RENTAL_STATUS_LABELS } from "@/lib/rental-period";
 import { type Deal, type DealFormValues, DEAL_TABLE_MAP, normalizeDealCategory, defaultAreaUnit, isClosedDeal } from "@/lib/deal-types";
 import { useProfile } from "@/lib/profile-context";
 import { getReference } from "@/lib/ref-cache";
@@ -37,7 +37,7 @@ const TYPE_LABELS: Record<string, string> = {
   zemlya: "Земля",
 };
 
-const RENTAL_END_WINDOW_DAYS = 7;
+
 
 function getDealTypeLabel(id: string, category?: string): string {
   return id === "zemlya" && category === "arenda" ? "Дома" : TYPE_LABELS[id] || id;
@@ -56,15 +56,6 @@ function dealKindLabel(category?: string): string {
   if (category === "arenda") return "Аренда";
   if (category === "prodaja" || category === "pokupka") return "Продажа";
   return category;
-}
-
-function smartMatch(field: string | undefined | null, query: string): boolean {
-  if (!query) return true;
-  if (!field) return false;
-  const normalize = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const cleanField = normalize(field);
-  const words = normalize(query).split(/\s+/).filter(Boolean);
-  return words.every(word => cleanField.includes(word));
 }
 
 // ====== FORM MODAL (вынесена в DealFormModal) ======
@@ -151,7 +142,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     ] : []),
   ];
   const totalCols = 7 + (deleteMode ? 1 : 0);
-  const clientSticky = deleteMode ? "md:left-10" : "md:left-0";
+  const clientSticky = deleteMode ? "left-10" : "left-0";
   const [saveError, setSaveError] = useState<string | null>(null);
   const [completeDealTarget, setCompleteDealTarget] = useState<Deal | null>(null);
   const [showTask, setShowTask] = useState(false);
@@ -160,7 +151,13 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   useEffect(() => {
     const up = () => { dragRef.current = false; };
     window.addEventListener("pointerup", up);
-    return () => window.removeEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("blur", up);
+    return () => {
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("blur", up);
+    };
   }, []);
 
   useEffect(() => {
@@ -184,7 +181,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   };
 
   const handleRowPointerDown = (e: React.PointerEvent, id: number) => {
-    if (!deleteMode || e.button !== 0) return;
+    if (!deleteMode || e.pointerType !== "mouse" || e.button !== 0) return;
     e.preventDefault();
     dragRef.current = true;
     toggleSelect(id);
@@ -200,7 +197,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     setSelectedIds(new Set());
   };
 
-  const hasActiveFilters = filterClient || filterDistrict || filterRooms || filterAreaMin || filterAreaMax || filterAddress || filterJk || filterBroker || filterAmountMin || filterAmountMax || filterDateFrom || filterDateTo;
+  const hasActiveFilters = searchQuery || filterClient || filterDistrict || filterRooms || filterAreaMin || filterAreaMax || filterAddress || filterJk || filterBroker || filterAmountMin || filterAmountMax || filterDateFrom || filterDateTo;
 
   const resetAllFilters = () => {
     setSearchQuery("");
@@ -219,68 +216,56 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     setFilterRentalEndingSoon(false);
   };
 
-  const fetchDeals = useCallback(() => {
-    const url = dealType
-      ? "/api/deals?type=" + dealType + (category ? "&category=" + category : "")
-      : "/api/deals";
-    fetch(url)
-      .then(res => res.json())
-      .then(data => {
-        if (Array.isArray(data)) setDeals(data);
-        else if (data.error) setError(data.error);
-      })
-      .catch(err => setError(err instanceof Error ? err.message : "Ошибка загрузки"))
-      .finally(() => setLoading(false));
-  }, [dealType, category]);
+  const params = new URLSearchParams({ type: dealType || "kvartiry", category: category || "arenda" });
+  for (const [key, value] of Object.entries({
+    searchQuery, filterClient, filterDistrict, filterRooms, filterAreaMin, filterAreaMax,
+    filterAddress, filterJk, filterBroker, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo,
+  })) if (value) params.set(key, value);
+  if (filterRentalEndingSoon) params.set("ending", rentalDay);
+  const scope = params.toString();
+  const [cursor, setCursor] = useState({ scope, page: 1 });
+  if (cursor.scope !== scope) setCursor({ scope, page: 1 });
+  const page = cursor.scope === scope ? cursor.page : 1;
+  const [total, setTotal] = useState(0);
+  const [pages, setPages] = useState(1);
+  const [revision, setRevision] = useState(0);
+  const fetchDeals = () => setRevision(n => n + 1);
+  const url = "/api/deals?" + scope + "&page=" + page;
+  const [loaded, setLoaded] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        const data = await res.json();
+        if (controller.signal.aborted) return;
+        if (!res.ok) throw new Error(data.error || "Ошибка загрузки");
+        const last = Math.max(1, Math.ceil(data.total / data.size));
+        if (page > last) { setCursor({ scope, page: last }); return; }
+        setTotal(data.total);
+        setPages(last);
+        setDeals(data.rows);
+        setError(null);
+        setLoaded(url);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setError(error instanceof Error ? error.message : "Ошибка загрузки");
+        setLoaded(url);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 180);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [url, scope, page, revision]);
 
-  useEffect(() => { fetchDeals(); }, [fetchDeals]);
-
-  const stageBase = useMemo(() => {
-    let result = deals;
-    if (searchQuery) {
-      result = result.filter(d =>
-        smartMatch(d.name, searchQuery) || smartMatch(d.phone, searchQuery) || smartMatch(d.district, searchQuery) || smartMatch(d.broker, searchQuery) || smartMatch(d.address, searchQuery) || smartMatch(d.jk, searchQuery) || smartMatch(d.contract, searchQuery)
-      );
-    }
-    if (filterClient) {
-      result = result.filter(d => smartMatch(d.name, filterClient));
-    }
-    if (filterDistrict) {
-      result = result.filter(d => smartMatch(d.district, filterDistrict));
-    }
-    if (filterRooms) result = result.filter(d => (d.rooms || "").trim().startsWith(filterRooms));
-    if (filterAreaMin) result = result.filter(d => Number(d.area) >= Number(filterAreaMin));
-    if (filterAreaMax) result = result.filter(d => Number(d.area) <= Number(filterAreaMax));
-    if (filterAddress) {
-      result = result.filter(d => smartMatch(d.address, filterAddress));
-    }
-    if (filterJk) {
-      result = result.filter(d => smartMatch(d.jk, filterJk));
-    }
-    if (filterBroker) {
-      result = result.filter(d => smartMatch(d.broker, filterBroker));
-    }
-    if (filterAmountMin) result = result.filter(d => (d.commission || 0) >= Number(filterAmountMin));
-    if (filterAmountMax) result = result.filter(d => (d.commission || 0) <= Number(filterAmountMax));
-    if (filterDateFrom) {
-      const t = analyticsDayBound(toISODate(filterDateFrom) || "");
-      if (t !== null) result = result.filter(d => dealReportingTime(d.completion_date, null) >= t);
-    }
-    if (filterDateTo) {
-      const t = analyticsDayBound(toISODate(filterDateTo) || "", true);
-      if (t !== null) result = result.filter(d => dealReportingTime(d.completion_date, null) <= t);
-    }
-    return result.map(deal => ({ deal, timestamp: dealReportingTime(deal.completion_date, null) }))
-      .sort((a, b) => (Number.isFinite(b.timestamp) ? b.timestamp : -Infinity) -
-        (Number.isFinite(a.timestamp) ? a.timestamp : -Infinity) || b.deal.id - a.deal.id)
-      .map(({ deal }) => deal);
-  }, [deals, searchQuery, filterClient, filterDistrict, filterRooms, filterAreaMin, filterAreaMax, filterAddress, filterJk, filterBroker, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo]);
-
-  const filtered = useMemo(() => filterRentalEndingSoon
-    ? stageBase.filter(deal => deal.category === "arenda" && isClosedDeal(deal.completed)
-      && isRentalEndingSoon(deal, rentalDay, RENTAL_END_WINDOW_DAYS))
-      .sort((a, b) => (a.rental_end_date ?? "").localeCompare(b.rental_end_date ?? ""))
-    : stageBase, [filterRentalEndingSoon, stageBase, rentalDay]);
+  const pending = loading || loaded !== url;
+  const filtered = pending || error ? [] : deals;
+  const [selectionUrl, setSelectionUrl] = useState(url);
+  if (selectionUrl !== url) {
+    setSelectionUrl(url);
+    setSelectedIds(new Set());
+    setConfirmDelete(false);
+  }
 
   const handleEdit = async (data: DealFormValues) => {
     if (!editDeal) return;
@@ -292,16 +277,19 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
       const updated = await res.json();
       setDeals(prev => prev.map(d => d.id === updated.id ? updated : d));
       setEditDeal(null);
+      fetchDeals();
     } else {
       const err = await res.json().catch(() => ({}));
-      setSaveError(err.error || "Ошибка сохранения");
+      throw new Error(err.error || "Ошибка сохранения");
     }
   };
 
   const handleDelete = async (id: number) => {
-    const res = await fetch("/api/deals/" + id + "?type=" + dealType, { method: "DELETE" });
+    const res = await fetch("/api/deals/" + id + "?type=" + dealType, { method: "DELETE" }).catch(() => null);
+    if (!res) { setSaveError("Ошибка связи при удалении. Обновите список."); return; }
     if (res.ok) {
       setDeals(prev => prev.filter(d => d.id !== id));
+      fetchDeals();
     } else {
       // Раньше неудача удалялась молча — строка оставалась, а пользователь не знал почему
       const err = await res.json().catch(() => ({}));
@@ -310,6 +298,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   };
 
   const deletable = filtered.filter(d => !isClosedDeal(d.completed));
+  const visibleIds = deletable.filter(d => selectedIds.has(d.id)).map(d => d.id);
   const allVisibleSelected = deletable.length > 0 && deletable.every(d => selectedIds.has(d.id));
   const handleSelectAll = () => {
     setSelectedIds(prev => {
@@ -321,10 +310,10 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   };
 
   const handleBulkDelete = async () => {
-    if (selectedIds.size === 0) return;
+    if (visibleIds.length === 0) return;
     setDeleting(true);
     try {
-      const res = await fetch("/api/deals", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [...selectedIds], type: dealType, category: category }) });
+      const res = await fetch("/api/deals", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: visibleIds, type: dealType, category: category }) });
       if (res.ok) {
         fetchDeals();
         exitDeleteMode();
@@ -332,6 +321,8 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
         const response = await res.json().catch(() => ({}));
         setSaveError(response.error || "Ошибка удаления");
       }
+    } catch {
+      setSaveError("Ошибка связи при удалении. Обновите список.");
     } finally {
       setDeleting(false);
       setConfirmDelete(false);
@@ -377,9 +368,9 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
           </Button>
         ) : (
           <>
-            <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={selectedIds.size === 0 || deleting} className="gap-1">
+            <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={visibleIds.length === 0 || deleting} className="gap-1">
               {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-              Удалить ({selectedIds.size})
+              Удалить ({visibleIds.length})
             </Button>
             <Button variant="ghost" size="sm" onClick={exitDeleteMode} className="gap-1 text-gray-500">
               <X className="w-4 h-4" />Отмена
@@ -463,22 +454,24 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
         <span className="flex items-center gap-1.5 rounded-full bg-blue-600 text-white px-3 py-1 text-xs font-medium">
           <span>Всего</span>
           <span className="font-bold">
-            {filtered.length}
-            {stageBase.length !== filtered.length && (
-              <span className="font-normal opacity-70"> из {stageBase.length}</span>
-            )}
+            {pending ? "…" : total}
           </span>
         </span>
       </div>
 
-      {loading && <div className="crm-panel p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /><p className="text-gray-500 mt-2">Загрузка из Supabase...</p></div>}
-      {error && <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700">Ошибка: {error}<button onClick={() => { setLoading(true); setError(null); fetchDeals(); }} className="ml-3 underline text-red-600 hover:text-red-800">Повторить</button></div>}
+      {pending && <div className="crm-panel p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /><p className="text-gray-500 mt-2">Загрузка из Supabase...</p></div>}
+      {!pending && error && <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700">Ошибка: {error}<button onClick={() => { setLoading(true); setError(null); fetchDeals(); }} className="ml-3 underline text-red-600 hover:text-red-800">Повторить</button></div>}
 
       {linkError && <p role="alert" className="mb-3 text-sm text-red-600">{linkError}</p>}
-      {!loading && !error && (
+      {!pending && !error && (
         <TableFrame footer={
             <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-card px-4 py-3 text-xs text-gray-600">
-            <span>Показано: {filtered.length} из {deals.length} сделок</span>
+            <span>На странице {filtered.length} из {total} сделок</span>
+            {pages > 1 && <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" disabled={page === 1} onClick={() => setCursor({ scope, page: page - 1 })}>Назад</Button>
+              {page} из {pages}
+              <Button variant="outline" size="sm" disabled={page === pages} onClick={() => setCursor({ scope, page: page + 1 })}>Далее</Button>
+            </div>}
             {(hasActiveFilters || filterRentalEndingSoon) && (
               <button onClick={resetAllFilters} className="text-blue-500 hover:text-blue-600">Сбросить всё</button>
             )}
@@ -487,7 +480,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
             <DataTable className="table-fixed min-w-[1040px] text-left [&_thead_th]:normal-case [&_thead_th]:text-xs [&_thead_th]:tracking-normal">
               <colgroup>
                 {deleteMode && <col className="w-10" />}
-                <col className="w-[23%]" />
+                <col className="w-36 md:w-[23%]" />
                 <col className="w-[23%]" />
                 <col className="w-[12%]" />
                 <col className="w-[13%]" />
@@ -496,12 +489,12 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                 <col className="w-12" />
               </colgroup>
               <thead><tr>
-                {deleteMode && <th scope="col" aria-label="Выбрать сделки" className="md:left-0 md:z-20 px-1">
+                {deleteMode && <th scope="col" aria-label="Выбрать сделки" className="left-0 z-20 px-1">
                   <button type="button" onClick={handleSelectAll} className="text-gray-500 hover:text-blue-600" aria-label={allVisibleSelected ? "Снять выделение" : "Выделить все"}>
                     {allVisibleSelected ? <CheckSquare className="size-4 text-blue-600" /> : <Square className="size-4" />}
                   </button>
                 </th>}
-                <th scope="col" className={clientSticky + " md:z-20"}>Клиент</th>
+                <th scope="col" className={clientSticky + " z-20"}>Клиент</th>
                 <th scope="col">Объект</th>
                 <th scope="col">Комиссия, ₸</th>
                 <th scope="col">Статус</th>
@@ -514,13 +507,14 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                   <tr>
                     <td colSpan={totalCols} className="px-6 py-16 text-center text-gray-400">
                       <p className="text-lg">{filterRentalEndingSoon ? "Нет аренд с ближайшим окончанием" : "Нет сделок"}</p>
-                      <p className="text-sm mt-1">{filterRentalEndingSoon || deals.length > 0 ? "Попробуйте изменить фильтры" : "Завершите сделку в карточке клиента"}</p>
-                      {(filterRentalEndingSoon || deals.length > 0) && <button onClick={resetAllFilters} className="mt-2 text-blue-500 hover:text-blue-600 text-sm">Сбросить фильтры</button>}
+                      <p className="text-sm mt-1">{filterRentalEndingSoon || hasActiveFilters ? "Попробуйте изменить фильтры" : "Завершите сделку в карточке клиента"}</p>
+                      {(filterRentalEndingSoon || hasActiveFilters) && <button onClick={resetAllFilters} className="mt-2 text-blue-500 hover:text-blue-600 text-sm">Сбросить фильтры</button>}
                     </td>
                   </tr>
                 )}
                 {filtered.map(d => {
                   const isSelected = selectedIds.has(d.id);
+                  const reported = dealReportingTime(d.completion_date, d.created_at);
                   const closed = isClosedDeal(d.completed);
                   const rent = d.category === "arenda" && closed ? rentalStatus(d, rentalDay) : null;
                   const statusLabel = rent ? RENTAL_STATUS_LABELS[rent] : closed ? "Завершена" : d.completed;
@@ -542,7 +536,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                     }
                   >
                     {deleteMode && (
-                      <td className={"md:sticky md:left-0 md:z-[5] px-1 group-hover:bg-inherit! " + (isSelected ? "bg-red-50" : "bg-card")}>
+                      <td className={"sticky left-0 z-[5] px-1 group-hover:bg-inherit! " + (isSelected ? "bg-red-50" : "bg-card")}>
                         <button
                           type="button" disabled={isClosedDeal(d.completed)} aria-label="Выделить сделку"
                           onPointerDown={e => e.stopPropagation()}
@@ -552,7 +546,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                         >{isSelected ? <CheckSquare className="size-4 text-red-500" /> : <Square className="size-4" />}</button>
                       </td>
                     )}
-                    <td className={"md:sticky md:z-[5] md:border-r md:border-gray-100 " + clientSticky + (isSelected ? " bg-red-50 group-hover:bg-red-100" : " bg-card group-hover:bg-gray-50")}>
+                    <td className={"sticky z-[5] md:border-r md:border-gray-100 " + clientSticky + (isSelected ? " bg-red-50 group-hover:bg-red-100" : " bg-card group-hover:bg-gray-50")}>
                       <div className="flex min-w-0 items-center gap-2">
                         <div className="min-w-0 flex-1 [&>div]:justify-start">
                           {deleteMode ? <TableContact name={d.name || d.client} phone={d.phone} /> : (
@@ -590,7 +584,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                     <td>
                       <p className="break-words text-sm font-medium text-gray-700" title={d.contract}>{d.contract || "—"}</p>
                       <p className="mt-1 text-xs tabular-nums text-gray-500">Обращение: {d.date ? formatDateOnly(d.date) : "—"}</p>
-                      <p className="mt-0.5 text-xs tabular-nums text-gray-500">{category === "arenda" ? "Оформлена" : "Завершена"}: {d.completion_date ? formatDateOnly(d.completion_date) : "—"}</p>
+                      <p className="mt-0.5 text-xs tabular-nums text-gray-500">{!Number.isFinite(dealReportingTime(d.completion_date, null)) ? "Создана" : category === "arenda" ? "Оформлена" : "Завершена"}: {Number.isFinite(reported) ? new Date(reported).toLocaleDateString("ru-RU", { timeZone: "Asia/Almaty" }) : "—"}</p>
                     </td>
                     <td><TableBroker name={d.broker} /></td>
                     <td className="text-center" onClick={e => e.stopPropagation()}>
@@ -636,16 +630,17 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
           onEdit={canManage ? d => { closeViewDeal(); setEditDeal({ ...d }); } : undefined}
           onAssign={() => setShowTask(true)}
           onComplete={d => setCompleteDealTarget(d)}
-          onRentalSaved={dates => setDeals(rows => rows.map(deal => deal.id === viewDeal.id ? { ...deal, ...dates } : deal))}
+          onRentalSaved={() => fetchDeals()}
         />
       )}
       {/* ====== OLD VIEW BODY REMOVED (see DealViewModal) ====== */}
 
       <ConfirmDialog
-        open={confirmDelete}
+        open={confirmDelete && visibleIds.length > 0}
         title="Удаление сделок"
-        message={`Удалить ${selectedIds.size} ${selectedIds.size === 1 ? "сделку" : "сделок"}?`}
-        hint="Действие необратимо."
+        message={`Удалить ${visibleIds.length} ${visibleIds.length === 1 ? "сделку" : "сделок"}?`}
+        hint={deletable.filter(row => selectedIds.has(row.id)).slice(0, 3).map(row => row.name || row.client || "№" + row.id).join(", ")
+          + (visibleIds.length > 3 ? " и ещё " + (visibleIds.length - 3) : "") + ". Действие необратимо."}
         confirmLabel="Удалить"
         cancelLabel="Отмена"
         onConfirm={handleBulkDelete}

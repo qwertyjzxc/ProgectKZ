@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase/service";
 import { requireAdmin, requireUser, forbidden } from "@/lib/route-auth";
 import { canAccessRecord } from "@/lib/crm-access";
+import { acceptsMatches } from "@/lib/client-status";
 import { logActivity } from "@/lib/activity";
 import { countStatuses, type ClientObjectItem, type ClientObjectSource } from "@/lib/client-objects";
 import { OWN_KRISHA_PROFILE_ID } from "@/lib/krisha-filters";
@@ -177,8 +178,12 @@ export async function POST(request: NextRequest) {
     if (!await canAccessRecord(gate.supabase, clientTable, clientId)) return forbidden();
 
     // Клиент должен существовать — иначе в подборке повиснет ссылка в никуда
-    const { data: client } = await serviceClient.from(clientTable).select("id,name").eq("id", clientId).limit(1);
+    const { data: client, error: clientError } = await serviceClient.from(clientTable).select("id,name,archived_at,completed").eq("id", clientId).limit(1);
+    if (clientError) return NextResponse.json({ error: "Не удалось проверить статус клиента" }, { status: 500 });
     if (!client?.[0]) return NextResponse.json({ error: "Клиент не найден" }, { status: 404 });
+    if (client[0].archived_at || !acceptsMatches(client[0].completed)) {
+      return NextResponse.json({ error: "Подбор доступен только для клиентов в работе" }, { status: 409 });
+    }
     const clientName = str(client[0].name);
 
     const who = await actorProfile(gate.user.id);

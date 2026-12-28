@@ -17,6 +17,15 @@ export const PAUSED_STATUS = "Приостановлен";
 export const CLOSED_LOST_STATUS = "Закрыт без сделки";
 export const DEAL_DONE_STATUS = "Сделка завершена";
 
+export const INACTIVE_MATCH_STATUSES = [
+  DEAL_DONE_STATUS, CLOSED_LOST_STATUS, PAUSED_STATUS, "Заморожен",
+  "Завершено", "Заморожено", "Отказ", "Закрыт", "Завершена",
+];
+
+export function acceptsMatches(status?: string | null) {
+  return !INACTIVE_MATCH_STATUSES.includes(status?.trim() ?? "");
+}
+
 export const PAUSE_REASONS = [
   "Отложил покупку/аренду",
   "Ждёт продажи своей недвижимости",

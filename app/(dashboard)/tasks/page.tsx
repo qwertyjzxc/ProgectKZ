@@ -1,6 +1,5 @@
 "use client";
 import { useListState, useListScroll } from "@/lib/list-memory";
-import { useDeferredValue } from "react";
 import { almatyDayBounds, dueDateLabel, dueTime, parseDueMs } from "@/lib/almaty";
 import { listPages } from "@/lib/list-pages";
 
@@ -41,6 +40,16 @@ interface Task extends TaskReference {
   assignee_ids: number[];
   completed_at: string | null;
   created_at: string;
+}
+
+const PAGE_SIZE = 80;
+interface PageStats {
+  total: number;
+  found: number;
+  counts: Record<string, number>;
+}
+interface PageResponse extends PageStats {
+  rows: { id: number; version: string; item: Task | null }[];
 }
 
 type TaskFormData = NewTaskData;
@@ -152,10 +161,9 @@ function TasksContent() {
   const [showFilters, setShowFilters] = useListState("tasks.showFilters", false);
   const [showCompleted, setShowCompleted] = useListState("tasks.showCompleted", false);
 
-  // Режим удаления
-  const [visibleCount, setVisibleCount] = useListState("tasks.limit", 80);
-  const scrollRef = useListScroll("tasks.scroll", !loading);
-  const deferredQuery = useDeferredValue(searchQuery);
+  const [stats, setStats] = useState<PageStats | null>(null);
+  const [loadedKey, setLoadedKey] = useState("");
+  const versions = useRef(new Map<number, { version: string; item: Task }>());
 
   const [deleteMode, setDeleteMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -192,7 +200,13 @@ function TasksContent() {
   useEffect(() => {
     const up = () => { dragRef.current = false; };
     window.addEventListener("pointerup", up);
-    return () => window.removeEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("blur", up);
+    return () => {
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("blur", up);
+    };
   }, []);
 
   const toggleSelect = useCallback((id: number) => {
@@ -211,7 +225,7 @@ function TasksContent() {
   };
 
   const handleRowPointerDown = (e: React.PointerEvent, id: number) => {
-    if (!deleteMode || e.button !== 0) return;
+    if (!deleteMode || e.pointerType !== "mouse" || e.button !== 0) return;
     e.preventDefault();
     dragRef.current = true;
     toggleSelect(id);
@@ -233,6 +247,38 @@ function TasksContent() {
     return m;
   }, [allProfiles]);
 
+  const selectedStatus = filterStatus || (showCompleted ? "Завершено" : "");
+  const params = new URLSearchParams(contextQuery);
+  params.set("page", "1");
+  if (searchQuery) {
+    params.set("q", searchQuery);
+    for (const profile of allProfiles) {
+      if (profileName(profile).toLowerCase().includes(searchQuery.toLowerCase())) params.append("match", String(profile.id));
+    }
+  }
+  if (filterPriority) params.set("priority", filterPriority);
+  if (filterContext) params.set("kind", filterContext);
+  if (selectedStatus) params.set("status", selectedStatus);
+  if (filterDueDate) params.set("due", filterDueDate);
+  if (filterCreatedFrom) params.set("from", filterCreatedFrom);
+  if (filterCreatedTo) params.set("to", filterCreatedTo);
+  if (showMineOnly && currentProfile) params.set("mine", String(currentProfile.id));
+  for (const id of filterAssignees) params.append("assignee", String(id));
+  const filtersKey = params.toString();
+  const [position, setPosition] = useListState("tasks.page", { filtersKey, offset: 0 });
+  const offset = position.filtersKey === filtersKey ? position.offset : 0;
+  if (position.filtersKey !== filtersKey) setPosition({ filtersKey, offset: 0 });
+  const queryKey = filtersKey + "&offset=" + offset;
+  const [selectionKey, setSelectionKey] = useState(queryKey);
+  if (selectionKey !== queryKey) {
+    setSelectionKey(queryKey);
+    setSelectedIds(new Set());
+    setConfirmDelete(false);
+    setDeleteTask(null);
+  }
+  const busy = loading || (loadedKey !== queryKey && !error);
+  const scrollRef = useListScroll("tasks.scroll", !busy && loadedKey === queryKey);
+
   const taskRequest = useRef<AbortController | null>(null);
   const changing = useRef(new Set<number>());
   const fetchTasks = useCallback(() => {
@@ -240,9 +286,36 @@ function TasksContent() {
     const controller = new AbortController();
     taskRequest.current = controller;
     const { signal } = controller;
-    return listPages<Task>("/api/tasks" + contextQuery, signal)
-      .then(data => {
+    const known = versions.current;
+    const headers = new Headers();
+    if (known.size) headers.set("X-Task-Versions", Array.from(known, ([id, row]) => id + ":" + row.version).join(","));
+    return fetch("/api/tasks?" + queryKey, { signal, headers })
+      .then(async response => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload?.error || "Не удалось загрузить список");
+        // До применения миграции фильтруем все доступные страницы по старой схеме.
+        const legacy = payload.legacy ? await listPages<Task>("/api/tasks", signal) : null;
         if (signal.aborted) return;
+        const next = new Map<number, { version: string; item: Task }>();
+        const page = payload as PageResponse;
+        if (!legacy && offset && offset >= page.found) {
+          setPosition({ filtersKey, offset: Math.max(0, Math.ceil(page.found / PAGE_SIZE) - 1) * PAGE_SIZE });
+          return;
+        }
+        const contextParams = new URLSearchParams(contextQuery);
+        const data = legacy?.filter(task => {
+          if (!contextQuery) return true;
+          const ref = taskContextOf(task);
+          return !!ref && ref.table === contextParams.get("entity_table") && ref.id === contextParams.get("entity_id");
+        }) ?? page.rows.map(row => {
+          const item = row.item ?? known.get(row.id)?.item;
+          if (!item) throw new Error("Список изменился. Обновите страницу.");
+          next.set(row.id, { version: row.version, item });
+          return item;
+        });
+        versions.current = next;
+        setStats(legacy ? null : { total: page.total, found: page.found, counts: page.counts });
+        setLoadedKey(queryKey);
         const pending = new Set(changing.current);
         setTasks(previous => {
           if (!pending.size) return data;
@@ -253,26 +326,31 @@ function TasksContent() {
       })
       .catch(err => { if (!signal.aborted) setError(err instanceof Error ? err.message : "Ошибка загрузки"); })
       .finally(() => { if (!signal.aborted) setLoading(false); });
-  }, [contextQuery]);
+  }, [contextQuery, filtersKey, offset, queryKey, setPosition]);
 
+  const refresh = useRef(fetchTasks);
   useEffect(() => {
+    refresh.current = fetchTasks;
     const refreshVisible = () => { if (!document.hidden) void fetchTasks(); };
-    void fetchTasks();
+    const delay = setTimeout(fetchTasks, searchQuery ? 250 : 0);
     const timer = setInterval(refreshVisible, 60000);
     document.addEventListener("visibilitychange", refreshVisible);
     window.addEventListener("crm-task-created", refreshVisible);
     return () => {
+      clearTimeout(delay);
       document.removeEventListener("visibilitychange", refreshVisible);
       window.removeEventListener("crm-task-created", refreshVisible);
       clearInterval(timer);
       taskRequest.current?.abort();
     };
-  }, [fetchTasks]);
+  }, [fetchTasks, searchQuery]);
 
   const filtered = useMemo(() => {
+    if (loadedKey !== queryKey) return [];
+    if (stats) return tasks;
     let result = tasks;
-    if (deferredQuery) {
-      const q = deferredQuery.toLowerCase();
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
       result = result.filter(t =>
         t.title?.toLowerCase().includes(q) ||
         t.client?.toLowerCase().includes(q) ||
@@ -328,7 +406,7 @@ function TasksContent() {
       result = result.filter(t => !isInactiveTask(t.status));
     }
     return result;
-  }, [tasks, deferredQuery, filterPriority, filterStatus, filterContext, filterAssignees, profileMap, showCompleted, filterDueDate, filterCreatedFrom, filterCreatedTo, showMineOnly, currentProfile]);
+  }, [loadedKey, queryKey, stats, tasks, searchQuery, filterPriority, filterStatus, filterContext, filterAssignees, profileMap, showCompleted, filterDueDate, filterCreatedFrom, filterCreatedTo, showMineOnly, currentProfile]);
 
   const [confirmComplete, setConfirmComplete] = useState<{ id: number; currentStatus: string } | null>(null);
 
@@ -359,7 +437,7 @@ function TasksContent() {
       setActionError(err instanceof Error ? err.message : "Не удалось изменить статус задачи");
     } finally {
       changing.current.delete(id);
-      taskRequest.current?.abort();
+      void refresh.current();
     }
   };
 
@@ -367,10 +445,8 @@ function TasksContent() {
     const res = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t) });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Не удалось создать задачу");
-    if (!context || (t.entity_id === context.id && t.entity_table === context.table)) {
-      setTasks(rows => [data, ...rows.filter(row => row.id !== data.id)]);
-    }
-    fetchTasks();
+    if (offset) setPosition({ filtersKey, offset: 0 });
+    else void fetchTasks();
   };
 
   const handleEdit = async (t: EditableTask) => {
@@ -387,14 +463,24 @@ function TasksContent() {
   const handleDelete = async (id: number) => {
     try {
       const res = await fetch("/api/tasks/" + id, { method: "DELETE" });
-      if (res.ok) { taskRequest.current?.abort(); setTasks(prev => prev.filter(t => t.id !== id)); }
+      if (res.ok) { setTasks(prev => prev.filter(t => t.id !== id)); void refresh.current(); }
       else setActionError("Не удалось удалить задачу");
     } catch {
       setActionError("Не удалось удалить задачу");
     }
   };
 
-  const visibleRows = filtered.slice(0, visibleCount);
+  const found = stats?.found ?? filtered.length;
+  const total = stats?.total ?? tasks.length;
+  const visibleRows = stats ? filtered : filtered.slice(offset, offset + PAGE_SIZE);
+  if (!stats && loadedKey === queryKey && offset && offset >= found) {
+    setPosition({ filtersKey, offset: Math.max(0, Math.ceil(found / PAGE_SIZE) - 1) * PAGE_SIZE });
+  }
+  const selectedRows = visibleRows.filter(task => selectedIds.has(task.id));
+  if (selectedRows.length !== selectedIds.size) {
+    setSelectedIds(new Set(selectedRows.map(task => task.id)));
+    setConfirmDelete(false);
+  }
   const allVisibleSelected = visibleRows.length > 0 && visibleRows.every(t => selectedIds.has(t.id));
   const handleSelectAll = () => {
     setSelectedIds(prev => {
@@ -406,14 +492,15 @@ function TasksContent() {
   };
 
   const handleBulkDelete = async () => {
-    if (selectedIds.size === 0) return;
+    if (!selectedRows.length || selectedRows.length !== selectedIds.size || deleting) return;
     setDeleting(true);
     try {
-      const res = await fetch("/api/tasks", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [...selectedIds] }) });
+      const res = await fetch("/api/tasks", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: selectedRows.map(task => task.id) }) });
       if (res.ok) {
         taskRequest.current?.abort();
         setTasks(prev => prev.filter(t => !selectedIds.has(t.id)));
         exitDeleteMode();
+        void refresh.current();
       } else {
         setActionError("Не удалось удалить задачи");
       }
@@ -425,14 +512,13 @@ function TasksContent() {
     }
   };
 
-  const overdueCount = tasks.filter(isTaskOverdue).length;
-  const activeCount = tasks.filter(t => !isInactiveTask(t.status)).length;
+  const overdueCount = stats?.counts["Просрочено"] ?? tasks.filter(isTaskOverdue).length;
+  const activeCount = stats?.counts[""] ?? tasks.filter(t => !isInactiveTask(t.status)).length;
   const statusOptions = [
     { value: "", label: "Активные задачи", count: activeCount },
     { value: "Просрочено", label: "Просрочено", count: overdueCount },
-    ...TASK_STATUSES.map(status => ({ value: status, label: status, count: tasks.filter(t => t.status === status).length })),
+    ...TASK_STATUSES.map(status => ({ value: status, label: status, count: stats?.counts[status] ?? tasks.filter(t => t.status === status).length })),
   ];
-  const selectedStatus = filterStatus || (showCompleted ? "Завершено" : "");
   const currentStatus = statusOptions.find(option => option.value === selectedStatus) ?? statusOptions[0];
 
   const selectStatus = (status: string) => {
@@ -442,8 +528,18 @@ function TasksContent() {
   const openEditTask = (task: Task) => setEditTask(task);
   const hasAdvancedFilters = !!(filterPriority || filterContext || filterAssignees.length || filterDueDate || filterCreatedFrom || filterCreatedTo);
 
-  const hasFilters = !!(searchQuery || filterPriority || filterStatus || filterContext || filterAssignees.length> 0 || filterDueDate || filterCreatedFrom || filterCreatedTo || showMineOnly);
-  const resetFilters = () => { setSearchQuery(""); setFilterPriority(""); setFilterStatus(""); setFilterContext(""); setFilterAssignees([]); setFilterDueDate(""); setFilterCreatedFrom(""); setFilterCreatedTo(""); setShowMineOnly(false); };
+  const dueLabels: Record<string, string> = { today: "Сегодня", tomorrow: "Завтра", "this-week": "На этой неделе", "no-date": "Без срока" };
+  const chips = [
+    { label: searchQuery && "Поиск «" + searchQuery + "»", remove: () => setSearchQuery("") },
+    { label: filterPriority, remove: () => setFilterPriority("") },
+    { label: filterContext, remove: () => setFilterContext("") },
+    { label: dueLabels[filterDueDate], remove: () => setFilterDueDate("") },
+    { label: filterCreatedFrom && "Создана с " + formatDisplay(filterCreatedFrom), remove: () => setFilterCreatedFrom("") },
+    { label: filterCreatedTo && "Создана до " + formatDisplay(filterCreatedTo), remove: () => setFilterCreatedTo("") },
+    ...filterAssignees.map(id => ({ label: profileName(profileMap.get(id)) || "Сотрудник №" + id, remove: () => setFilterAssignees(ids => ids.filter(value => value !== id)) })),
+  ].filter(chip => chip.label);
+  const hasFilters = !!(showCompleted || searchQuery || filterPriority || filterStatus || filterContext || filterAssignees.length> 0 || filterDueDate || filterCreatedFrom || filterCreatedTo || showMineOnly);
+  const resetFilters = () => { setShowCompleted(false); setSearchQuery(""); setFilterPriority(""); setFilterStatus(""); setFilterContext(""); setFilterAssignees([]); setFilterDueDate(""); setFilterCreatedFrom(""); setFilterCreatedTo(""); setShowMineOnly(false); };
 
   return (
     <div>
@@ -513,10 +609,27 @@ function TasksContent() {
         )}
       </div>
 
+      {hasFilters && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+          {chips.map(({ label, remove }, index) => (
+            <button key={label + index} onClick={remove} className="inline-flex max-w-full items-center gap-1 rounded-md bg-blue-50 px-2 py-1 text-blue-700 [overflow-wrap:anywhere]" aria-label={"Убрать фильтр " + label}>
+              {label}<X className="size-3" />
+            </button>
+          ))}
+          <button onClick={resetFilters} className="text-blue-600 hover:underline">Сбросить всё</button>
+        </div>
+      )}
       {deleteMode && (
         <div className="mb-4 flex items-center gap-2 text-xs text-gray-500 bg-blue-50/60 border border-blue-100 rounded-lg px-3 py-2">
           <CheckSquare className="w-4 h-4 text-blue-500 shrink-0" />
-          Выберите задачи флажками в последнем столбце таблицы, затем нажмите «Удалить».
+          <div>
+            Выберите задачи флажками. При смене страницы или фильтров выделение сбросится.
+            {visibleRows.length > 0 && (
+              <button onClick={handleSelectAll} className="block font-medium text-blue-700 md:hidden">
+                {allVisibleSelected ? "Снять выделение" : "Выбрать всю страницу"}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -556,21 +669,19 @@ function TasksContent() {
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Создана</span>
-            <div className="flex items-center gap-2">
-              <DatePicker aria-label="Дата создания от" value={filterCreatedFrom} onChange={setFilterCreatedFrom} className="w-40 h-8" />
+            <div className="flex flex-wrap items-center gap-2">
+              <DatePicker aria-label="Дата создания от" value={filterCreatedFrom} onChange={setFilterCreatedFrom} className="w-36 h-8" />
               <span className="text-xs text-gray-400">—</span>
-              <DatePicker aria-label="Дата создания до" value={filterCreatedTo} onChange={setFilterCreatedTo} className="w-40 h-8" />
+              <DatePicker aria-label="Дата создания до" value={filterCreatedTo} onChange={setFilterCreatedTo} className="w-36 h-8" />
             </div>
           </div>
-          {hasFilters && (
-            <button onClick={resetFilters} className="text-xs text-gray-400 hover:text-red-500 flex items-center gap-1"><X className="w-3 h-3" />Сбросить фильтры</button>
-          )}
+
         </div>
       )}
 
 
 
-      {loading && <div className="crm-panel p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /><p className="text-gray-500 mt-2">Загрузка задач...</p></div>}
+      {busy && <div className="crm-panel p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" /><p className="text-gray-500 mt-2">Загрузка задач...</p></div>}
       {error && <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700">Ошибка: {error}<button onClick={() => { setLoading(!tasks.length); setError(null); void fetchTasks(); }} className="ml-3 underline text-red-600 hover:text-red-800">Повторить</button></div>}
       {actionError && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4 text-sm text-red-700 flex items-center justify-between">
@@ -580,14 +691,20 @@ function TasksContent() {
       )}
 
       {linkError && <p role="alert" className="mb-3 text-sm text-red-600">{linkError}</p>}
-      {!loading && (!error || tasks.length > 0) && (
+      {!busy && loadedKey === queryKey && (
         <TableFrame scrollRef={scrollRef} scrollClassName="max-h-[calc(100dvh-215px)]" footer={
-            <div className="border-t bg-card px-4 py-3 text-xs text-gray-600">
-            Найдено: {filtered.length} из {tasks.length} задач
-            {hasFilters && <button onClick={resetFilters} className="ml-3 text-blue-500 hover:text-blue-600">Сбросить всё</button>}
-          </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-card px-4 py-3 text-xs text-gray-600">
+              <span>Найдено: {found} из {total} задач</span>
+              {found > PAGE_SIZE && (
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="outline" disabled={!offset} onClick={() => setPosition({ filtersKey, offset: offset - PAGE_SIZE })}>Назад</Button>
+                  <span>{offset + 1}–{offset + visibleRows.length} из {found}</span>
+                  <Button size="sm" variant="outline" disabled={offset + PAGE_SIZE >= found} onClick={() => setPosition({ filtersKey, offset: offset + PAGE_SIZE })}>Далее</Button>
+                </div>
+              )}
+            </div>
           }>
-          <DataTable className="table-fixed min-w-[780px] text-left [&_thead_th]:text-xs [&_thead_th]:normal-case [&_thead_th]:tracking-normal">
+          <DataTable className="max-md:block max-md:[&_tbody]:block max-md:[&_colgroup]:hidden max-md:[&_thead]:hidden md:table-fixed md:min-w-[780px] text-left [&_thead_th]:text-xs [&_thead_th]:normal-case [&_thead_th]:tracking-normal">
             <colgroup>
               <col className="w-12" />
               <col />
@@ -619,8 +736,8 @@ function TasksContent() {
                 <tr>
                   <td colSpan={7} className="px-6 py-16 text-center text-gray-400">
                     <p className="text-lg">Нет задач</p>
-                    <p className="text-sm mt-1">{tasks.length === 0 ? "Нажмите «Новая задача»" : "Попробуйте изменить фильтры"}</p>
-                    {tasks.length> 0 && <button onClick={resetFilters} className="mt-2 text-blue-500 hover:text-blue-600 text-sm">Сбросить фильтры</button>}
+                    <p className="text-sm mt-1">{!hasFilters ? "Нажмите «Новая задача»" : "Попробуйте изменить фильтры"}</p>
+                    {hasFilters && <button onClick={resetFilters} className="mt-2 text-blue-500 hover:text-blue-600 text-sm">Сбросить фильтры</button>}
                   </td>
                 </tr>
               )}
@@ -637,10 +754,10 @@ function TasksContent() {
                         className={
                           (deleteMode ? "cursor-pointer " : "") +
                           (selectedIds.has(t.id) ? "bg-red-50 hover:bg-red-100 " : deleteMode ? "hover:bg-red-50 " : "hover:bg-gray-50 ") +
-                          "group"
+                          "group max-md:relative max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:p-3 max-md:[&>td]:p-0 max-md:[&>td]:max-w-full max-md:[&>td]:[overflow-wrap:anywhere]"
                         }
 >
-                        <td className="px-2">
+                        <td className="px-2 max-md:absolute max-md:left-2 max-md:top-2">
                           {!deleteMode && (
                             <button
                               onClick={() => toggleStatus(t.id, t.status)}
@@ -655,7 +772,7 @@ function TasksContent() {
                             </button>
                           )}
                         </td>
-                        <td className="text-left min-w-0">
+                        <td className="text-left min-w-0 max-md:mx-9 max-md:w-[calc(100%-4.5rem)] max-md:min-h-7">
                           <button type="button" disabled={deleteMode} onClick={() => openEditTask(t)} className={"max-w-full break-words text-left text-sm font-semibold leading-5 outline-none hover:text-blue-600 focus-visible:underline disabled:pointer-events-none " + (t.status === "Завершено" ? "text-gray-400 line-through" : "text-gray-900")}>{t.title}</button>
                           {t.description && (
                             <p className={"text-xs mt-0.5 " + (t.status === "Завершено" ? "text-gray-300" : "text-gray-500")}>{t.description}</p>
@@ -685,7 +802,7 @@ function TasksContent() {
                             <Badge className={"h-auto min-h-6 max-w-full justify-start whitespace-normal rounded-md px-2 py-1 text-xs " + (statusColors[displayStatus] || "bg-gray-100 text-gray-600")}><span className="size-1.5 shrink-0 rounded-full bg-current" />{displayStatus || "Без статуса"}</Badge>
                           </div>
                         </td>
-                        <td className="px-2">
+                        <td className="px-2 max-md:absolute max-md:right-2 max-md:top-2">
                           {deleteMode ? (
                             <button
                               onPointerDown={e => e.stopPropagation()}
@@ -716,13 +833,6 @@ function TasksContent() {
         </TableFrame>
       )}
 
-      {!loading && visibleCount < filtered.length && (
-        <div className="flex justify-center py-3">
-          <Button variant="outline" onClick={() => setVisibleCount(count => count + 80)}>
-            Показать ещё ({visibleRows.length} из {filtered.length})
-          </Button>
-        </div>
-      )}
       {showAdd && <AddTaskModalDyn onClose={() => setShowAdd(false)} onAdd={handleAdd} />}
       {editTask && <EditTaskModalDyn task={editTask} onClose={() => { setEditTask(null); clearViewParam(); }} onSave={handleEdit} />}
 
@@ -733,7 +843,10 @@ function TasksContent() {
         open={confirmDelete}
         title="Удаление задач"
         message={`Удалить ${selectedIds.size} ${selectedIds.size === 1 ? "задачу" : selectedIds.size < 5 ? "задачи" : "задач"}?`}
-        hint="Действие необратимо."
+        hint={selectedRows.slice(0, 3).map(task => {
+          const title = task.title?.trim() || "Задача №" + task.id;
+          return title.length > 36 ? title.slice(0, 35) + "…" : title;
+        }).join(", ") + (selectedRows.length > 3 ? " и ещё " + (selectedRows.length - 3) : "") + ". Действие необратимо."}
         confirmLabel="Удалить"
         cancelLabel="Отмена"
         onConfirm={handleBulkDelete}

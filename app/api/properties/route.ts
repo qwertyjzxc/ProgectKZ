@@ -5,6 +5,7 @@ import { serviceClient } from "@/lib/supabase/service";
 import { crmRole } from "@/lib/crm-access";
 import { propertyDetails } from "@/lib/property-details";
 import { propertyDisplayTitle } from "@/lib/property-title";
+import { propertyCatalogue, propertyOptions } from "@/lib/property-catalogue";
 import { assertAttachmentLinks } from "@/lib/attachment-access";
 import { notifyAll, getActorUserId } from "@/lib/notify";
 import { propertyListLink } from "@/lib/notify-links";
@@ -23,7 +24,20 @@ export async function GET(request: NextRequest) {
   const limit = Math.min(1000, Math.max(1, parseInt(request.nextUrl.searchParams.get("limit") || "1000", 10) || 1000));
   const offset = Number(request.nextUrl.searchParams.get("offset") || 0);
   if (!Number.isSafeInteger(offset) || offset < 0) return NextResponse.json({ error: "Неверная страница" }, { status: 400 });
-  let query = supabase.from("properties").select("*", offset ? {} : { count: "exact" });
+  const params = request.nextUrl.searchParams;
+  if (!id && params.get("catalogue") === "options") {
+    try {
+      const [cities, buildings] = await Promise.all([
+        propertyOptions(supabase, "city"), propertyOptions(supabase, "building_type"),
+      ]);
+      return NextResponse.json({ cities, buildings });
+    } catch {
+      return NextResponse.json({ error: "Не удалось загрузить варианты фильтров" }, { status: 500 });
+    }
+  }
+  let query = !id && params.get("catalogue") === "1"
+    ? propertyCatalogue(supabase, params)
+    : supabase.from("properties").select("*", offset ? {} : { count: "exact" });
   if (id !== null) query = query.eq("id", id);
   const { data, error, count } = await query.order("created_at", { ascending: false }).order("id").range(offset, offset + limit - 1);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

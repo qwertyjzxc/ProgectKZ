@@ -32,7 +32,15 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ unread: count || 0 });
   }
 
-  let query = supabase.from("notifications").select("*").order("created_at", { ascending: false }).limit(fetchAll ? 500 : 20);
+  const paged = searchParams.has("page");
+  const page = Number(searchParams.get("page") || 1);
+  if (paged && (!profileId || !Number.isSafeInteger(page) || page < 1 || page > 10000000)) {
+    return NextResponse.json({ error: "Неверная страница или профиль" }, { status: 400 });
+  }
+  const size = paged ? 50 : fetchAll ? 500 : 20;
+  const start = (page - 1) * size;
+  let query = supabase.from("notifications").select("*", paged ? { count: "exact" } : {})
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).range(start, start + size - 1);
   if (profileId) {
     if (!owned.has(Number(profileId))) return forbidden();
     query = query.eq("profile_id", profileId);
@@ -42,6 +50,15 @@ export async function GET(request: NextRequest) {
     query = query.in("profile_id", [...owned]);
   }
 
+  if (paged && profileId) {
+    const [rows, unread] = await Promise.all([
+      query,
+      supabase.from("notifications").select("id", { count: "exact", head: true })
+        .eq("profile_id", profileId).eq("is_read", false),
+    ]);
+    if (rows.error || unread.error) return NextResponse.json({ error: "Не удалось загрузить уведомления" }, { status: 500 });
+    return NextResponse.json({ rows: rows.data, total: rows.count, unread: unread.count, size });
+  }
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);

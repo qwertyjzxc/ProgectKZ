@@ -10,6 +10,13 @@ export function ListMemory({ children }: { children: ReactNode }) {
   return <Memory.Provider value={values}>{children}</Memory.Provider>;
 }
 
+// Scoped to the dashboard so drafts are released on logout.
+export function useDraftMemory() {
+  const memory = useContext(Memory);
+  const [local] = useState(() => new Map<string, unknown>());
+  return memory ?? local;
+}
+
 export function useListState<T>(key: string, initial: T) {
   const memory = useContext(Memory);
   const [value, setValue] = useState<T>(() => memory?.has(key) ? memory.get(key) as T : initial);
