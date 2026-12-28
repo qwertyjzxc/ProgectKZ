@@ -937,14 +937,14 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                     ) : EMPTY}
                   </td>
                   <td className="max-md:col-span-full" onClick={e => e.stopPropagation()}>
-                    <div className="flex flex-col items-start gap-1">
+                    <div className="@container flex flex-col items-start gap-1">
                       {c.completed ? (
                         (() => {
                           const p = STATUS_PILLS[activeClientStatus(c.completed)] || STATUS_PILL_DEFAULT;
                           return (
-                            <span className={"inline-flex max-w-full items-start gap-1.5 rounded-md px-2 py-1 text-xs leading-snug font-medium " + p.pill}>
-                              <span aria-hidden="true" className={"mt-[5px] size-1.5 shrink-0 rounded-full " + p.dot} />
-                              <span className="break-words">{activeClientStatus(c.completed)}</span>
+                            <span className={"flex w-full max-w-40 min-h-10 @[150px]:min-h-7 items-center gap-1.5 rounded-md px-2 py-1 text-xs leading-4 font-medium " + p.pill}>
+                              <span aria-hidden="true" className={"size-1.5 shrink-0 rounded-full " + p.dot} />
+                              <span className="min-w-0 break-words">{activeClientStatus(c.completed)}</span>
                             </span>
                           );
                         })()
