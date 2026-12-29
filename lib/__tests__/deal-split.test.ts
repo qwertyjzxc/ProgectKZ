@@ -39,6 +39,28 @@ describe("совместная сделка: проверка ввода", () =>
     expect(validateParticipants([p("А", 60), p("Б", 40)])).toBeNull();
   });
 
+  it("не принимает одну долю, повторный профиль и незаполненную строку", () => {
+    const first = { ...p("А", 40), profile_id: 7 };
+    expect(validateParticipants([first])).toMatch(/двух/);
+    expect(validateParticipants([first, { ...first, name: "Б" }])).toMatch(/дважды/);
+    const input = [first, p("Б", 40), p("", 0)];
+    expect(validateParticipants(cleanParticipants(input), input)).toMatch(/строки/);
+    expect(validateParticipants([first, { ...first, profile_id: 8 }])).toBeNull();
+  });
+
+  it("не зачисляет долю при ошибке в записи процента", () => {
+    const raw = [{ ...p("А", 0), percent: "20,5,5" }, p("Б", 40)];
+    expect(validateParticipants(cleanParticipants(raw), raw)).toMatch(/процент/);
+  });
+
+  it("сохраняет связь долей с профилями при изменении комиссии", () => {
+    const rows = [{ ...p("А", 37.5), profile_id: 7 }, { ...p("Б", 42.5), profile_id: 8 }];
+    const saved = parseSplit(computeSplit(100000, rows))!;
+    const changed = computeSplit(200000, saved.participants);
+    expect(changed.participants.map(r => [r.profile_id, r.amount])).toEqual([[7, 75000], [8, 85000]]);
+    expect(changed.company_amount).toBe(40000);
+  });
+
   it("очистка: убирает пустые имена, понимает запятую в проценте", () => {
     const rows = cleanParticipants([{ name: "  Артур ", percent: "12,5" }, { name: "  ", percent: 10 }, null, { name: "Партнёр", kind: "external", percent: 5 }]);
     expect(rows).toEqual([

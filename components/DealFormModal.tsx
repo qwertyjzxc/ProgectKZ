@@ -1,5 +1,6 @@
 "use client";
 
+import { useExistingDealSplit } from "@/components/DealSplitEditor";
 import ContractNumberField, { useContractNumber } from "@/components/ContractNumberField";
 import DatePicker from "@/components/DatePicker";
 import { Select, SelectOption } from "@/components/ui/select";
@@ -44,6 +45,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
   const dismiss = () => { if (!saving && !docUploading) onClose(); };
   useEscapeKey(dismiss);
   const submitRef = useRef(false);
+  const split = useExistingDealSplit(deal, dealType, broker, commission, saving, setSaveError);
 
   const handleDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -71,19 +73,21 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
     e.preventDefault();
     // Двойной клик кнопки или Enter+клик раньше слали два POST/PUT на сервер —
     // в БД появлялась дублирующая сделка (и две записи в журнале/уведомлениях).
-    if (submitRef.current || contractField.busy || docUploading) return;
+    if (split.loading || submitRef.current || contractField.busy || docUploading) return;
     if (isClosedDeal(deal.completed)) {
       if (!amount.trim() || !(Number(amount) > 0)) return setSaveError("Укажите положительную сумму сделки");
       if (!commission.trim() || !(Number(commission) >= 0)) return setSaveError("Укажите комиссию или введите 0");
       if (!completionDate) return setSaveError("Укажите дату оформления сделки");
     }
     setSaveError("");
+    if (split.error) return setSaveError(split.error);
     submitRef.current = true;
     setSaving(true);
     try {
       await onSave({
         name, phone, contract: contractField.value, contractAuto: contractField.automatic, contract_kind: contractKind, amount: Number(amount) || 0,
         commission: Number(commission) || 0, expenses: expenses.trim() === "" ? null : Number(expenses),
+        ...split.patch,
         payment, notes, broker, completion_date: completionDate, dealType,
         documents: JSON.stringify(documents),
       });
@@ -128,6 +132,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
             </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Дата завершения</label><DatePicker aria-label="Дата завершения сделки" value={completionDate} onChange={setCompletionDate} /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Брокер</label><Input value={broker} onChange={e => setBroker(e.target.value)} placeholder="Имя брокера" className="text-sm" /></div>
+            {split.field}
             <div className="min-w-0 sm:col-span-1 lg:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Документы</label>
               <div className="border-2 border-dashed border-gray-200 rounded-lg p-3 space-y-2">
@@ -155,7 +160,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
           <div className="sticky bottom-0 z-10 -mx-3 sm:-mx-5 -mb-3 sm:-mb-5 flex flex-wrap justify-end gap-2 border-t bg-card p-3 sm:px-5">
             {saveError && <p role="alert" className="mr-auto text-sm text-red-600">{saveError}</p>}
             <Button variant="outline" type="button" onClick={dismiss} disabled={saving || docUploading} size="sm">Отмена</Button>
-            <Button type="submit" variant="blue" disabled={saving || contractField.busy || docUploading}>{saving && <Loader2 className="w-4 h-4 animate-spin inline mr-1" />}Сохранить</Button>
+            <Button type="submit" variant="blue" disabled={split.loading || saving || contractField.busy || docUploading}>{saving && <Loader2 className="w-4 h-4 animate-spin inline mr-1" />}Сохранить</Button>
           </div>
         </form>
       </div>

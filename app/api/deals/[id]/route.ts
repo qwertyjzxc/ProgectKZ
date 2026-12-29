@@ -1,3 +1,4 @@
+import { serviceClient } from "@/lib/supabase/service";
 import { resolveDealParticipants } from "@/lib/deal-participants";
 import { contractForWrite } from "@/lib/contract-number";
 import { NextRequest, NextResponse } from "next/server";
@@ -20,6 +21,27 @@ const TABLE_MAP: Record<string, string> = {
 
 function getTable(type: string | null): string {
   return TABLE_MAP[type || "kvartiry"] || "deals_kvartiry";
+}
+
+// Legacy deals can have confirmed participants without an agreed split.
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const gate = await requireAdmin();
+  if (gate.denied) return gate.denied;
+  const { id } = await params;
+  const type = request.nextUrl.searchParams.get("type");
+  if (!type || !Object.hasOwn(TABLE_MAP, type) || !/^[1-9][0-9]*$/.test(id) || !Number.isSafeInteger(Number(id))) {
+    return NextResponse.json({ error: "Проверьте сделку" }, { status: 400 });
+  }
+  const table = TABLE_MAP[type];
+  const { data: deal, error } = await gate.supabase.from(table)
+    .select("broker,broker_id,commission_split").eq("id", id).maybeSingle();
+  if (error || !deal) return NextResponse.json({ error: "Не удалось загрузить сделку" }, { status: error ? 500 : 404 });
+  if (deal.commission_split) return NextResponse.json({ error: "Доли уже указаны. Откройте сделку заново" }, { status: 409 });
+  if (deal.broker_id || !deal.broker) return NextResponse.json([]);
+  const links = await serviceClient.from("crm_deal_participation").select("profile_id")
+    .eq("deal_table", table).eq("deal_id", id).eq("broker_text", deal.broker).order("profile_id");
+  if (links.error) return NextResponse.json({ error: "Не удалось загрузить участников" }, { status: 500 });
+  return NextResponse.json(links.data.map(row => row.profile_id));
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -98,7 +120,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       updateRow.commission_split = null;
     } else {
       const rows = cleanParticipants(body.commission_split.participants);
-      const splitError = validateParticipants(rows) ?? await resolveDealParticipants(rows);
+      const splitError = validateParticipants(rows, body.commission_split.participants) ?? await resolveDealParticipants(rows);
       if (splitError) return NextResponse.json({ error: splitError }, { status: 400 });
       updateRow.commission_split = computeSplit(commissionNow, rows);
     }

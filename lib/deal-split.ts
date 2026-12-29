@@ -28,7 +28,8 @@ export const PARTICIPANT_ROLES = ["Брокер", "Партнёр", "Друго�
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function toPercent(v: unknown): number {
-  const n = typeof v === "string" ? parseFloat(v.replace(",", ".")) : Number(v);
+  if (typeof v === "string" && !/^\d+(?:[.,]\d+)?$/.test(v.trim())) return 0;
+  const n = typeof v === "string" ? Number(v.replace(",", ".")) : typeof v === "number" ? v : 0;
   return Number.isFinite(n) ? n : 0;
 }
 
@@ -53,12 +54,20 @@ export function cleanParticipants(raw: unknown): DealParticipant[] {
 }
 
 // Текст ошибки или null, если разбивка корректна
-export function validateParticipants(rows: DealParticipant[]): string | null {
-  if (rows.length === 0) return "Добавьте хотя бы одного участника";
+export function validateParticipants(rows: DealParticipant[], input: unknown = rows): string | null {
+  if (!Array.isArray(input) || input.length !== rows.length) return "Заполните всех участников или удалите пустые строки";
+  const seen = new Set<string>();
+  if (rows.length === 0) return "Добавьте первого и второго участника";
   for (const r of rows) {
-    if (r.percent <= 0) return `Укажите процент для «${r.name}»`;
+    const key = r.kind === "employee" && r.profile_id ? "id:" + r.profile_id
+      : r.kind + ":" + r.name.trim().toLowerCase().replace(/\s+/g, " ");
+    if (seen.has(key)) return "Участник указан дважды: " + r.name;
+    seen.add(key);
+    if (!Number.isFinite(r.percent) || r.percent <= 0) return `Укажите процент для «${r.name}»`;
+    if (round2(r.percent) !== r.percent) return "Укажите процент с точностью до сотых";
     if (r.percent > 100) return `Процент для «${r.name}» не может быть больше 100`;
   }
+  if (rows.length < 2) return "Для совместной сделки укажите минимум двух участников и их доли";
   const total = rows.reduce((a, r) => a + r.percent, 0);
   if (total > 100 + 1e-9) return "Сумма процентов участников больше 100%";
   return null;

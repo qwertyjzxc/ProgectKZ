@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
   let participants = null;
   if (body.participants !== undefined) {
     const parts = cleanParticipants(body.participants);
-    const error = validateParticipants(parts) ?? await resolveDealParticipants(parts);
+    const error = validateParticipants(parts, body.participants) ?? await resolveDealParticipants(parts);
     if (error) return NextResponse.json({ error }, { status: 400 });
     participants = parts;
   }

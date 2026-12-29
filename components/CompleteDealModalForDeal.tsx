@@ -1,4 +1,6 @@
 "use client";
+import type { Deal } from "@/lib/deal-types";
+import { useExistingDealSplit } from "@/components/DealSplitEditor";
 import ContractNumberField, { useContractNumber } from "@/components/ContractNumberField";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +23,7 @@ export default function CompleteDealModalForDeal({
   onClose,
   onDone,
 }: {
-  deal: { id: number; name: string; contract?: string; amount?: number; type?: string; category?: string; date?: string;
+  deal: Pick<Deal, "broker" | "broker_id" | "commission_split" | "commission"> & { id: number; name: string; contract?: string; amount?: number; type?: string; category?: string; date?: string;
     completion_date?: string; object_source?: string | null; object_ref?: string | null };
   dealType?: string;
   category?: string;
@@ -35,6 +37,8 @@ export default function CompleteDealModalForDeal({
   const [rentalEnd, setRentalEnd] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [commission, setCommission] = useState(deal.commission == null ? "" : String(deal.commission));
+  const split = useExistingDealSplit(deal, dealType || "kvartiry", deal.broker || "", commission, loading, setError);
   const [object, setObject] = useState<DealObjectRef | undefined>(() => {
     const source = deal.object_source === "INTERNAL" ? "ours" : deal.object_source?.startsWith("KRISHA_") ? "krisha" : "";
     return parseDealObjectRef(source, deal.object_ref) ?? undefined;
@@ -50,12 +54,14 @@ export default function CompleteDealModalForDeal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (contractField.busy || loading) return;
+    if (contractField.busy || loading || split.loading) return;
     if (!completionDate) return setError(isRental ? "Укажите дату оформления аренды" : "Укажите дату завершения сделки");
     if (isRental && !readRentalPeriod(rentalStart, rentalEnd)) return setError("Проверьте даты начала и окончания аренды");
     if (!amount) return setError("Укажите сумму сделки");
     if (!object || !preview?.data) return setError("Выберите доступный объект со связанным собственником");
 
+    if (!commission.trim() || !(Number(commission) >= 0)) return setError("Укажите комиссию или введите 0");
+    if (split.error) return setError(split.error);
     setLoading(true);
     setError("");
 
@@ -66,6 +72,8 @@ export default function CompleteDealModalForDeal({
         body: JSON.stringify({
           contract: contractField.value.trim(), contractAuto: contractField.automatic,
           amount: parseFloat(amount) || 0,
+          commission: Number(commission),
+          ...split.patch,
           completed: "Сделка",
           stage: "Сделка закрыта",
           // Дату обращения не трогаем — у сделки она уже есть, иначе
@@ -114,6 +122,9 @@ export default function CompleteDealModalForDeal({
           </section>
           <section className="space-y-3 rounded-xl border bg-card p-4">
           <h3 className="text-base font-semibold">Договор и даты</h3>
+          <label className="block text-xs text-gray-500">Комиссия агентства, ₸ *
+            <MoneyInput value={commission} onChange={setCommission} placeholder="0" />
+          </label>
           {needContract && (
             <ContractNumberField field={contractField} />
           )}
@@ -134,12 +145,13 @@ export default function CompleteDealModalForDeal({
           </div>
 
           </section>
+          {split.field}
           </div>
           <footer className="shrink-0 border-t bg-card px-4 py-3 sm:px-6">
             {error && <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
             <div className="flex flex-wrap items-center justify-end gap-2">
             <Button variant="outline" type="button" onClick={onClose}>Отмена</Button>
-            <Button type="submit" variant="blue" disabled={loading || contractField.busy || !preview?.data}>
+            <Button type="submit" variant="blue" disabled={split.loading || loading || contractField.busy || !preview?.data}>
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
               {loading ? "Сохраняем…" : "Завершить сделку"}
             </Button>

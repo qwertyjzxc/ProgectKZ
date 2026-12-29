@@ -6,7 +6,7 @@ import RentalPeriodFields from "@/components/RentalPeriodFields";
 import { Select, SelectOption } from "@/components/ui/select";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import DealSplitEditor, { type PartRow } from "@/components/DealSplitEditor";
 import { X, Loader2, CheckCircle2, Plus, Trash2, Building2 } from "lucide-react";
 import MoneyInput from "@/components/MoneyInput";
 import FileUploader, { type AttachmentFile } from "@/components/FileUploader";
@@ -22,12 +22,7 @@ import { useEscapeKey } from "@/lib/use-escape";
 import { todayLocalISO, todayRuAlmaty, toISODate, formatMoney } from "@/lib/format";
 import { readRentalPeriod } from "@/lib/rental-period";
 import { useProfile, profileName } from "@/lib/profile-context";
-import { PARTICIPANT_ROLES, computeSplit, cleanParticipants, validateParticipants, type ParticipantKind } from "@/lib/deal-split";
-
-interface PartRow { profile_id?: number; kind: ParticipantKind; name: string; role: string; percent: string }
-
-const pctOf = (v: string) => { const n = parseFloat(String(v).replace(",", ".")); return Number.isFinite(n) ? n : 0; };
-
+import { cleanParticipants, validateParticipants } from "@/lib/deal-split";
 import { PAYMENT_OPTIONS, RENT_PAYMENT_OPTIONS } from "@/lib/client-preferences";
 
 type SelectedDealObject = {
@@ -194,12 +189,6 @@ export default function CompleteDealModal({
   const [parts, setParts] = useState<PartRow[]>([]);
   const commissionNum = objects.reduce((sum, entry) => sum + (Number(entry.commission) || 0), 0);
   const totalAmount = objects.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-  const totalPercent = parts.reduce((a, r) => a + pctOf(r.percent), 0);
-  const companyPercent = Math.max(0, Math.round((100 - totalPercent) * 100) / 100);
-  const previews = joint ? objects.map(entry => computeSplit(Number(entry.commission),
-    parts.map(row => ({ ...row, percent: pctOf(row.percent) })))) : [];
-  const companyAmount = previews.reduce((sum, split) => sum + split.company_amount, 0);
-
   const toggleJoint = (on: boolean) => {
     setJoint(on);
     if (on && parts.length === 0) {
@@ -209,7 +198,6 @@ export default function CompleteDealModal({
       ]);
     }
   };
-  const updatePart = (i: number, patch: Partial<PartRow>) => setParts(prev => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -225,7 +213,7 @@ export default function CompleteDealModal({
     if (chosenKeys.size !== objects.length) return setError("Один объект можно выбрать только один раз");
     if (joint) {
       if (parts.some(r => !r.name.trim() && r.percent.trim())) return setError("Укажите имя участника или удалите строку");
-      const splitError = validateParticipants(cleanParticipants(parts));
+      const splitError = validateParticipants(cleanParticipants(parts), parts);
       if (splitError) return setError(splitError);
     }
 
@@ -349,63 +337,8 @@ export default function CompleteDealModal({
             onUploadStateChange={setUploadingDocuments} />
           </section>
 
-          <section className="rounded-xl border bg-card p-4 space-y-3">
-            <label className="flex items-center gap-2 text-sm font-medium text-gray-800 cursor-pointer">
-              <input type="checkbox" checked={joint} onChange={e => toggleJoint(e.target.checked)} className="w-4 h-4" />
-              Совместная сделка
-            </label>
-            {joint && (
-              <div className="space-y-3">
-                <p className="text-xs text-gray-500">Процент считается от комиссии агентства. Остаток достаётся компании.</p>
-                {parts.map((r, i) => {
-                  const amt = previews.reduce((sum, split) => sum + split.participants[i].amount, 0);
-                  return (
-                    <div key={i} className="rounded-lg border bg-gray-50 p-3 space-y-2">
-                      <div className="flex gap-2 items-center">
-                        <Select value={r.kind} onChange={next => updatePart(i, { kind: next as ParticipantKind, name: "", profile_id: undefined })} className="w-32 shrink-0">
-                          <SelectOption value="employee">Сотрудник</SelectOption>
-                          <SelectOption value="external">Внешний</SelectOption>
-                        </Select>
-                        <div className="flex-1 min-w-0">
-                          {r.kind === "employee" ? (
-                            <Select aria-label="Сотрудник" value={r.profile_id ?? ""} onChange={value => {
-                              const profile = brokers.find(p => p.id === Number(value));
-                              updatePart(i, { profile_id: profile?.id, name: profileName(profile) });
-                            }}>
-                              <SelectOption value="">Выберите сотрудника</SelectOption>
-                              {brokerOptions}
-                            </Select>
-                          ) : (
-                            <Input value={r.name} onChange={e => updatePart(i, { name: e.target.value })} placeholder="Имя партнёра" className="text-sm" />
-                          )}
-                        </div>
-                        <Button type="button" variant="ghost" size="icon" onClick={() => setParts(prev => prev.filter((_, idx) => idx !== i))} aria-label="Удалить участника">
-                          <Trash2 className="w-4 h-4 text-gray-400" />
-                        </Button>
-                      </div>
-                      <div className="flex flex-wrap gap-2 items-center">
-                        <Select value={r.role} onChange={next => updatePart(i, { role: next })} className="flex-1 min-w-0">
-                          {PARTICIPANT_ROLES.map(o => <SelectOption key={o}>{o}</SelectOption>)}
-                        </Select>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <Input value={r.percent} onChange={e => updatePart(i, { percent: e.target.value.replace(/[^\d.,]/g, "") })} inputMode="decimal" placeholder="0" className="text-sm w-20 text-right" />
-                          <span className="text-sm text-gray-500">%</span>
-                        </div>
-                        <span className="text-sm font-medium text-gray-800 w-28 text-right tabular-nums shrink-0">{amt ? formatMoney(amt) : "—"}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-                <Button type="button" variant="outline" size="sm" onClick={() => setParts(prev => [...prev, { kind: "employee", name: "", role: "Брокер", percent: "" }])} className="gap-1">
-                  <Plus className="w-4 h-4" />Добавить участника
-                </Button>
-                <div className={"flex items-center justify-between rounded-lg px-3 py-2 text-sm " + (totalPercent> 100 ? "bg-red-50 text-red-700" : "bg-blue-50 text-blue-800")}>
-                  <span>Компания: <b>{totalPercent> 100 ? "—" : companyPercent + " %"}</b></span>
-                  <b className="tabular-nums">{totalPercent> 100 ? "сумма больше 100%" : formatMoney(companyAmount)}</b>
-                </div>
-              </div>
-            )}
-          </section>
+          <DealSplitEditor parts={parts} setParts={setParts} joint={joint} toggleJoint={toggleJoint}
+            commissions={objects.map(entry => Number(entry.commission))} />
           </div>
           </div>
           </div>

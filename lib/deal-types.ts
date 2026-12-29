@@ -32,6 +32,7 @@ export interface Deal {
   notes?: string;
   completed?: string;
   broker?: string;
+  broker_id?: number | null;
   layout?: string;
   renter_type?: string;
   payment?: string;
