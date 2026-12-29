@@ -16,10 +16,14 @@ function SellClientsContent() {
     : null;
 
   const handleSelect = (category: RentCategory) => {
-    window.history.replaceState(null, "", "/clients/sell?cat=" + category);
+    window.history.pushState({ categoryParent: "/clients/sell" }, "", "/clients/sell?cat=" + category);
   };
 
   const handleBack = () => {
+    if (window.history.state?.categoryParent === "/clients/sell") {
+      window.history.back();
+      return;
+    }
     window.history.replaceState(null, "", "/clients/sell");
   };
 

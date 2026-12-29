@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { requireManager } from "@/lib/route-auth";
+import { requireAdmin, requireManager } from "@/lib/route-auth";
 import { reportSources, reportStatuses } from "@/lib/analytics-clients";
 import { isClosedDeal } from "@/lib/deal-types";
 import { creditShares } from "@/lib/deal-split";
@@ -81,6 +81,7 @@ async function fetchAllRows<T>(
     const query = supabase.from(source).select(fields.join(","), rows.length ? {} : { count: "exact" });
     if (period?.from != null) query.gte("report_at", new Date(period.from).toISOString());
     if (period?.to != null) query.lt("report_at", new Date(period.to + 1).toISOString());
+    query.abortSignal?.(signal);
     const { data, error, count } = await query.order("id", { ascending: true })
       .range(rows.length, rows.length + pageSize - 1);
     if (error) {
@@ -185,9 +186,30 @@ function rangeBuckets(fromTs: number, toTs: number): Bucket[] {
   return out;
 }
 
+function monthlySeries(rows: Bucket[], from: number | null, to: number | null, now: number) {
+  const series = new Map(rows.map(row => [row.key, row]));
+  const first = rows[0]?.key;
+  const last = rows.at(-1)?.key;
+  const start = from ?? (first ? analyticsDayBound(first + "-01") : null) ?? to ?? now;
+  const end = to ?? Math.max(start, now, last ? analyticsDayBound(last + "-01") ?? 0 : 0);
+  return rangeBuckets(start, Math.max(start, end)).map(bucket => {
+    const row = series.get(bucket.key);
+    return row ? { ...bucket, revenue: row.revenue, count: row.count } : bucket;
+  });
+}
+
+function topParticipants(rows: ReturnType<typeof fallbackBrokerBreakdown>) {
+  return rows.filter(broker => broker.brokerKey !== "unassigned").slice(0, 8)
+    .map(({ brokerKey, broker, revenue, count }) => ({ brokerKey, broker, revenue, count }));
+}
+
 export async function GET(request: NextRequest) {
-  const gate = await requireManager();
+  const employee = request.nextUrl.searchParams.get("employee");
+  const gate = employee === null ? await requireManager() : await requireAdmin();
   if (gate.denied) return gate.denied;
+  if (employee !== null && (!/^[1-9]\d*$/.test(employee) || !Number.isSafeInteger(Number(employee)))) {
+    return NextResponse.json({ error: "Выберите сотрудника" }, { status: 400 });
+  }
   const { supabase } = gate;
   const monthsParam = request.nextUrl.searchParams.get("months") || "12";
   const categoryParam = request.nextUrl.searchParams.get("category") || "";
@@ -214,24 +236,63 @@ export async function GET(request: NextRequest) {
     : null;
   const endTs = toTs ?? (months !== null || fromTs !== null ? now.getTime() : null);
   const rangeStart = fromTs ?? startTs;
-  const insightsRequest = supabase.rpc("crm_insights", {
+  const reportArgs = {
     p_from: rangeStart == null ? null : new Date(rangeStart).toISOString(),
     p_to: endTs == null ? null : new Date(endTs).toISOString(),
     p_category: direction,
-  }).abortSignal(AbortSignal.any([request.signal, AbortSignal.timeout(12000)]));
-
+  };
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(12000)]);
+  if (employee !== null) {
+    // Fail closed on missing migrations. Never put agency totals under a staff member's name.
+    const { data: report, error } = await supabase.rpc("crm_employee_insights", {
+      ...reportArgs, p_employee: Number(employee),
+    }).abortSignal(signal);
+    if (request.signal.aborted) return new NextResponse(null, { status: 499 });
+    if (error?.code === "42501") return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
+    if (error?.code === "PT404") return NextResponse.json({ error: "Сотрудник недоступен" }, { status: 404 });
+    if (error || report?.employeeId !== Number(employee) || !report.insights?.clients ||
+        !Array.isArray(report.monthly) || !report.kpi) {
+      if (error) console.error("[analytics] employee report", error.code);
+      return NextResponse.json({ error: "Отчёт сотрудника временно недоступен" }, { status: 503 });
+    }
+    const monthly = monthlySeries(report.monthly, rangeStart, endTs, now.getTime());
+    const { insights } = report;
+    return NextResponse.json({
+      employeeId: report.employeeId,
+      kpi: report.kpi, monthly, byCategory: report.byCategory, byType: report.byType,
+      byBrokerCategory: [], topBrokers: [], finance: report.finance ?? null,
+      conversion: insights.clients,
+      insights: { ...insights, finance: report.finance ?? null, sources: reportSources(insights.sources), funnel: reportStatuses(insights.funnel) },
+    }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+  const insightResult = await supabase.rpc("crm_insights", reportArgs).abortSignal(signal);
+  if (request.signal.aborted) return new NextResponse(null, { status: 499 });
+  if (signal.aborted) return NextResponse.json({ error: "Превышено время ожидания аналитики" }, { status: 504 });
+  const result = insightResult.data;
+  if (result?.summary?.kpi && Array.isArray(result.summary.monthly) && result.clients &&
+      Array.isArray(result.brokerBreakdown)) {
+    const { summary, brokerBreakdown, ...reports } = result;
+    return NextResponse.json({
+      ...summary, monthly: monthlySeries(summary.monthly, rangeStart, endTs, now.getTime()),
+      conversion: reports.clients, finance: reports.finance,
+      byBrokerCategory: brokerBreakdown, topBrokers: topParticipants(brokerBreakdown),
+      insights: { ...reports, sources: reportSources(reports.sources), funnel: reportStatuses(reports.funnel) },
+    }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+  // Old installations do not yet include KPI and chart series in crm_insights.
   const all: Array<RawDeal & { typeLabel: string; reportAt: number }> = [];
   // Параллельно: таблицы независимы, последовательные await-ы утраивали латентность
-  const [perTable, insightResult] = await Promise.all([Promise.all(
+  const perTable = await Promise.all(
     TABLES.map(async t => ({
       t,
-      rows: await fetchAllRows<RawDeal>(supabase, request.signal, t.table,
+      rows: await fetchAllRows<RawDeal>(supabase, signal, t.table,
         "id,amount,commission,expenses,commission_split,completed,category,client_table,client_id,completion_date,created_at,broker,type",
         ["expenses", "commission_split", "client_table", "client_id", "completion_date", "type"],
         rangeStart == null && endTs == null ? undefined : { from: rangeStart, to: endTs })
     }))
-  ).catch((e: Error) => ({ error: e.message })), insightsRequest]);
+  ).catch((e: Error) => ({ error: e.message }));
   if (request.signal.aborted) return new NextResponse(null, { status: 499 });
+  if (signal.aborted) return NextResponse.json({ error: "Превышено время ожидания аналитики" }, { status: 504 });
   if ("error" in perTable) {
     console.error("[analytics] deals", perTable.error);
     return NextResponse.json({ error: "Не удалось загрузить журнал сделок" }, { status: 500 });
@@ -284,10 +345,10 @@ export async function GET(request: NextRequest) {
         const t = d.reportAt;
         if (!isNaN(t) && t < earliest) earliest = t;
       }
-      rangeFrom = earliest === Infinity ? nowTs : earliest;
+      rangeFrom = earliest === Infinity ? (endTs ?? nowTs) : earliest;
     }
     const rangeTo = endTs ?? closed.reduce((latest, d) => Number.isFinite(d.reportAt) ? Math.max(latest, d.reportAt) : latest, nowTs);
-    buckets = rangeBuckets(Math.min(rangeFrom, rangeTo), Math.max(rangeFrom, rangeTo));
+    buckets = rangeBuckets(rangeFrom, Math.max(rangeFrom, rangeTo));
   } else {
     buckets = [];
     for (let i = months - 1; i >= 0; i--) {
@@ -332,7 +393,7 @@ export async function GET(request: NextRequest) {
     rawInsights.tasks && rawInsights.viewings && rawInsights.priceChanges &&
     ["staff", "sources", "funnel", "propertySources", "propertyTypes", "districts", "workload", "reasons"]
       .every(key => Array.isArray(rawInsights[key])) ? rawInsights : null;
-  const conversion = insights?.clients ?? await fallbackConversion(supabase, request.signal, direction, rangeStart, endTs, closed)
+  const conversion = insights?.clients ?? await fallbackConversion(supabase, signal, direction, rangeStart, endTs, closed)
     .catch(error => {
       if (!request.signal.aborted) console.error("[analytics] clients", error);
       return null;
@@ -351,8 +412,7 @@ export async function GET(request: NextRequest) {
   const brokerBreakdown: ReturnType<typeof fallbackBrokerBreakdown> = insights && Array.isArray(insights.brokerBreakdown) && (insights.brokerBreakdown.length || !closed.length)
     ? rawInsights.brokerBreakdown
     : fallbackBrokerBreakdown(closed);
-  const topBrokers = brokerBreakdown.filter(broker => broker.brokerKey !== "unassigned").slice(0, 8)
-    .map(({ brokerKey, broker, revenue, count }) => ({ brokerKey, broker, revenue, count }));
+  const topBrokers = topParticipants(brokerBreakdown);
 
   return NextResponse.json({
     kpi: {

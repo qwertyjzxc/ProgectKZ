@@ -1,4 +1,6 @@
 "use client";
+import { useIsPartner } from "@/components/PartnerBadge";
+import PartnerEditor from "@/components/PartnerEditor";
 
 import { useState, useEffect, useCallback } from "react";
 import { useEscapeKey } from "@/lib/use-escape";
@@ -8,7 +10,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import { formatBudgetRange } from "@/lib/budget-range";
 import { formatDateOnly, todayRuAlmaty, toISODate } from "@/lib/format";
 import { formatPhone, phoneToWa } from "@/components/PhoneInput";
-import { acceptsMatches, DEAL_DONE_STATUS, parseTags, availableClientTags, activeClientStatus } from "@/lib/client-status";
+import { acceptsMatches, DEAL_DONE_STATUS, parseTags, availableClientTags, activeClientStatus, validResumeDate } from "@/lib/client-status";
 import { clientContractStatus, isApartmentRental, isCommercial, contractTypeOptions } from "@/lib/client-preferences";
 import { normalizeClientSource } from "@/lib/client-source";
 import { rentalStatus, RENTAL_STATUS_LABELS } from "@/lib/rental-period";
@@ -101,8 +103,28 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
   useEscapeKey(onClose, !objectsOpen && replaceTask === null);
   const clientTable = "clients_" + category;
   const taskKey = clientTable + ":" + client.id;
-  type ClientTask = { id: number; title: string; due_date: string; status: string };
-  const [taskResult, setTaskResult] = useState<{ key: string; tasks: ClientTask[]; error?: string }>();
+  type ClientTask = { id: number; title: string; due_date: string; status: string; description?: string; is_resume_task?: boolean };
+  const [taskResult, setTaskResult] = useState<{ key: string; tasks: ClientTask[]; hasContact?: boolean; error?: string }>();
+  const [restore, setRestore] = useState<{ key: string; busy?: boolean; error?: string }>();
+  const contactKey = taskKey + ":" + client.resume_date;
+  const restoring = restore?.key === contactKey && restore.busy;
+  async function restoreContact() {
+    if (restoring) return;
+    setRestore({ key: contactKey, busy: true });
+    try {
+      const response = await fetch("/api/clients/" + category + "/" + client.id, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "restore-contact", resume_date: client.resume_date }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.restored) throw new Error(result.error || "Не удалось восстановить задачу");
+      setTaskResult(previous => previous?.key === taskKey ? { ...previous, hasContact: true } : previous);
+      setRestore(undefined);
+      window.dispatchEvent(new Event("crm-task-created"));
+    } catch (error) {
+      setRestore({ key: contactKey, error: error instanceof Error ? error.message : "Не удалось восстановить задачу" });
+    }
+  }
   const [selectedTask, setSelectedTask] = useState<number | null>(null);
   const openTasks = taskResult?.key === taskKey ? taskResult.tasks : [];
   const taskIndex = Math.max(0, openTasks.findIndex(task => task.id === selectedTask));
@@ -127,19 +149,25 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
           const bDue = parseDueMs(b.due_date) ?? Infinity;
           return aDue < bDue ? -1 : aDue > bDue ? 1 : a.id - b.id;
         });
-        if (!signal.aborted) setTaskResult({ key: taskKey, tasks });
+        const hasContact = (data as ClientTask[]).some(task =>
+          (task.is_resume_task || (task.title?.startsWith("Связаться повторно:") &&
+            task.description?.startsWith("Автозадача: клиент приостановлен"))) &&
+          (!isInactiveTask(task.status) || task.due_date?.slice(0, 10) === client.resume_date));
+        if (!signal.aborted) setTaskResult({ key: taskKey, tasks, hasContact });
       }).catch(error => { if (!signal.aborted) setTaskResult(previous => ({ key: taskKey, tasks: previous?.key === taskKey ? previous.tasks : [], error: error.message })); });
     };
     refresh();
     window.addEventListener("crm-task-created", refresh);
     window.addEventListener("crm-client-object-changed", refresh);
     return () => { controller.abort(); window.removeEventListener("crm-task-created", refresh); window.removeEventListener("crm-client-object-changed", refresh); };
-  }, [taskKey, clientTable, client.id]);
+  }, [taskKey, clientTable, client.id, client.resume_date]);
   const isArenda = category !== "prodaja";
   const apartmentRental = isApartmentRental(category, client.type);
-  const shownContractStatus = clientContractStatus(client.contract_status, client.contract_valid_until);
-  const shownTags = parseTags(client.tags).filter(tag => availableClientTags(client.type).includes(tag));
+  const shownContractStatus = clientContractStatus(client.contract_status, client.contract_valid_until) || "Истёк";
+  const shownTags = parseTags(client.tags).filter(tag => tag !== "Партнёры" && availableClientTags(client.type).includes(tag));
   const closed = client.completed === DEAL_DONE_STATUS;
+  const [partnerFor, setPartnerFor] = useState("");
+  const alreadyPartner = useIsPartner(client.phone_masked ? undefined : client.phone, clientTable + ":" + client.id);
   const canMatch = !client.archived_at && acceptsMatches(client.completed);
   const [dealResult, setDealResult] = useState<{
     key: string; deals?: Array<{ href: string; address?: string } & Parameters<typeof rentalStatus>[0]>; error?: boolean;
@@ -239,7 +267,6 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
     if (a.action === "create") return { head: `${actor} добавил клиента`, details: false };
     if (a.action === "task" || a.action === "event") return { head: a.message, details: false };
     const statusChange = (a.changes || []).find(ch => ch.field === "completed");
-    const rest = (a.changes || []).filter(ch => ch.field !== "completed");
     if (statusChange && (a.changes || []).length === 1) {
       return { head: `Статус изменён: ${statusChange.oldValue || "—"} → ${statusChange.newValue || "—"}`, details: false };
     }
@@ -272,9 +299,10 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
               <h2 className="text-xl font-semibold tracking-tight text-gray-900 break-words">{client.name || "Без имени"}</h2>
               <div className="flex items-center gap-3 mt-2 flex-wrap">
                 {client.archived_at && <Badge className="bg-gray-100 text-gray-700">В архиве</Badge>}
+                {alreadyPartner && <Badge className="bg-blue-50 text-blue-700">Партнёр</Badge>}
                 <Badge className={"text-sm px-3 py-1 " + (rent === "active" || rent === "scheduled"
                   ? "bg-blue-100 text-blue-800" : completedColors[activeClientStatus(client.completed)] || "bg-gray-100 text-gray-700")}>
-                  {rent ? RENTAL_STATUS_LABELS[rent] : closed && isArenda && dealResult?.key !== dealKey ? "Проверяем статус аренды…" : activeClientStatus(client.completed) || "Без статуса"}
+                  {rent ? RENTAL_STATUS_LABELS[rent] : closed && isArenda && dealResult?.key !== dealKey ? "Проверяем статус аренды…" : activeClientStatus(client.completed) || "Выберите статус"}
                 </Badge>
                 {linkedDeals.length === 1 && (rent === "active" || rent === "scheduled") && linkedDeal?.rental_end_date && (
                   <span className="text-sm text-muted-foreground">До {formatDateOnly(linkedDeal.rental_end_date)} включительно</span>
@@ -292,10 +320,13 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {linkedDeals.length === 1 && <LinkedRecordLink className={buttonVariants({ variant: "blue", size: "sm" })} href={linkedDeals[0].href}>Открыть сделку</LinkedRecordLink>}
-              {isAdmin && !closed && onComplete && !(isArenda && isCommercial(client.type)) && (
+              {isAdmin && !closed && !client.archived_at && onComplete && (
                 <Button variant="blue" size="sm" onClick={onComplete}>
                   <CheckCircle2 className="w-4 h-4 mr-1" />Завершить сделку
                 </Button>
+              )}
+              {isCommercial(client.type) && !client.archived_at && !alreadyPartner && (
+                <Button variant="outline" size="sm" disabled={!closed} title={closed ? undefined : "Доступно после завершения сделки"} onClick={() => setPartnerFor(taskKey)}>Сделать партнёром</Button>
               )}
               {onEdit && <Button variant="outline" size="sm" onClick={onEdit}><Edit3 className="w-4 h-4 mr-1" />Редактировать</Button>}
               <Button variant="ghost" size="icon" aria-label="Закрыть карточку клиента" className="absolute right-2 top-2 sm:right-4 sm:top-4" onClick={onClose}><X className="w-4 h-4" /></Button>
@@ -370,18 +401,15 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
               <DetailItem icon={Home} label="Тип недвижимости" value={client.type === "Земля" ? client.type : client.type === "Дома" ? "Дом" : client.type === "Помещения" ? "Помещение" : client.type} />
               <DetailItem icon={MapPin} label="Район" value={client.district} />
               <DetailItem icon={Building} label="Жилой комплекс" value={client.jk} />
-              <DetailItem icon={Home} label="Кол-во комнат" value={client.rooms} />
+              {!["Помещение","Помещения","Земля"].includes(client.type) && <DetailItem icon={Home} label="Кол-во комнат" value={client.rooms} />}
               <DetailItem icon={Ruler} label="Площадь" value={formatArea(client)} />
               <DetailItem icon={MapPin} label="Предпочтительный адрес / улица" value={client.address} />
               {client.type === "Земля" && <DetailItem icon={Home} label="Участок под" value={client.plot_type} />}
               {client.type === "Земля" && <DetailItem icon={Home} label="Назначение" value={client.purpose} />}
               {client.type === "Земля" && <DetailItem icon={Home} label="Коммуникации" value={client.communications} />}
               {client.type === "Земля" && <DetailItem icon={Home} label="Подъездные пути" value={client.access} />}
-              {client.type === "Земля" && <DetailItem icon={Home} label="Форма участка" value={client.plot_shape} />}
-              {client.type === "Земля" && <DetailItem icon={Home} label="Рельеф" value={client.relief} />}
-              {client.type === "Земля" && <DetailItem icon={Home} label="Ограничения" value={client.restrictions} />}
               {client.premise_type && <DetailItem icon={Building} label="Тип помещения" value={client.premise_type} />}
-              {client.finishing && <DetailItem icon={Home} label="Отделка" value={client.finishing} />}
+              {client.finishing && !(isArenda && ["Дом", "Дома"].includes(client.type)) && <DetailItem icon={Home} label="Отделка" value={client.finishing} />}
             </CardSection>
 
             <CardSection title={isArenda ? "Условия аренды" : "Условия покупки"}>
@@ -423,6 +451,7 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
               </>}
               <DetailItem icon={User} label="Ответственный брокер" value={client.broker} />
               <DetailItem icon={ArrowRightCircle} label="Источник обращения" value={normalizeClientSource(client.source)} />
+              {isCommercial(client.type) && client.city && <DetailItem icon={MapPin} label="Город" value={client.city} />}
             </CardSection>
             <DetailItem icon={FileText} label="Комментарий к договору" value={client.contract_comment} />
 
@@ -487,6 +516,15 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
                 {client.reason && <p className="text-sm text-gray-800">{client.reason}</p>}
                 {client.status_comment && <p className="text-sm text-gray-600 mt-0.5">{client.status_comment}</p>}
                 {client.resume_date && <p className="text-xs text-gray-500 mt-1">Повторный контакт: {client.resume_date}</p>}
+                {!client.archived_at && client.completed === "Приостановлен" && validResumeDate(client.resume_date) &&
+                  !loadingTasks && taskResult?.hasContact === false && (
+                  <div className="mt-2">
+                    <Button type="button" size="sm" variant="outline" disabled={restoring} onClick={restoreContact}>
+                      {restoring ? "Восстанавливаем…" : "Восстановить задачу повторного контакта"}
+                    </Button>
+                    {restore?.key === contactKey && restore.error && <p role="alert" className="mt-1 text-xs text-red-600">{restore.error}</p>}
+                  </div>
+                )}
               </div>
             )}
             {shownTags.length > 0 && (
@@ -549,6 +587,9 @@ export default function ViewClientModal({ client, category, isAdmin, onClose, on
         </div>
       </div>
 
+      {partnerFor === taskKey && closed && isCommercial(client.type) && !client.archived_at && (
+        <PartnerEditor origin={{ client, table: clientTable }} onClose={() => setPartnerFor("")} onSaved={() => setPartnerFor("")} />
+      )}
       <ConfirmDialog
         open={!!deleteTarget}
         title="Удаление записи"

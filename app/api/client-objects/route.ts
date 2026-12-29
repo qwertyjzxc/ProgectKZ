@@ -1,3 +1,4 @@
+import { safeKrishaImage } from "@/lib/krisha-preview-image";
 import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase/service";
 import { requireAdmin, requireUser, forbidden } from "@/lib/route-auth";
@@ -73,7 +74,7 @@ export async function GET(request: NextRequest) {
   const propIds = rows.filter(r => r.source === "ours").map(r => String(r.property_id));
   const [objRes, propRes] = await Promise.all([
     krishaIds.length ? serviceClient.from("objects")
-      .select("krisha_id,owner_id,prop_type,price,price_text,rooms,area,floor,address,district,complex_name,is_active,crm_deal_status")
+      .select("krisha_id,image_url,owner_id,prop_type,price,price_text,rooms,area,floor,address,district,complex_name,is_active,crm_deal_status")
       .in("krisha_id", krishaIds) : Promise.resolve({ data: [] as Row[], error: null }),
     propIds.length ? gate.supabase.from("properties").select("id,property_type,price,rental_price,deal_type,address,image_url,image_urls,rooms,area,area_unit,complex_name,district,city,status").in("id", propIds) : Promise.resolve({ data: [] as Row[], error: null }),
   ]);
@@ -113,9 +114,9 @@ export async function GET(request: NextRequest) {
         title: propertyDisplayTitle(o || { krisha_id: r.krisha_id }),
         price: Number(o?.price) || 0,
         price_text: str(o?.price_text),
-        rooms: str(o?.rooms), area: str(o?.area), floor: str(o?.floor),
+        rooms: /^(помещени[ея]|земля|участок)$/i.test(str(o?.prop_type)) ? "" : str(o?.rooms), area: str(o?.area), floor: str(o?.floor),
         address: str(o?.address), district: str(o?.district), complex_name: str(o?.complex_name),
-        image_url: "",
+        image_url: safeKrishaImage(o?.image_url),
         url: krishaListingUrl(String(r.krisha_id)),
         is_active: catalogueStatus === "saved" && (o?.crm_deal_status ?? "available") === "available",
         krisha_catalogue_status: catalogueStatus,
@@ -129,7 +130,7 @@ export async function GET(request: NextRequest) {
       title: p ? propertyDisplayTitle(p) : "Объект из базы",
       price: p ? propertyPriceFor(p, clientTable === "clients_arenda" ? "arenda" : "pokupka") : 0,
       price_text: "",
-      rooms: p?.rooms ? p.rooms + "-комн." : "", area: p?.area ? p.area + " " + (p.area_unit || "м²") : "", floor: "",
+      rooms: p?.rooms && !/^(помещени[ея]|земля|участок)$/i.test(str(p.property_type)) ? p.rooms + "-комн." : "", area: p?.area ? p.area + " " + (p.area_unit || "м²") : "", floor: "",
       address: str(p?.address), district: str(p?.district), complex_name: str(p?.complex_name),
       image_url: str(p?.image_url || imgs[0], 1000),
       url: p ? "/dashboard/ours?view=" + r.property_id : "",
@@ -141,7 +142,7 @@ export async function GET(request: NextRequest) {
   if (!forDeal) return NextResponse.json(result);
 
   const category = catalogDirection(clientTable === "clients_arenda" ? "arenda" : "prodaja");
-  const candidates = items.filter(item => item.is_active && item.status !== "rejected");
+  const candidates = items.filter(item => item.is_active);
   let suggested: { id: number; preview: DealObjectPreview } | undefined;
   for (let offset = 0; offset < candidates.length; offset += 8) {
     const checked = await Promise.all(candidates.slice(offset, offset + 8).map(async item => {

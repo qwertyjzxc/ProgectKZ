@@ -16,10 +16,9 @@ import RoomCountSelect from "@/components/RoomCountSelect";
 import DatePicker from "@/components/DatePicker";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { TableContact, TableWhatsApp } from "@/components/ui/table-people";
-import { formatMoney } from "@/lib/format";
 import { DEAL_DONE_STATUS, CLIENT_FUNNEL_STATUSES, activeClientStatus } from "@/lib/client-status";
 import { formatBudgetRange } from "@/lib/budget-range";
-import { parseBudgetRange } from "@/lib/budget-range";
+import MoneyInput from "./MoneyInput";
 import { useProfile, profileName } from "@/lib/profile-context";
 
 const RENT_TYPE_SINGULAR: Record<RentCategory, string> = {
@@ -156,18 +155,22 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   const [searchQuery, setSearchQuery] = useListState(listKey + "searchQuery", "");
   const [filterName, setFilterName] = useListState(listKey + "filterName", "");
   const [savedStatus, setFilterCompleted] = useListState(listKey + "filterCompleted", "");
-  const filterCompleted = activeClientStatus(savedStatus);
+  const filterCompleted = savedStatus === "Без статуса" ? "" : activeClientStatus(savedStatus);
   const [showArchive, setShowArchive] = useListState(listKey + "showArchive", false);
   const [filterDistrict, setFilterDistrict] = useListState(listKey + "filterDistrict", "");
   const [filterBroker, setFilterBroker] = useListState(listKey + "filterBroker", "");
-  const [filterRooms, setFilterRooms] = useListState(listKey + "filterRooms", "");
-  const [filterJk, setFilterJk] = useListState(listKey + "filterJk", "");
+  const [storedRooms, setFilterRooms] = useListState(listKey + "filterRooms", "");
+  const [storedJk, setFilterJk] = useListState(listKey + "filterJk", "");
+  const isHouses = category === "arenda" && propertyType === "houses";
+  const canFilterRooms = propertyType === "apartments" || isHouses;
+  const filterRooms = canFilterRooms ? storedRooms : "";
+  const filterJk = isHouses ? "" : storedJk;
   const [filterAddress, setFilterAddress] = useListState(listKey + "filterAddress", "");
   const [filterAreaMin, setFilterAreaMin] = useListState(listKey + "filterAreaMin", "");
   const [filterAreaMax, setFilterAreaMax] = useListState(listKey + "filterAreaMax", "");
   const [filterAmountMin, setFilterAmountMin] = useListState(listKey + "filterAmountMin", "");
   const [filterAmountMax, setFilterAmountMax] = useListState(listKey + "filterAmountMax", "");
-  const [budgetInput, setBudgetInput] = useListState(listKey + "budgetInput", "");
+  const budgetInput = [filterAmountMin && "от " + filterAmountMin, filterAmountMax && "до " + filterAmountMax].filter(Boolean).join(" ");
   const [filterDateFrom, setFilterDateFrom] = useListState(listKey + "filterDateFrom", "");
   const [filterDateTo, setFilterDateTo] = useListState(listKey + "filterDateTo", "");
   const [showFilters, setShowFilters] = useListState(listKey + "showFilters", false);
@@ -203,32 +206,9 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     setFilterAreaMax("");
     setFilterAmountMin("");
     setFilterAmountMax("");
-    setBudgetInput("");
     setFilterDateFrom("");
     setFilterDateTo("");
     setSearchQuery("");
-  };
-
-  // Одно поле бюджета: "1500" → ровно 1500, "1000-1500" → диапазон от и до
-  const onBudgetChange = (text: string) => {
-    setBudgetInput(text);
-    const t = text.trim();
-    if (!t.includes("-")) {
-      const v = t.replace(/[^\d]/g, "");
-      setFilterAmountMin(v);
-      setFilterAmountMax(v);
-      return;
-    }
-    const parts = t.split("-");
-    const min = (parts[0] || "").replace(/[^\d]/g, "");
-    const max = (parts[1] || "").replace(/[^\d]/g, "");
-    if (!min || !max) {
-      setFilterAmountMin("");
-      setFilterAmountMax("");
-      return;
-    }
-    setFilterAmountMin(min);
-    setFilterAmountMax(max);
   };
 
   useEffect(() => {
@@ -513,7 +493,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
   }, [loadAll, clients.length]);
 
   // Фильтрация — на сервере; здесь только серверные итоги для пилюль.
-  const statusOptions: string[] = [...CLIENT_FUNNEL_STATUSES, "Без статуса"];
+  const statusOptions = CLIENT_FUNNEL_STATUSES;
   const statusFacet: Record<string, number> = {};
   for (const [status, count] of Object.entries(statusCounts.byStatusAll ?? statusCounts.byType)) {
     const active = activeClientStatus(status);
@@ -599,9 +579,8 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
 
   const categoryLabel = CATEGORY_LABELS[category] || category;
 
-  const isHouses = propertyType === "houses";
-  // Комнаты: показываем в разделе «Квартиры» (в остальных убраны по просьбе)
-  const showRoomsCol = propertyType === "apartments";
+
+  const showRoomsCol = canFilterRooms;
   const chips: [string, string, () => void][] = [
     ["Поиск", searchQuery, () => setSearchQuery("")],
     ["Имя", filterName, () => setFilterName("")],
@@ -613,7 +592,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
     ["Комнат", filterRooms, () => setFilterRooms("")],
     ["Площадь от", filterAreaMin, () => setFilterAreaMin("")],
     ["Площадь до", filterAreaMax, () => setFilterAreaMax("")],
-    ["Бюджет", budgetInput, () => onBudgetChange("")],
+    ["Бюджет", budgetInput, () => { setFilterAmountMin(""); setFilterAmountMax(""); }],
     ["С", filterDateFrom, () => setFilterDateFrom("")],
     ["По", filterDateTo, () => setFilterDateTo("")],
     ["Дата", dateOrder === "created" ? "" : dateOrder === "asc" ? "сначала старые" : "сначала новые", () => setDateOrder("created")],
@@ -686,7 +665,7 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                   {status === filterCompleted ? <Check className="size-4" /> : <span className={"size-2 rounded-full " + (STATUS_PILLS[status] || STATUS_PILL_DEFAULT).dot} />}
                 </span>
                 <span className="min-w-0 flex-1 break-words">{status}</span>
-                <span className="shrink-0 rounded-md bg-gray-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{currentList ? (statusFacet[status === "Без статуса" ? "" : status] ?? 0) : "…"}</span>
+                <span className="shrink-0 rounded-md bg-gray-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-gray-700">{currentList ? (statusFacet[status] ?? 0) : "…"}</span>
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
@@ -751,10 +730,10 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
               <label className="text-xs text-gray-500 mb-1 block">Район</label>
               <Combobox value={filterDistrict} onChange={setFilterDistrict} options={uniqueDistricts} placeholder="Любой" />
             </div>
-            <div>
+            {canFilterRooms && <div>
               <label className="text-xs text-gray-500 mb-1 block">Комнат</label>
               <RoomCountSelect value={filterRooms} onChange={setFilterRooms} />
-            </div>
+            </div>}
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Площадь, м²</label>
               <div className="flex items-center gap-2">
@@ -767,17 +746,21 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
               <label className="text-xs text-gray-500 mb-1 block">Адрес</label>
               <Input value={filterAddress} onChange={e => setFilterAddress(e.target.value)} placeholder="Улица, дом" className="h-9 text-sm bg-white" />
             </div>
-            <div>
+            {!isHouses && <div>
               <label className="text-xs text-gray-500 mb-1 block">Жилой комплекс</label>
               <Combobox value={filterJk} onChange={setFilterJk} options={uniqueJk} placeholder="Любой" />
-            </div>
+            </div>}
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Брокер</label>
               <Combobox value={filterBroker} onChange={setFilterBroker} options={brokerNames} placeholder={brokerNames.length ? "Любой" : "Нет сотрудников"} />
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Бюджет, ₸</label>
-              <Input value={budgetInput} onChange={e => onBudgetChange(e.target.value)} placeholder="Например: 1000-1500" className="text-sm h-9" />
+              <div className="flex items-center gap-2">
+                <MoneyInput value={filterAmountMin} onChange={setFilterAmountMin} placeholder="От" className="h-9" />
+                <span aria-hidden="true" className="text-muted-foreground">-</span>
+                <MoneyInput value={filterAmountMax} onChange={setFilterAmountMax} placeholder="До" className="h-9" />
+              </div>
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Дата обращения</label>
@@ -896,9 +879,9 @@ export default function ClientCategoryContent({ category, propertyType, onBack }
                   <td className={"max-md:col-span-2 md:sticky md:left-0 md:z-[5] md:border-r md:border-gray-100 " + (selectedIds.has(c.id) ? "bg-red-50 group-hover:bg-red-100" : "bg-card group-hover:bg-gray-50")}>
                     <div className="flex min-w-0 items-center gap-2">
                       <div className="min-w-0 flex-1 [&>div]:justify-start">
-                        {deleteMode ? <TableContact name={c.name} phone={c.phone} masked={c.phone_masked} /> : (
+                        {deleteMode ? <TableContact clientKey={"clients_" + category + ":" + c.id} name={c.name} phone={c.phone} masked={c.phone_masked} /> : (
                           <button type="button" className="block w-full min-w-0 rounded-md text-left focus-visible:ring-2 focus-visible:ring-blue-500 [&>div]:justify-start" aria-label={"Открыть клиента " + (c.name || "Без имени")} onClick={e => { e.stopPropagation(); setViewClient(c); }}>
-                            <TableContact name={c.name} phone={c.phone} masked={c.phone_masked} />
+                            <TableContact clientKey={"clients_" + category + ":" + c.id} name={c.name} phone={c.phone} masked={c.phone_masked} />
                           </button>
                         )}
                       </div>

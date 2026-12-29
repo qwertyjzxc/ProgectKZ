@@ -15,6 +15,7 @@ import { SHYMKENT_DISTRICTS } from "@/lib/shymkent";
 import type { ActivityEntry } from "@/lib/activity";
 import { getInitials } from "@/lib/client-types";
 import { useProfile } from "@/lib/profile-context";
+import Image from "next/image";
 import { ImagePlus, Loader2, CheckCircle, AlertCircle, History, Trash2, X, Maximize2 } from "lucide-react";
 import MoneyInput from "@/components/MoneyInput";
 import FileUploader, { type AttachmentFile } from "@/components/FileUploader";
@@ -30,7 +31,7 @@ function formatDateTime(dateStr: string): string {
   return d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-import { PAYMENT_OPTIONS } from "@/lib/client-preferences";
+import { PAYMENT_OPTIONS, RENT_PAYMENT_OPTIONS } from "@/lib/client-preferences";
 
 export interface Property {
   id: string;
@@ -47,6 +48,7 @@ export interface Property {
   area?: number | null;
   area_unit?: string | null;
   bathroom?: string;
+  plot_shape?: string | null; relief?: string | null; restrictions?: string | null;
   ceiling_height?: number | null;
   description?: string;
   status?: string;
@@ -80,6 +82,9 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
   const [area, setArea] = useState(property?.area ? String(property.area) : "");
   const [areaUnit, setAreaUnit] = useState(property?.area_unit || (property?.id ? "м²" : "сот"));
   const [bath, setBath] = useState(property?.bathroom || "");
+  const [plotShape, setPlotShape] = useState(property?.plot_shape || "");
+  const [relief, setRelief] = useState(property?.relief || "");
+  const [restrictions, setRestrictions] = useState(property?.restrictions || "");
   const [ceil, setCeil] = useState(property?.ceiling_height ? String(property.ceiling_height) : "");
   const [contractNumber, setContractNumber] = useState(property?.contract_number || "");
   const [paymentMethod, setPaymentMethod] = useState(property?.payment_method || "");
@@ -89,9 +94,10 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
   const changeDirection = (value: string) => {
     if (direction === "arenda" && value === "both") { setRentalPrice(price); setPrice(""); }
     if (direction === "both" && value === "arenda") setPrice(rentalPrice);
+    if (value === "arenda" && !RENT_PAYMENT_OPTIONS.includes(paymentMethod)) setPaymentMethod("");
     setDirection(value);
   };
-  const occupiedDual = property?.deal_type === "both" && property.status === "Сдано";
+  const occupied = property?.status === "Сдано";
   const [video, setVideo] = useState(property?.video_url || "");
   const [brokerId, setBrokerId] = useState(property?.broker_id ? String(property.broker_id) : "");
   const [owner, setOwner] = useState<{ id: number; name: string } | null>(null);
@@ -122,7 +128,9 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
   const [photoProgress, setPhotoProgress] = useState("");
   const btnText = loading ? photoProgress || "Сохранение..." : isEdit ? "Сохранить" : "Добавить";
   // Способ оплаты: старое значение из свободного ввода показываем, чтобы не пропадало
-  const paymentOptions = paymentMethod && !PAYMENT_OPTIONS.includes(paymentMethod) ? [...PAYMENT_OPTIONS, paymentMethod] : PAYMENT_OPTIONS;
+  const saleLand = propType === "Участок" && (direction === "pokupka" || direction === "both");
+  const showRooms = propType !== "Участок" && propType !== "Помещение";
+  const paymentOptions = direction === "arenda" ? RENT_PAYMENT_OPTIONS : paymentMethod && !PAYMENT_OPTIONS.includes(paymentMethod) ? [...PAYMENT_OPTIONS, paymentMethod] : PAYMENT_OPTIONS;
 
   // Как в клиентах: справочник районов Шымкента (локальный список + обновления из референсов)
   useEffect(() => {
@@ -134,7 +142,7 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
   const { dismiss, clear, cancel, dialogs } = useFormDraft(
     !property && currentProfile ? "property:" + currentProfile.id : null,
     { price, rentalPrice, propType, rooms, address, district, city,
-      bType, complex, year, area, areaUnit, bath, ceil,
+      bType, complex, year, area, areaUnit, bath, ceil, plotShape, relief, restrictions,
       contractNumber, paymentMethod, contacts, desc, direction, video, brokerId,
       owner, documents, propStatus, photos },
     draft => {
@@ -152,6 +160,9 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
       setAreaUnit(draft.areaUnit);
       setBath(draft.bath);
       setCeil(draft.ceil);
+      setPlotShape(draft.plotShape ?? "");
+      setRelief(draft.relief ?? "");
+      setRestrictions(draft.restrictions ?? "");
       setContractNumber(draft.contractNumber);
       setPaymentMethod(draft.paymentMethod);
       setContacts(draft.contacts);
@@ -228,7 +239,12 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
   const saveProperty = async () => {
     setLoading(true); setStatus("idle");
     const fd = new FormData();
-    fd.append("price",price);fd.append("property_type",propType);fd.append("rooms",rooms);
+    fd.append("price",price);fd.append("property_type",propType);fd.append("rooms", showRooms ? rooms : "");
+    if (saleLand) {
+      fd.append("plot_shape", plotShape);
+      fd.append("relief", relief);
+      fd.append("restrictions", restrictions);
+    }
     fd.append("address",address);fd.append("district",district);fd.append("city",city);fd.append("building_type",bType);
     fd.append("complex_name",complex);fd.append("year_built",year);fd.append("area",area);
     fd.append("bathroom",bath);fd.append("ceiling_height",ceil);fd.append("description",desc);fd.append("status",propStatus);
@@ -343,14 +359,14 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
               <div className="grid grid-cols-1 @min-[28rem]:grid-cols-2 gap-x-3 gap-y-2">
                 <div><label className="text-xs text-gray-500 mb-1 block">Тип объекта</label><Select aria-label="Тип объекта" value={propType} onChange={setPropType}><SelectOption value="">Не выбрано</SelectOption><SelectOption>Квартира</SelectOption><SelectOption>Дом</SelectOption><SelectOption>Помещение</SelectOption><SelectOption>Участок</SelectOption></Select></div>
                 <label className="space-y-1 text-xs text-gray-600">Направление сделки
-              <Select aria-label="Направление сделки" value={direction} onChange={changeDirection} disabled={occupiedDual}>
+              <Select aria-label="Направление сделки" value={direction} onChange={changeDirection} disabled={occupied}>
                 <SelectOption value="">Не указано</SelectOption><SelectOption value="arenda">Аренда</SelectOption><SelectOption value="pokupka">Продажа</SelectOption><SelectOption value="both">Аренда и продажа</SelectOption>
               </Select>
             </label>
                 <div><label className="text-xs text-gray-500 mb-1 block">{direction === "both" ? "Цена продажи, ₸ *" : direction === "arenda" ? "Аренда, ₸/мес *" : "Цена, ₸ *"}</label><MoneyInput value={price} onChange={setPrice} placeholder={direction === "arenda" ? "250 000" : "25 000 000"} /></div>
                 {direction === "both" && <div><label className="text-xs text-gray-500 mb-1 block">Аренда, ₸/мес *</label><MoneyInput value={rentalPrice} onChange={setRentalPrice} placeholder="250 000" /></div>}
-                <div><label className="text-xs text-gray-500 mb-1 block">Статус</label><Select aria-label="Статус" value={propStatus} onChange={next =>setPropStatus(next)} disabled={occupiedDual}><SelectOption>Активно</SelectOption><SelectOption>Продано</SelectOption><SelectOption>Сдано</SelectOption><SelectOption>Неактивно</SelectOption></Select></div>
-                {occupiedDual && <p className="@min-[28rem]:col-span-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Объект сдан. Продажа станет доступна после освобождения объекта.</p>}
+                <div><label className="text-xs text-gray-500 mb-1 block">Статус</label><Select aria-label="Статус" value={propStatus} onChange={next =>setPropStatus(next)} disabled={occupied}><SelectOption>Активно</SelectOption><SelectOption>Продано</SelectOption><SelectOption>Сдано</SelectOption><SelectOption>Неактивно</SelectOption></Select></div>
+                {occupied && <p className="@min-[28rem]:col-span-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Объект сдан. Чтобы изменить статус или направление, нажмите «Объект освободился» в карточке.</p>}
               </div>
             </section>
             <section className="rounded-xl border bg-card p-3 space-y-2">
@@ -379,7 +395,26 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
                 <div><label className="text-xs text-gray-500 mb-1 block">Город</label><Input value={city} onChange={e=>setCity(e.target.value)} placeholder="Шымкент" className="text-sm" /></div>
                 <div><label className="text-xs text-gray-500 mb-1 block">Район</label><Combobox value={district} onChange={setDistrict} options={districtOptions} placeholder="Выберите район Шымкента" /></div>
                 <div><label className="text-xs text-gray-500 mb-1 block">Жилой комплекс</label><Input value={complex} onChange={e=>setComplex(e.target.value)} placeholder="ЖК Комфорт" className="text-sm" /></div>
-                <div><label className="text-xs text-gray-500 mb-1 block">Кол-во комнат</label><Input value={rooms} onChange={e=>setRooms(e.target.value)} type="number" placeholder="2" className="text-sm" /></div>
+                {showRooms && <div>
+                  <label className="text-xs text-gray-500 mb-1 block">Кол-во комнат</label>
+                  <Select aria-label="Кол-во комнат" value={rooms} onChange={setRooms}>
+                    <SelectOption value="">Не выбрано</SelectOption>
+                    {Array.from(new Set([...Array.from({ length: 20 }, (_, i) => String(i + 1)), rooms].filter(Boolean))).map(n => <SelectOption key={n}>{n}</SelectOption>)}
+                  </Select>
+                </div>}
+                {saleLand && ([
+                  ["Форма участка", plotShape, setPlotShape, ["Ровный", "Прямоугольный", "Нестандартная форма"]],
+                  ["Рельеф", relief, setRelief, ["Ровный", "Есть холмы"]],
+                  ["Ограничения", restrictions, setRestrictions, ["Делимый", "Неделимый"]],
+                ] as const).map(([label, value, change, options]) => (
+                  <div key={label}>
+                    <label className="text-xs text-gray-500 mb-1 block">{label}</label>
+                    <Select aria-label={label} value={value} onChange={change}>
+                      <SelectOption value="">Не выбрано</SelectOption>
+                      {options.map(option => <SelectOption key={option}>{option}</SelectOption>)}
+                    </Select>
+                  </div>
+                ))}
                 <div className="space-y-1">
               <label htmlFor="property-area" className="block text-xs text-gray-500">Площадь</label>
               <div className="flex items-center gap-2">
@@ -410,7 +445,7 @@ export default function AddPropertyForm({ property, onSuccess, onClose }: { prop
             <div key={url} className="relative h-20 w-20 overflow-hidden rounded-xl border">
               <button type="button" onClick={() => setViewPhotoIndex(index)} aria-label={`Открыть фото ${index + 1} на весь экран`}
                 className="block h-full w-full cursor-zoom-in focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500">
-                <img src={propertyPhotoImageProps(url, "thumb").src} alt={`Фото ${index + 1}`} className="h-full w-full object-cover" />
+                <Image width={80} height={80} unoptimized src={propertyPhotoImageProps(url, "thumb").src} alt={`Фото ${index + 1}`} className="h-full w-full object-cover" />
                 <span className="absolute bottom-1 left-1 rounded bg-black/60 p-1 text-white"><Maximize2 className="size-4" /></span>
               </button>
               <button type="button" disabled={loading} onClick={() => setRemovePhoto(url)}

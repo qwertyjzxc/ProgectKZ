@@ -1,5 +1,6 @@
 "use client";
 
+import ContractNumberField, { useContractNumber } from "@/components/ContractNumberField";
 import DatePicker from "@/components/DatePicker";
 import { Select, SelectOption } from "@/components/ui/select";
 import { useState, useRef } from "react";
@@ -8,18 +9,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import PhoneInput from "@/components/PhoneInput";
 import MoneyInput from "@/components/MoneyInput";
-import { type Deal, type DealFormValues } from "@/lib/deal-types";
+import { type Deal, type DealFormValues, isClosedDeal } from "@/lib/deal-types";
 import { CONTRACT_KINDS } from "@/lib/client-status";
 import { toISODate } from "@/lib/format";
 import { fileViewHref } from "@/lib/file-links";
 import { Upload, Trash2, FileText, X, Loader2 } from "lucide-react";
 
-import { PAYMENT_OPTIONS } from "@/lib/client-preferences";
+import { PAYMENT_OPTIONS, RENT_PAYMENT_OPTIONS } from "@/lib/client-preferences";
 
 export default function DealFormModal({ deal, onClose, onSave, dealType }: {
   deal: Deal; onClose: () => void; onSave: (d: DealFormValues) => void | Promise<void>; dealType: string;
 }) {
-  const [contract, setContract] = useState(deal.contract || "");
+  const contractField = useContractNumber(deal.category, deal.contract);
   const [contractKind, setContractKind] = useState(deal.contract_kind || "");
   const [name, setName] = useState(deal.name || "");
   const [phone, setPhone] = useState(deal.phone || "");
@@ -28,7 +29,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
   const [completionDate, setCompletionDate] = useState(toISODate(deal.completion_date || "") || "");
   const [broker, setBroker] = useState(deal.broker || "");
   const [payment, setPayment] = useState(deal.payment || "");
-  const [commission, setCommission] = useState(deal.commission ? String(deal.commission) : "");
+  const [commission, setCommission] = useState(deal.commission != null ? String(deal.commission) : "");
   const [expenses, setExpenses] = useState(deal.expenses == null ? "" : String(deal.expenses));
   const [documents, setDocuments] = useState<{ name: string; url: string }[]>(() => {
     const raw = deal.documents;
@@ -70,13 +71,18 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
     e.preventDefault();
     // Двойной клик кнопки или Enter+клик раньше слали два POST/PUT на сервер —
     // в БД появлялась дублирующая сделка (и две записи в журнале/уведомлениях).
-    if (submitRef.current || docUploading) return;
+    if (submitRef.current || contractField.busy || docUploading) return;
+    if (isClosedDeal(deal.completed)) {
+      if (!amount.trim() || !(Number(amount) > 0)) return setSaveError("Укажите положительную сумму сделки");
+      if (!commission.trim() || !(Number(commission) >= 0)) return setSaveError("Укажите комиссию или введите 0");
+      if (!completionDate) return setSaveError("Укажите дату оформления сделки");
+    }
     setSaveError("");
     submitRef.current = true;
     setSaving(true);
     try {
       await onSave({
-        name, phone, contract, contract_kind: contractKind, amount: Number(amount) || 0,
+        name, phone, contract: contractField.value, contractAuto: contractField.automatic, contract_kind: contractKind, amount: Number(amount) || 0,
         commission: Number(commission) || 0, expenses: expenses.trim() === "" ? null : Number(expenses),
         payment, notes, broker, completion_date: completionDate, dealType,
         documents: JSON.stringify(documents),
@@ -106,7 +112,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
               {deal.owner_name && <p>Собственник {deal.owner_name}</p>}
             </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Сумма сделки, ₸</label><MoneyInput value={amount} onChange={setAmount} placeholder="25000000" /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contract} onChange={e => setContract(e.target.value)} placeholder="№ договора" className="text-sm" /></div>
+            <ContractNumberField field={contractField} />
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Вид договора</label>
               <Select aria-label="Вид договора" value={contractKind} onChange={setContractKind}>
@@ -118,7 +124,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
             <div><label className="text-xs text-gray-500 mb-1 block">Расходы по сделке, ₸</label><MoneyInput value={expenses} onChange={setExpenses} placeholder="Не внесены" /></div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label>
-              <Select aria-label="Способ оплаты" value={payment} onChange={setPayment}><SelectOption value="">Не указано</SelectOption>{[...new Set([...PAYMENT_OPTIONS, ...(payment ? [payment] : [])])].map(o => <SelectOption key={o}>{o}</SelectOption>)}</Select>
+              <Select aria-label="Способ оплаты" value={payment} onChange={setPayment}><SelectOption value="">Не указано</SelectOption>{(["arenda", "Аренда"].includes(deal.category) ? RENT_PAYMENT_OPTIONS : [...new Set([...PAYMENT_OPTIONS, ...(payment ? [payment] : [])])]).map(o => <SelectOption key={o}>{o}</SelectOption>)}</Select>
             </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Дата завершения</label><DatePicker aria-label="Дата завершения сделки" value={completionDate} onChange={setCompletionDate} /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Брокер</label><Input value={broker} onChange={e => setBroker(e.target.value)} placeholder="Имя брокера" className="text-sm" /></div>
@@ -149,7 +155,7 @@ export default function DealFormModal({ deal, onClose, onSave, dealType }: {
           <div className="sticky bottom-0 z-10 -mx-3 sm:-mx-5 -mb-3 sm:-mb-5 flex flex-wrap justify-end gap-2 border-t bg-card p-3 sm:px-5">
             {saveError && <p role="alert" className="mr-auto text-sm text-red-600">{saveError}</p>}
             <Button variant="outline" type="button" onClick={dismiss} disabled={saving || docUploading} size="sm">Отмена</Button>
-            <Button type="submit" variant="blue" disabled={saving || docUploading}>{saving && <Loader2 className="w-4 h-4 animate-spin inline mr-1" />}Сохранить</Button>
+            <Button type="submit" variant="blue" disabled={saving || contractField.busy || docUploading}>{saving && <Loader2 className="w-4 h-4 animate-spin inline mr-1" />}Сохранить</Button>
           </div>
         </form>
       </div>

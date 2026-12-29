@@ -59,7 +59,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (previousStatus !== undefined && previousStatus !== (existing.status || "")) {
     return NextResponse.json({ error: "Статус объекта изменился. Откройте карточку заново." }, { status: 409 });
   }
-  if (existing.deal_type === "both" && existing.status === "Сдано" && (status !== existing.status || (details.deal_type !== undefined && details.deal_type !== "both"))) {
+  if (existing.status === "Сдано" && (status !== existing.status || (details.deal_type !== undefined && details.deal_type !== (existing.deal_type ?? "")))) {
     return NextResponse.json({ error: "Объект сдан. Сначала освободите его через карточку объекта." }, { status: 409 });
   }
   if (!isAdmin && status !== existing.status && (status === "Неактивно" || existing.status === "Неактивно")) return forbidden();
@@ -149,9 +149,10 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
   if (gate.denied) return gate.denied;
   const { user } = gate;
   const { id } = await params;
-  const { data: property } = await serviceClient.from("properties").select("id,title").eq("id", id).maybeSingle();
-  const { error } = await serviceClient.from("properties").update({ status: "Неактивно" }).eq("id", id);
+  const { data: property, error } = await serviceClient.from("properties").update({ status: "Неактивно" })
+    .eq("id", id).or("status.is.null,status.not.in.(Неактивно,Сдано)").select("id,title").maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!property) return NextResponse.json({ error: "Объект сдан, уже в архиве или недоступен" }, { status: 409 });
   const goneTitle = property?.title || "";
   const goneUserId = user.id;
   after(async () => {

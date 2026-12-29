@@ -1,4 +1,6 @@
 "use client";
+import PartnerBadge from "@/components/PartnerBadge";
+import ContractNumberField, { useContractNumber } from "@/components/ContractNumberField";
 import { useFormDraft } from "./useFormDraft";
 
 import { Select as PickerSelect, SelectOption } from "@/components/ui/select";
@@ -20,8 +22,10 @@ import { SHYMKENT_DISTRICTS, SHYMKENT_JK } from "@/lib/shymkent";
 import { useProfile, profileName } from "@/lib/profile-context";
 import { type Client, type ClientFormData } from "@/lib/client-types";
 import { CLIENT_SOURCE_OPTIONS, normalizeClientSource } from "@/lib/client-source";
-import { PAYMENT_OPTIONS, isApartmentRental, contractTypeOptions, clientContractStatus } from "@/lib/client-preferences";
-import { todayLocalISO, formatNumber } from "@/lib/format";
+import { PAYMENT_OPTIONS, RENT_PAYMENT_OPTIONS, isCommercial, isApartmentRental, contractTypeOptions, clientContractStatus } from "@/lib/client-preferences";
+import MoneyInput from "./MoneyInput";
+import { clientBudgetError, wholeTenge } from "@/lib/money-input";
+import { todayLocalISO } from "@/lib/format";
 import { X } from "lucide-react";
 
 function toDateInputValue(v: string): string {
@@ -37,10 +41,10 @@ function fromDateInputValue(v: string): string {
   return `${m[3]}.${m[2]}.${m[1]}`;
 }
 
-function Select({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: string[] }) {
+function Select({ label, value, onChange, options }: { label?: string; value: string; onChange: (v: string) => void; options: string[] }) {
   return (
     <PickerSelect value={value} onChange={onChange}>
-      <SelectOption value="">{label}</SelectOption>
+      {label && <SelectOption value="">{label}</SelectOption>}
       {options.map(opt => <SelectOption key={opt} value={opt}>{opt}</SelectOption>)}
     </PickerSelect>
   );
@@ -126,7 +130,9 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   const [saving, setSaving] = useState(false);
   const [contractBusy, setContractBusy] = useState(false);
   const [documentsBusy, setDocumentsBusy] = useState(false);
-  const brokerNames = useMemo(() => allProfiles.map(p => profileName(p)).filter(Boolean).sort(), [allProfiles]);
+  const isAdmin = currentProfile?.role === "admin";
+  const brokers = allProfiles.filter(profile => profile.is_active && profileName(profile))
+    .sort((a, b) => profileName(a).localeCompare(profileName(b), "ru"));
   const [districtOptions, setDistrictOptions] = useState<string[]>(SHYMKENT_DISTRICTS);
   const [jkOptions, setJkOptions] = useState<string[]>(SHYMKENT_JK);
   const isArenda = category !== "prodaja";
@@ -135,8 +141,10 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   const [type, setType] = useState(client?.type || defaultType || "");
   const [date, setDate] = useState(client?.date ? toDateInputValue(client.date) : todayLocalISO());
   const [name, setName] = useState(client?.name || "");
+  const [city, setCity] = useState(client?.city || "");
   const [source, setSource] = useState(() => normalizeClientSource(client?.source));
   const [phone, setPhone] = useState(client?.phone ? formatPhone(client.phone) : "");
+  const [brokerId, setBrokerId] = useState(client ? client.broker_id ?? null : currentProfile?.id ?? null);
   const [broker, setBroker] = useState(client ? client.broker : profileName(currentProfile));
   const [completed, setCompleted] = useState(client ? activeClientStatus(client.completed) : NEW_CLIENT_STATUS);
   const [reason, setReason] = useState(client?.reason || "");
@@ -154,17 +162,14 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   const [areaMax, setAreaMax] = useState(client?.area_max != null ? String(client.area_max) : "");
   const [areaUnit, setAreaUnit] = useState(client?.area_unit || "сот");
   // ТЗ: «Бюджет от» + «Бюджет до»; одно число — только «до»
-  const [amountFrom, setAmountFrom] = useState(client?.amount_min != null && client.amount_min> 0 ? formatNumber(client.amount_min) : "");
-  const [amountTo, setAmountTo] = useState(client?.amount && client.amount> 0 ? formatNumber(client.amount) : "");
+  const [amountFrom, setAmountFrom] = useState(client?.amount_min != null && client.amount_min> 0 ? String(client.amount_min) : "");
+  const [amountTo, setAmountTo] = useState(client?.amount && client.amount> 0 ? String(client.amount) : "");
   const [furniture, setFurniture] = useState<string[]>(() => splitMulti(client?.furniture));
   // Земля-специфика
   const [plotType, setPlotType] = useState(client?.plot_type || "");
   const [purpose, setPurpose] = useState(client?.purpose || "");
   const [communications, setCommunications] = useState(client?.communications || "");
   const [access, setAccess] = useState(client?.access || "");
-  const [plotShape, setPlotShape] = useState(client?.plot_shape || "");
-  const [relief, setRelief] = useState(client?.relief || "");
-  const [restrictions, setRestrictions] = useState(client?.restrictions || "");
   // Помещение-специфика
   const [premiseType, setPremiseType] = useState(() => splitMulti(client?.premise_type));
   const [finishing, setFinishing] = useState(() => splitMulti(client?.finishing));
@@ -172,7 +177,9 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   // --- Условия аренды / покупки ---
   const [rentalPeriod, setRentalPeriod] = useState(client?.rental_period || "");
   const [moveInDate, setMoveInDate] = useState(client?.move_in_date ? toDateInputValue(client.move_in_date) : "");
-  const [whoLives, setWhoLives] = useState(client?.who_lives || "");
+  const residents = client?.who_lives || "";
+  const [whoLives, setWhoLives] = useState(residents.startsWith("Другое:") ? "Другое" : residents);
+  const [otherResidents, setOtherResidents] = useState(residents.startsWith("Другое:") ? residents.slice(7).trim() : "");
   const [peopleCount, setPeopleCount] = useState(client?.people_count ? String(client.people_count) : "1");
   const [pets, setPets] = useState(client?.pets || "");
   const [petDetails, setPetDetails] = useState(client?.pet_details || "");
@@ -180,9 +187,13 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
   const apartmentRental = isApartmentRental(category, type);
 
   // --- Договор с клиентом ---
-  const [contract, setContract] = useState(client?.contract || "");
+  const contractField = useContractNumber(category ?? "arenda", client?.contract);
+  const contract = contractField.value;
+  const suggestIfEmpty = () => {
+    if (!contract?.trim() && !contractField.busy) contractField.suggest();
+  };
   const [contractComment, setContractComment] = useState(client?.contract_comment || "");
-  const [contractStatus, setContractStatus] = useState(() => clientContractStatus(client?.contract_status, client?.contract_valid_until));
+  const [contractStatus, setContractStatus] = useState(() => client ? clientContractStatus(client.contract_status, client.contract_valid_until) || "Истёк" : "Не подписан");
   const [contractType, setContractType] = useState(client?.contract_type || "");
   const [contractDate, setContractDate] = useState(client?.contract_date ? toDateInputValue(client.contract_date) : "");
   const [contractValidUntil, setContractValidUntil] = useState(client?.contract_valid_until ? toDateInputValue(client.contract_valid_until) : "");
@@ -211,21 +222,25 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
 
   const { dismiss, clear, cancel, dialogs } = useFormDraft(
     !client && currentProfile ? ["client", currentProfile.id, category, defaultType].join(":") : null,
-    { type, date, name, source, phone, broker, completed,
+    { type, date, name, city, source, phone, broker, brokerId, completed,
       reason, statusComment, resumeDate, districts, jks, address, rooms,
       area, areaMin, areaMax, areaUnit, amountFrom, amountTo, furniture,
-      plotType, purpose, communications, access, plotShape, relief, restrictions,
-      premiseType, finishing, rentalPeriod, moveInDate, whoLives, peopleCount, pets,
-      petDetails, paymentMethod, contract, contractComment, contractStatus, contractType, contractDate,
+      plotType, purpose, communications, access,
+      premiseType, finishing, rentalPeriod, moveInDate, whoLives, otherResidents, peopleCount, pets,
+      petDetails, paymentMethod, contract, contractAuto: contractField.automatic, contractComment, contractStatus, contractType, contractDate,
       contractValidUntil, contractFile, preferences, notes, tags, documents },
     draft => {
       setType(draft.type);
       setDate(draft.date);
       setName(draft.name);
+      setCity(draft.city ?? "");
       setSource(draft.source);
       setPhone(draft.phone);
-      setBroker(draft.broker);
-      setCompleted(draft.completed);
+      if (isAdmin) {
+        setBroker(draft.broker);
+        setBrokerId(draft.brokerId ?? null);
+      }
+      setCompleted(!isAdmin && draft.completed === DEAL_DONE_STATUS ? "Сделка в процессе" : draft.completed);
       setReason(draft.reason);
       setStatusComment(draft.statusComment);
       setResumeDate(draft.resumeDate);
@@ -237,28 +252,27 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
       setAreaMin(draft.areaMin);
       setAreaMax(draft.areaMax);
       setAreaUnit(draft.areaUnit);
-      setAmountFrom(draft.amountFrom);
-      setAmountTo(draft.amountTo);
+      setAmountFrom(wholeTenge(draft.amountFrom) ?? "");
+      setAmountTo(wholeTenge(draft.amountTo) ?? "");
       setFurniture(draft.furniture);
       setPlotType(draft.plotType);
       setPurpose(draft.purpose);
       setCommunications(draft.communications);
       setAccess(draft.access);
-      setPlotShape(draft.plotShape);
-      setRelief(draft.relief);
-      setRestrictions(draft.restrictions);
       setPremiseType(draft.premiseType);
       setFinishing(draft.finishing);
       setRentalPeriod(draft.rentalPeriod);
       setMoveInDate(draft.moveInDate);
       setWhoLives(draft.whoLives);
+      setOtherResidents(draft.otherResidents || "");
       setPeopleCount(draft.peopleCount);
       setPets(draft.pets);
       setPetDetails(draft.petDetails);
       setPaymentMethod(draft.paymentMethod);
-      setContract(draft.contract);
+      if (draft.contractAuto) contractField.suggest();
+      else contractField.edit(draft.contract);
       setContractComment(draft.contractComment);
-      setContractStatus(draft.contractStatus);
+      setContractStatus(clientContractStatus(draft.contractStatus, draft.contractValidUntil) || "Истёк");
       setContractType(draft.contractType);
       setContractDate(draft.contractDate);
       setContractValidUntil(draft.contractValidUntil);
@@ -298,7 +312,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (saving || contractBusy || documentsBusy) return;
+    if (saving || contractField.busy || contractBusy || documentsBusy) return;
     const missing = [!name.trim() && "имя клиента", !type && "тип недвижимости"].filter(Boolean);
     if (missing.length) { setFormError("Заполните: " + missing.join(", ")); return; }
     // ТЗ §5: причина обязательна для Приостановлен / Закрыт без сделки
@@ -315,17 +329,21 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
       return;
     }
     setFormError("");
-    const amountMin = amountFrom.trim() ? digits(amountFrom) : null;
-    const amount = amountTo.trim() ? digits(amountTo) : (amountMin ?? 0);
+    const amountMin = amountFrom.trim() ? Number(amountFrom) : null;
+    const amount = amountTo.trim() ? Number(amountTo) : 0;
+    const budgetError = clientBudgetError(amountMin, amount);
+    if (budgetError) { setFormError(budgetError); return; }
     const aMin = areaMin.trim() ? digits(areaMin) : null;
     const aMax = areaMax.trim() ? digits(areaMax) : null;
     const payload: ClientFormData = {
       // Основное
       type, date: fromDateInputValue(date), name, phone, broker, completed,
+      broker_id: brokerId, crm_version: client?.crm_version,
+      ...(isCommercial(type) ? { city } : {}),
       // Что ищет клиент
       district: districts.join(", "),
       jk: jks.join(", "),
-      address, rooms,
+      address, rooms: isCommercial(type) || type === "Земля" ? (client?.type === type ? client.rooms : "") : rooms,
       area: type === "Земля" ? area : (areaMin || areaMax ? String(areaMin || areaMax) : area),
       area_min: type === "Земля" ? null : aMin,
       area_max: type === "Земля" ? null : aMax,
@@ -334,16 +352,16 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
       // Условия
       rental_period: rentalPeriod,
       move_in_date: apartmentRental ? fromDateInputValue(moveInDate) : (client?.move_in_date || ""),
-      who_lives: apartmentRental ? whoLives : (client?.who_lives || ""),
+      who_lives: apartmentRental ? (whoLives === "Другое" && otherResidents.trim() ? "Другое: " + otherResidents.trim() : whoLives) : (client?.who_lives || ""),
       people_count: apartmentRental ? parseInt(peopleCount) || 1 : (client?.people_count || 1),
       pets: apartmentRental ? pets : (client?.pets || ""),
       pet_details: apartmentRental ? (pets === "Есть" ? petDetails.trim() : "") : (client?.pet_details || ""),
       payment_method: paymentMethod,
       // Договор
-      contract,
+      contract, contractAuto: contractField.automatic,
       source,
       contract_comment: contractComment,
-      contract_status: contractStatus,
+      contract_status: contractStatus === "Истёк" && client?.contract_status === "Истек" ? "Истек" : contractStatus,
       contract_type: contractTypes.includes(contractType) ? contractType : "",
       contract_date: fromDateInputValue(contractDate),
       contract_valid_until: fromDateInputValue(contractValidUntil),
@@ -363,9 +381,6 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
       payload.purpose = purpose;
       payload.communications = communications;
       payload.access = access;
-      payload.plot_shape = plotShape;
-      payload.relief = relief;
-      payload.restrictions = restrictions;
     }
     setSaving(true);
     try {
@@ -396,7 +411,8 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
             </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Дата обращения</label><DatePicker aria-label="Дата обращения" value={date} onChange={setDate} /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Имя *</label><Input aria-required="true" aria-invalid={!!formError && !name.trim()} value={name} onChange={e => setName(e.target.value)} placeholder="Фамилия Имя" className="text-sm" /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Телефон</label><PhoneInput value={phone} onChange={setPhone} /></div>
+            <div><label className="text-xs text-gray-500 mb-1 flex items-center gap-2">Телефон <PartnerBadge clientKey={client && category ? "clients_" + category + ":" + client.id : undefined} phone={client?.phone_masked ? null : phone} /></label><PhoneInput value={phone} onChange={setPhone} /></div>
+            {isCommercial(type) && <label className="text-xs text-gray-500">Город<Input className="mt-1 text-sm text-foreground" maxLength={150} value={city} onChange={e => setCity(e.target.value)} /></label>}
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Источник обращения</label>
               <PickerSelect aria-label="Источник обращения" value={source} onChange={setSource}>
@@ -408,7 +424,22 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Брокер</label>
-              <Combobox value={broker} onChange={setBroker} options={brokerNames} placeholder={brokerNames.length ? "Выберите сотрудника" : "Нет сотрудников — введите имя"} />
+              {isAdmin ? (
+                <PickerSelect aria-label="Брокер" value={brokerId ? String(brokerId) : broker ? "legacy" : ""} onChange={value => {
+                  const selected = brokers.find(profile => String(profile.id) === value);
+                  setBrokerId(selected?.id ?? null);
+                  setBroker(profileName(selected));
+                }}>
+                  <SelectOption value="">Не назначен</SelectOption>
+                  {broker && !brokers.some(profile => profile.id === brokerId) &&
+                    <SelectOption value={brokerId ? String(brokerId) : "legacy"}>{broker}</SelectOption>}
+                  {brokers.map(profile => (
+                    <SelectOption key={profile.id} value={String(profile.id)}>
+                      {profileName(profile) + (brokers.some(other => other.id !== profile.id && profileName(other) === profileName(profile)) ? " · " + profile.username : "")}
+                    </SelectOption>
+                  ))}
+                </PickerSelect>
+              ) : <Input readOnly value={broker || "Не назначен"} aria-label="Брокер" title="Назначение меняет администратор" />}
             </div>
             <div className={needsReason(completed) ? undefined : "sm:col-span-2"}>
               <label className="text-xs text-gray-500 mb-1 block">Статус</label>
@@ -420,8 +451,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
                 setResumeDate("");
                 setFormError("");
               }}>
-                {client && <SelectOption value="">Без статуса</SelectOption>}
-                {CLIENT_FUNNEL_STATUSES.filter(s => !client || s !== DEAL_DONE_STATUS || client.completed === DEAL_DONE_STATUS)
+                {CLIENT_FUNNEL_STATUSES.filter(s => s !== DEAL_DONE_STATUS || (client ? client.completed === DEAL_DONE_STATUS : isAdmin))
                   .map(s => <SelectOption key={s} value={s}>{s}</SelectOption>)}
               </PickerSelect>
               {!client && completed === DEAL_DONE_STATUS && (
@@ -457,12 +487,13 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
                 <Select label="Не указано" value={rentalPeriod} onChange={setRentalPeriod} options={withLegacy(RENTAL_PERIOD_OPTIONS, rentalPeriod)} />
               </div>
             )}
-            <div><label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label><Select label="Не указано" value={paymentMethod} onChange={setPaymentMethod} options={withLegacy(PAYMENT_OPTIONS, paymentMethod)} /></div>
+            <div><label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label><Select label="Не указано" value={paymentMethod} onChange={setPaymentMethod} options={isArenda ? RENT_PAYMENT_OPTIONS : withLegacy(PAYMENT_OPTIONS, paymentMethod)} /></div>
             {apartmentRental && <>
             <div><label className="text-xs text-gray-500 mb-1 block">Дата заезда</label><DatePicker aria-label="Дата заезда" value={moveInDate} onChange={setMoveInDate} /></div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Кто будет проживать</label>
               <Select label="Не указано" value={whoLives} onChange={setWhoLives} options={withLegacy(WHO_LIVES_OPTIONS, whoLives)} />
+              {whoLives === "Другое" && <Input aria-label="Кто будет проживать" className="mt-2" placeholder="Уточните, кто будет проживать" value={otherResidents} onChange={event => setOtherResidents(event.target.value)} />}
             </div>
             <div><label className="text-xs text-gray-500 mb-1 block">Количество человек</label><Input value={peopleCount} onChange={e => setPeopleCount(e.target.value)} type="number" placeholder="1" className="text-sm" /></div>
             <div className={isArenda && type !== "Земля" ? "sm:col-span-2" : undefined}>
@@ -475,14 +506,23 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
           <FormBlock title="Договор с клиентом" className="order-4">
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Статус договора</label>
-              <Select label="Не указано" value={contractStatus} onChange={setContractStatus} options={CONTRACT_STATUS_OPTIONS} />
+              <Select value={contractStatus} onChange={next => {
+                setContractStatus(next);
+                if (next === "Подписан") suggestIfEmpty();
+              }} options={contractStatus === "Истёк" ? ["Истёк", ...CONTRACT_STATUS_OPTIONS] : CONTRACT_STATUS_OPTIONS} />
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Вид договора</label>
-              <Select label="Не указано" value={contractTypes.includes(contractType) ? contractType : ""} onChange={setContractType} options={contractTypes} />
+              <Select label="Не указано" value={contractTypes.includes(contractType) ? contractType : ""} onChange={next => {
+                setContractType(next);
+                if (next) suggestIfEmpty();
+              }} options={contractTypes} />
             </div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Номер договора</label><Input value={contract} onChange={e => setContract(e.target.value)} placeholder="№ договора" className="text-sm" /></div>
-            <div><label className="text-xs text-gray-500 mb-1 block">Дата подписания</label><DatePicker aria-label="Дата подписания договора" value={contractDate} onChange={setContractDate} /></div>
+            <ContractNumberField field={contractField} />
+            <div><label className="text-xs text-gray-500 mb-1 block">Дата подписания</label><DatePicker aria-label="Дата подписания договора" value={contractDate} onChange={date => {
+              setContractDate(date);
+              if (date) suggestIfEmpty();
+            }} /></div>
             <div><label className="text-xs text-gray-500 mb-1 block">Срок действия (до)</label><DatePicker aria-label="Срок действия договора" value={contractValidUntil} onChange={setContractValidUntil} /></div>
             <label className="block text-xs text-gray-500">Комментарий к договору
               <Input className="mt-1" value={contractComment} onChange={e => setContractComment(e.target.value)} />
@@ -508,7 +548,12 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
               <label className="text-xs text-gray-500 mb-1 block">Предпочтительный адрес / улица</label>
               <AddressAutocomplete value={address} onChange={setAddress} placeholder="г. Шымкент, ул., дом, кв." />
             </div>
-            {type !== "Земля" && <div><label className="text-xs text-gray-500 mb-1 block">Кол-во комнат</label><Input value={rooms} onChange={e => setRooms(e.target.value)} placeholder="Кол-во комнат" className="text-sm" /></div>}
+            {type !== "Земля" && !isCommercial(type) && (
+              <div>
+                <label htmlFor="client-rooms" className="text-xs text-gray-500 mb-1 block">Кол-во комнат</label>
+                <Input id="client-rooms" value={rooms} onChange={e => setRooms(e.target.value)} placeholder="Кол-во комнат" className="text-sm" />
+              </div>
+            )}
             {type === "Земля" ? (
               <div>
                 <label className="text-xs text-gray-500 mb-1 block">Площадь</label>
@@ -533,9 +578,9 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Бюджет, ₸{isArenda ? "/мес" : ""} (от — до)</label>
               <div className="flex items-center gap-2">
-                <Input value={amountFrom} onChange={e => setAmountFrom(formatNumber(e.target.value.replace(/[^\d]/g, "")))} placeholder="от" className="text-sm" />
+                <MoneyInput value={amountFrom} onChange={setAmountFrom} placeholder="от" />
                 <span className="text-xs text-gray-400">—</span>
-                <Input value={amountTo} onChange={e => setAmountTo(formatNumber(e.target.value.replace(/[^\d]/g, "")))} placeholder="до" className="text-sm" />
+                <MoneyInput value={amountTo} onChange={setAmountTo} placeholder="до" />
               </div>
               <p className="text-[11px] text-gray-400 mt-1">Если названа одна максимальная сумма — заполните только «до»</p>
             </div>
@@ -551,7 +596,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
                 <MultiChoice label="Тип помещения" options={PREMISE_TYPES} value={premiseType} onChange={setPremiseType} />
               </div>
             ) : null}
-            {type !== "Земля" && (
+            {type !== "Земля" && !(isArenda && ["Дом", "Дома"].includes(type)) && (
               <div>
                 <label className="text-xs text-gray-500 mb-1 block">Отделка</label>
                 <MultiChoice label="Отделка" options={FINISHING_TYPES} value={finishing} onChange={setFinishing} />
@@ -583,19 +628,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
                 </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Подъездные пути</label>
-                  <Select label="Не указано" value={access} onChange={setAccess} options={["Вдоль дороги", "Внутри"]} />
-                </div>
-                <div>
-                  <label className="text-xs text-gray-500 mb-1 block">Форма участка</label>
-                  <Select label="Не указано" value={plotShape} onChange={setPlotShape} options={["Ровный", "Прямоугольный", "Нестандартная форма"]} />
-                </div>
-                <div>
-                  <label className="text-xs text-gray-500 mb-1 block">Рельеф</label>
-                  <Select label="Не указано" value={relief} onChange={setRelief} options={["Ровный", "Есть холмы"]} />
-                </div>
-                <div>
-                  <label className="text-xs text-gray-500 mb-1 block">Ограничения</label>
-                  <Select label="Не указано" value={restrictions} onChange={setRestrictions} options={["Делимый", "Неделимый"]} />
+                  <MultiChoice label="Подъездные пути" options={["Вдоль дороги", "Внутри"]} value={splitMulti(access)} onChange={values => setAccess(values.join(", "))} />
                 </div>
               </>
             )}
@@ -604,7 +637,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
             <div className="sm:col-span-2">
               <label className="text-xs text-gray-500 mb-1 block">Теги</label>
               <div className="flex flex-wrap gap-1.5">
-                {tagOptions.map(tag => {
+                {tagOptions.filter(tag => tag !== "Партнёры").map(tag => {
                   const checked = tags.includes(tag);
                   return (
                     <button
@@ -637,7 +670,7 @@ export default function ClientFormModal({ client, onClose, onSave, defaultType, 
         <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 px-4 py-3 sm:px-6 border-t bg-card">
           {formError && <p role="alert" className="mr-auto rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
           <Button variant="outline" type="button" onClick={cancel} className="px-6">Отмена</Button>
-          <Button type="submit" disabled={saving || contractBusy || documentsBusy} form="client-form" variant="blue" className="px-8">
+          <Button type="submit" disabled={saving || contractField.busy || contractBusy || documentsBusy} form="client-form" variant="blue" className="px-8">
             {client ? "Сохранить" : completed === DEAL_DONE_STATUS ? "Добавить и оформить сделку" : "Добавить"}
           </Button>
         </div>

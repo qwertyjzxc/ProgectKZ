@@ -57,7 +57,7 @@ function roomChoices(value: string) {
   if (numbers.length === 2 && /[-–—]/.test(value)) {
     return (n: number) => n >= numbers[0] && n <= numbers[1];
   }
-  return (n: number) => numbers.includes(n) || (numbers.length === 1 && value.includes("+") && n >= numbers[0]);
+  return (n: number) => numbers.includes(n) || (numbers.some(min => value.includes(min + "+") && n >= min));
 }
 
 // Compile client preferences once, including when counting matches for an entire page.
@@ -76,7 +76,7 @@ export function prepareRequest(client: RequestRow, rent: boolean) {
     minArea: (Number(client.area_min) || oldArea) * factor,
     maxArea: (Number(client.area_max) || oldArea) * factor,
     min: Number(client.amount_min) || 0, max: Number(client.amount) || 0,
-    rooms: type !== "land" && /[1-9]/.test(rooms) ? acceptsRooms : null,
+    rooms: type !== "land" && type !== "office" && /[1-9]/.test(rooms) ? acceptsRooms : null,
     furniture: client.furniture && client.furniture !== "Любая" ? client.furniture : null,
   };
 }

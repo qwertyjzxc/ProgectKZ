@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { Select, SelectOption } from "@/components/ui/select";
 import AccessGrantsPanel from "@/components/dashboard/AccessGrantsPanel";
 
@@ -275,7 +276,10 @@ function ProfileCard({ profile, onEdit, onDelete }: { profile: Profile; onEdit: 
         <div className="flex items-center gap-3">
           <div className={"size-12 shrink-0 rounded-2xl flex items-center justify-center text-lg font-semibold tracking-tight " + avatarClass}>{initials}</div>
           <div>
-            <p className="font-semibold text-gray-900">{profileName(profile) || profile.username}</p>
+            {profile.is_active ? (
+              <Link href={"/analytics?employee=" + profile.id} prefetch={false} title="Открыть аналитику сотрудника"
+                className="font-semibold text-primary hover:underline">{profileName(profile) || profile.username}</Link>
+            ) : <p className="font-semibold text-gray-900">{profileName(profile) || profile.username}</p>}
             <p className="text-xs text-gray-500">{profile.role === "admin" ? "Администратор" : profile.role === "manager" ? "Руководитель" : "Брокер"}</p>
           </div>
         </div>
@@ -308,7 +312,7 @@ function ProfileCard({ profile, onEdit, onDelete }: { profile: Profile; onEdit: 
         <Button variant="outline" size="sm" className="flex-1" onClick={onEdit}>
           <Edit3 className="w-3.5 h-3.5 mr-1" />Редактировать
         </Button>
-        <Button variant="outline" size="sm" className="text-red-500 hover:bg-red-50" onClick={onDelete}>
+        <Button variant="outline" size="sm" className="text-red-500 hover:bg-red-50" aria-label={"Удалить профиль " + (profileName(profile) || profile.username)} onClick={onDelete}>
           <Trash2 className="w-3.5 h-3.5" />
         </Button>
       </div>
@@ -378,7 +382,7 @@ export default function ProfilesPage() {
     <div>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="sm" onClick={() => router.back()}><ArrowLeft className="w-4 h-4" /></Button>
+          <Button variant="ghost" size="sm" aria-label="Назад" onClick={() => router.back()}><ArrowLeft className="w-4 h-4" /></Button>
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Управление профилями</h1>
             <p className="text-sm text-gray-500 mt-1">Создание и редактирование профилей сотрудников</p>

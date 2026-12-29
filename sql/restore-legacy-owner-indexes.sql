@@ -1,0 +1,11 @@
+BEGIN;
+CREATE INDEX IF NOT EXISTS idx_trgm_owners_doma_phone ON public.owners_doma USING gin (phone gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_trgm_owners_kvartiry_address ON public.owners_kvartiry USING gin (address gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_trgm_owners_kvartiry_jk ON public.owners_kvartiry USING gin (jk gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_trgm_owners_kvartiry_name ON public.owners_kvartiry USING gin (name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_trgm_owners_kvartiry_phone ON public.owners_kvartiry USING gin (phone gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_trgm_owners_pomescheniya_address ON public.owners_pomescheniya USING gin (address gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_trgm_owners_pomescheniya_name ON public.owners_pomescheniya USING gin (name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_trgm_owners_pomescheniya_phone ON public.owners_pomescheniya USING gin (phone gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_trgm_owners_zemlya_phone ON public.owners_zemlya USING gin (phone gin_trgm_ops);
+COMMIT;

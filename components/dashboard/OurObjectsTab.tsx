@@ -1,4 +1,5 @@
 "use client";
+import PartnerBadge from "@/components/PartnerBadge";
 import { useListState, useListScroll } from "@/lib/list-memory";
 import { Select, SelectOption } from "@/components/ui/select";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -9,7 +10,7 @@ import { useLinkedRecord } from "@/lib/use-linked-record";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Copy, Check, Loader2, Trash2, Plus, X, Filter, Square, CheckSquare, ChevronLeft, ChevronRight, Building2, MapPin, Search, ArrowUpRight, MoreHorizontal, Eye, Maximize2 } from "lucide-react";
+import { Copy, Check, Loader2, Trash2, Plus, X, Filter, Square, CheckSquare, ChevronLeft, ChevronRight, Building2, Search, ArrowUpRight, MoreHorizontal, Eye, Maximize2 } from "lucide-react";
 // Форма тяжёлая (загрузчик файлов, справочники) — отдельным чанком, только при открытии
 const AddPropertyForm = dynamic(() => import("@/components/AddPropertyForm"), { ssr: false });
 const SendToClientModal = dynamic(() => import("@/components/dashboard/SendToClientModal"), { ssr: false });
@@ -30,11 +31,12 @@ import PropertyWhatsAppButton from "@/components/PropertyWhatsAppButton";
 import PropertyPhotoViewer from "@/components/PropertyPhotoViewer";
 import PropertyPhotoSlides from "@/components/PropertyPhotoSlides";
 import { propertyPhotoUrls, propertyPhotoImageProps } from "@/lib/property-photos";
-import { ROOM_FILTER_OPTIONS } from "@/components/RoomCountSelect";
+import RoomCountSelect from "@/components/RoomCountSelect";
 
 export interface Property {
   id: string; title: string; price: number; rental_price?: number | null; rooms: number | null;
   address: string; district?: string; city?: string; building_type?: string; complex_name?: string;
+  plot_shape?: string | null; relief?: string | null; restrictions?: string | null;
   year_built?: number; area?: number; bathroom?: string; ceiling_height?: number;
   description: string; image_url: string; image_urls?: string[]; status?: string;
   property_type?: string; contract_number?: string; payment_method?: string; contacts?: string; created_at?: string;
@@ -42,6 +44,10 @@ export interface Property {
   area_unit?: string | null;
   crm_owner_table?: string | null; crm_owner_id?: number | null;
   origin_deal_table?: string | null; origin_deal_id?: number | null;
+}
+
+function archivable(p: Property) {
+  return p.status !== "Неактивно" && p.status !== "Сдано";
 }
 
 const statusColors: Record<string, string> = {
@@ -66,10 +72,14 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
     const value = JSON.parse(p.documents || "[]");
     if (Array.isArray(value)) documents = value.filter(d => typeof d?.name === "string" && typeof d?.url === "string");
   } catch { /* Older records may have empty attachment metadata. */ }
+  const saleLand = p.property_type === "Участок" && (p.deal_type === "pokupka" || p.deal_type === "both");
   const specs: Array<[string, string]> = [
     ["Направление", propertyDirectionLabel(p.deal_type)],
     ["Тип", p.property_type || ""],
-    ["Комнат", p.rooms != null ? String(p.rooms) : ""],
+    ["Форма участка", saleLand && p.plot_shape || ""],
+    ["Рельеф", saleLand && p.relief || ""],
+    ["Ограничения", saleLand && p.restrictions || ""],
+    ["Комнат", p.property_type !== "Помещение" && p.property_type !== "Участок" && p.rooms != null ? String(p.rooms) : ""],
     ["Площадь", p.area != null ? p.area + " " + (p.area_unit || "м²") : ""],
     ["Район", p.district || ""],
     ["Город", p.city || ""],
@@ -86,6 +96,7 @@ export function PropertyPreview({ p, onClose, onEdit, onAdd, onRelease, notice, 
           <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <h2 className="text-xl font-semibold tracking-tight text-gray-900 break-words">{p.property_type || "Карточка объекта"}</h2>
+            <PartnerBadge phone={p.contacts} />
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xl font-semibold tabular-nums text-gray-900 dark:text-price">{formatMoney(p.price)}{p.deal_type === "arenda" && "/мес"}</span>
               {p.status && <span className={`rounded-md px-2 py-1 text-xs font-medium ${statusColors[p.status] || "bg-gray-100 text-gray-600"}`}>{p.status}</span>}
@@ -222,7 +233,7 @@ export default function OurObjectsTab() {
   const [deleteMode, setDeleteMode] = useState(false);
   const [selection, setSelectedIds] = useState<Set<string>>(new Set());
   const visibleRows = loading ? [] : props;
-  const selectedIds = useMemo(() => new Set(props.filter(row => !loading && row.status !== "Неактивно" && selection.has(row.id))
+  const selectedIds = useMemo(() => new Set(props.filter(row => !loading && archivable(row) && selection.has(row.id))
     .map(row => row.id)), [props, loading, selection]);
   const [previewProp, setPreviewProp] = useState<Property | null>(null);
   const [releaseTarget, setReleaseTarget] = useState<Property | null>(null);
@@ -232,7 +243,7 @@ export default function OurObjectsTab() {
   const [pickingProperty, setPickingProperty] = useState<Property | null>(null);
   const [addedToClient, setAddedToClient] = useState<{ propertyId: string; name: string } | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const archiveTarget = visibleRows.find(row => row.id === deleteId && row.status !== "Неактивно");
+  const archiveTarget = visibleRows.find(row => row.id === deleteId && archivable(row));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const dragRef = useRef(false);
@@ -309,7 +320,7 @@ export default function OurObjectsTab() {
           return;
         }
         setProps(rows);
-        setSelectedIds(prev => new Set(rows.filter(row => row.status !== "Неактивно" && prev.has(row.id)).map(row => row.id)));
+        setSelectedIds(prev => new Set(rows.filter(row => archivable(row) && prev.has(row.id)).map(row => row.id)));
         setTotal(count);
         setLoadedKey(pageKey);
         setLoadError("");
@@ -414,12 +425,13 @@ export default function OurObjectsTab() {
     setDeleteId(null);
     listTop.current?.scrollIntoView({ block: "start" });
   };
-  const allVisibleSelected = visibleRows.length > 0 && visibleRows.every(p => selectedIds.has(p.id));
+  const selectableRows = visibleRows.filter(archivable);
+  const allVisibleSelected = selectableRows.length > 0 && selectableRows.every(p => selectedIds.has(p.id));
   const handleSelectAll = () => {
     setSelectedIds(prev => {
       const next = new Set(prev);
-      if (allVisibleSelected) visibleRows.forEach(p => next.delete(p.id));
-      else visibleRows.forEach(p => next.add(p.id));
+      if (allVisibleSelected) selectableRows.forEach(p => next.delete(p.id));
+      else selectableRows.forEach(p => next.add(p.id));
       return next;
     });
   };
@@ -458,7 +470,8 @@ export default function OurObjectsTab() {
       </div>
       {deleteMode && (
         <div className="mb-4 flex items-center gap-2 text-xs text-gray-500 bg-red-50/60 border border-red-100 rounded-lg px-3 py-2">
-          <button disabled={!visibleRows.length || deleting} onClick={handleSelectAll} className="inline-flex items-center gap-1 text-red-600 hover:text-red-700 font-medium" title={allVisibleSelected ? "Снять выделение" : "Выделить на странице"}>
+          {selectableRows.length < visibleRows.length && <span className="text-xs">Сданные и архивные объекты недоступны для архивации</span>}
+          <button disabled={!selectableRows.length || deleting} onClick={handleSelectAll} className="inline-flex items-center gap-1 text-red-600 hover:text-red-700 font-medium" title={allVisibleSelected ? "Снять выделение" : "Выделить на странице"}>
             {allVisibleSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
             {allVisibleSelected ? "Снять выделение" : "Выделить на странице"}
           </button>
@@ -508,7 +521,7 @@ export default function OurObjectsTab() {
         <div className="flex flex-wrap gap-2" aria-label="Тип объекта">
           {["all", "Квартира", "Дом", "Помещение", "Участок"].map(type => (
             <Button key={type} size="sm" variant={filterType === type ? "blue" : "outline"} aria-pressed={filterType === type}
-              onClick={() => setFilterType(type)}>{type === "all" ? "Все типы" : type}</Button>
+              onClick={() => { setFilterType(type); if (type === "Помещение" || type === "Участок") setFilterRooms(""); }}>{type === "all" ? "Все типы" : type}</Button>
           ))}
         </div>
         {hasFilters && (
@@ -531,7 +544,12 @@ export default function OurObjectsTab() {
           {optionsError && <p role="alert" className="text-sm text-red-700">Не удалось загрузить варианты фильтров. <button className="underline" onClick={load}>Повторить</button></p>}
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Город:</span><Select aria-label="Город" value={filterCity} onChange={next =>setFilterCity(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption>{[...new Set([filterCity, ...options.cities])].filter(Boolean).map(c=><SelectOption key={c}>{c}</SelectOption>)}</Select></div>
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Тип дома:</span><Select aria-label="Тип дома" value={filterBType} onChange={next =>setFilterBType(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption>{[...new Set([filterBType, ...options.buildings])].filter(Boolean).map(t=><SelectOption key={t}>{t}</SelectOption>)}</Select></div>
-          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Кол-во комнат:</span>{ROOM_FILTER_OPTIONS.map(({value, label}) => (<button key={value} type="button" aria-pressed={filterRooms === value} onClick={() => setFilterRooms(filterRooms === value ? "" : value)} className={`h-8 whitespace-nowrap px-2.5 rounded-lg text-xs border transition-colors ${filterRooms === value ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>{label}</button>))}</div>
+          {filterType !== "Помещение" && filterType !== "Участок" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted-foreground">Комнат</span>
+              <RoomCountSelect value={filterRooms} onChange={setFilterRooms} />
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-gray-500 w-16">Санузел:</span><Select aria-label="Санузел" value={filterBath} onChange={next =>setFilterBath(next)} className="h-8 w-auto text-xs"><SelectOption value="">Все</SelectOption><SelectOption>Совмещённый</SelectOption><SelectOption>Раздельный</SelectOption></Select></div>
           <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Цена:</span><input value={filterPriceMin} onChange={e=>setFilterPriceMin(e.target.value)} placeholder="От" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/><span className="text-xs text-gray-400">—</span><input value={filterPriceMax} onChange={e=>setFilterPriceMax(e.target.value)} placeholder="До" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/></div>
           <div className="flex items-center gap-2"><span className="text-xs text-gray-500 w-16">Площадь:</span><input value={filterAreaMin} onChange={e=>setFilterAreaMin(e.target.value)} placeholder="От, м²" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/><span className="text-xs text-gray-400">—</span><input value={filterAreaMax} onChange={e=>setFilterAreaMax(e.target.value)} placeholder="До, м²" type="number" className="h-9 min-w-0 w-28 rounded-lg border bg-card px-2 text-sm"/></div>
@@ -560,15 +578,15 @@ export default function OurObjectsTab() {
             return (
             <div
               key={p.id}
-              onPointerDown={e => handleCardPointerDown(e, p.id)}
-              onPointerEnter={() => handleCardPointerEnter(p.id)}
-              onContextMenu={e => handleCardContextMenu(e, p.id)}
+              onPointerDown={e => archivable(p) && handleCardPointerDown(e, p.id)}
+              onPointerEnter={() => archivable(p) && handleCardPointerEnter(p.id)}
+              onContextMenu={e => archivable(p) && handleCardContextMenu(e, p.id)}
               className={
                 "group relative isolate flex min-w-0 flex-col rounded-xl transition-colors " +
-                (isSelected ? "bg-red-50 ring-2 ring-red-400 " : deleteMode ? "hover:bg-red-50 hover:ring-1 hover:ring-red-300" : "cursor-pointer")
+                (isSelected ? "bg-red-50 ring-2 ring-red-400 " : deleteMode ? archivable(p) ? "hover:bg-red-50 hover:ring-1 hover:ring-red-300" : "opacity-60" : "cursor-pointer")
               }
 >
-              {deleteMode && (
+              {deleteMode && archivable(p) && (
                 <div className="absolute top-2 right-2 z-10">
                   <button
                     onPointerDown={e => e.stopPropagation()}
@@ -595,9 +613,10 @@ export default function OurObjectsTab() {
                       {displayedPriceText}
                     </button>
                   )}
+                  <PartnerBadge phone={p.contacts} />
                   {p.deal_type === "both" && <p className="mt-1 text-xs font-medium text-gray-600">{rentView ? "Продажа " + formatMoney(p.price) : "Аренда " + formatMoney(p.rental_price || 0) + "/мес"}{p.status === "Сдано" && " · продажа приостановлена"}</p>}
                   <p className="mt-1 text-sm font-medium leading-snug text-gray-700">{[
-                    p.property_type, p.rooms != null ? p.rooms + " комн." : "", p.area != null ? p.area + " " + (p.area_unit || "м²") : "", directionLabel,
+                    p.property_type, p.property_type !== "Помещение" && p.property_type !== "Участок" && p.rooms != null ? p.rooms + " комн." : "", p.area != null ? p.area + " " + (p.area_unit || "м²") : "", directionLabel,
                   ].filter(Boolean).join(" · ") || "—"}</p>
                   {(location || address) && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-gray-500">{[location && "ЖК " + location.replace(/^ЖК\s+/i, ""), address && address !== location ? address : ""].filter(Boolean).join(" · ")}</p>}
                 </div>
@@ -611,7 +630,7 @@ export default function OurObjectsTab() {
                       <DropdownMenuItem onClick={() => setPreviewProp(p)}><Eye className="size-4" /> Открыть объект</DropdownMenuItem>
                       {p.crm_owner_table === "owners" && p.crm_owner_id && <DropdownMenuItem onClick={() => openLinkedCard(ownerListLink("owners", p.crm_owner_id!))}><ArrowUpRight className="size-4" /> Собственник</DropdownMenuItem>}
                       {p.status === "Активно" && <DropdownMenuItem onClick={() => copyLink(p.id)}>{copiedId === p.id ? <Check className="size-4 text-green-600" /> : <Copy className="size-4" />} {copiedId === p.id ? "Ссылка скопирована" : "Скопировать ссылку"}</DropdownMenuItem>}
-                      {canArchive && p.status !== "Неактивно" && <DropdownMenuItem className="text-red-600" onClick={() => setDeleteId(p.id)}><Trash2 className="size-4" /> В архив</DropdownMenuItem>}
+                      {canArchive && archivable(p) && <DropdownMenuItem className="text-red-600" onClick={() => setDeleteId(p.id)}><Trash2 className="size-4" /> В архив</DropdownMenuItem>}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>}

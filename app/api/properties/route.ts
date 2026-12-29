@@ -51,7 +51,7 @@ export async function DELETE(request: NextRequest) {
   if (!Array.isArray(ids) || ids.length === 0) return NextResponse.json({ error: "Выберите объекты для архива" }, { status: 400 });
 
   const { data, error } = await serviceClient.from("properties").update({ status: "Неактивно" })
-    .in("id", ids).or("status.is.null,status.neq.Неактивно").select("id,title");
+    .in("id", ids).or("status.is.null,status.not.in.(Неактивно,Сдано)").select("id,title");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!data.length) return NextResponse.json({ success: true, archived: 0 });
   after(() => Promise.all([

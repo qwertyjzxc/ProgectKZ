@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { LinkedRecordLink } from "@/components/LinkedCardNavigation";
 import { openClientChat, whatsAppNumber } from "@/components/WhatsAppRecipient";
@@ -79,6 +79,7 @@ function MatchResults({ source, id, threshold, phone, onAdded }: PanelProps & { 
   const recipient = whatsAppNumber(phone);
   const [catalog, setCatalog] = useState("all");
   const [offset, setOffset] = useState(0);
+  const cursor = useRef("");
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState({ total: 0, ownCount: 0, filteredTotal: 0 });
   const { total, ownCount, filteredTotal } = summary;
@@ -90,11 +91,13 @@ function MatchResults({ source, id, threshold, phone, onAdded }: PanelProps & { 
   useEffect(() => {
     const controller = new AbortController();
     const query = new URLSearchParams({ source, id, minScore: String(threshold), catalog, offset: String(offset), limit: "30" });
+    if (offset && cursor.current) query.set("cursor", cursor.current);
     fetch("/api/matches?" + query, { signal: controller.signal })
       .then(async response => {
         const body = await response.json();
         if (!response.ok || !Array.isArray(body.matches)) throw new Error(body.error || "Подбор недоступен");
         if (controller.signal.aborted) return;
+        cursor.current = body.cursor || "";
         const page: Match[] = body.matches;
         const fresh = new Map(page.map(item => [keyOf(item), item]));
         setSummary({ total: body.total, ownCount: body.ownCount, filteredTotal: body.filteredTotal });
@@ -121,15 +124,20 @@ function MatchResults({ source, id, threshold, phone, onAdded }: PanelProps & { 
     const added = new Set<string>();
     const failures: string[] = [];
     const record = { source, id };
-    for (const item of pending) {
-      try {
-        const created = forClient ? await addPair(record, item) : await addPair(item, record);
-        if (created) added.add(keyOf(item));
-        else failures.push(item.title + " уже в подборке");
-      } catch (err) {
-        failures.push(item.title + " · " + (err instanceof Error ? err.message : "Ошибка сохранения"));
+    let next = 0;
+    async function addPending() {
+      while (next < pending.length) {
+        const item = pending[next++];
+        try {
+          const created = forClient ? await addPair(record, item) : await addPair(item, record);
+          if (created) added.add(keyOf(item));
+          else failures.push(item.title + " уже в подборке");
+        } catch (err) {
+          failures.push(item.title + " · " + (err instanceof Error ? err.message : "Ошибка сохранения"));
+        }
       }
     }
+    await Promise.all(Array.from({ length: Math.min(3, pending.length) }, addPending));
     setSaving(false);
     if (added.size) {
       setRows(previous => previous?.map(item => added.has(keyOf(item)) ? { ...item, status: "picked" as const } : item));
@@ -175,7 +183,7 @@ function MatchResults({ source, id, threshold, phone, onAdded }: PanelProps & { 
       {visible.length > 0 && <div key={catalog} className="max-h-80 divide-y overflow-y-auto border-y">
         {visible.map(item => {
           const key = keyOf(item);
-          const status = item.status && CLIENT_OBJECT_STATUS_LABELS[item.status];
+          const status = item.status && CLIENT_OBJECT_STATUS_LABELS.picked;
           return <div key={key} className="flex items-start gap-3 py-3 pr-1">
             <input type="checkbox" aria-label={"Выбрать " + item.title} checked={selectedKeys.has(key)}
               disabled={saving || (!!item.status && !forClient) || item.status === "rejected"}
@@ -186,6 +194,9 @@ function MatchResults({ source, id, threshold, phone, onAdded }: PanelProps & { 
             <div className="min-w-0 flex-1 space-y-1 break-words">
               <LinkedRecordLink href={hrefOf(item)} onClosed={() => { setSelected([]); refresh(); }}
                 className="font-medium text-blue-700 hover:underline">{item.title}</LinkedRecordLink>
+              {forClient && item.status === "rejected" && (
+                <p className="text-xs text-muted-foreground">Клиент ранее отказался от объекта. Массовая отправка отключена.</p>
+              )}
               <p className="text-xs text-muted-foreground">{[forClient && (item.source === "ours" ? "Наши объекты" : "Krisha.kz"), item.details, !forClient && item.broker, status].filter(Boolean).join(" · ")}</p>
               {item.reasons.length > 0 && <p className="text-xs">{item.reasons.join(" · ")}</p>}
               {item.warnings.length > 0 && <p className="text-xs text-amber-700">{item.warnings.join(" · ")}</p>}

@@ -1,3 +1,5 @@
+import { dealAreaBound } from "@/lib/deal-filter-number";
+import { wholeTenge } from "@/lib/money-input";
 import { dealPage } from "@/lib/deal-page";
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
@@ -29,7 +31,20 @@ export async function GET(request: NextRequest) {
   }
   const table = getTable(type);
   if (id === null && request.nextUrl.searchParams.has("page")) {
-    const params = request.nextUrl.searchParams;
+    const params = new URLSearchParams(request.nextUrl.searchParams);
+    for (const key of ["filterAreaMin", "filterAreaMax", "filterAmountMin", "filterAmountMax"]) {
+      const raw = params.get(key);
+      if (raw === null) continue;
+      const area = key.startsWith("filterArea");
+      const value = area ? dealAreaBound(raw) : wholeTenge(raw);
+      if (value === null) {
+        return NextResponse.json({
+          error: area ? "Укажите неотрицательную площадь в м²" : "Укажите комиссию в целых тенге",
+        }, { status: 400 });
+      }
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
     const page = Number(params.get("page"));
     if (!Number.isSafeInteger(page) || page < 1 || page > 10000000) {
       return NextResponse.json({ error: "Неверная страница" }, { status: 400 });

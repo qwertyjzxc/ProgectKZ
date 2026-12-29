@@ -56,7 +56,7 @@ interface OverviewData {
 
 const priorityDot: Record<string, string> = {
   "Высокий": "bg-red-500",
-  "Средний": "bg-yellow-500",
+  "Средний": "bg-amber-500",
   "Низкий": "bg-blue-500",
 };
 
@@ -152,21 +152,31 @@ function MyTasksBlock({ tasks }: { tasks: MyTask[] }) {
       {tasks.length === 0 ? (
         <p className="text-sm text-gray-400 px-3 py-2">На вас ничего не назначено</p>
       ) : (
-        <div className="space-y-1">
+        <ul className="@container divide-y divide-border/70 border-t border-border/70">
           {tasks.map(t => (
-            <Link key={t.id} href={t.href} className="flex items-start gap-3 px-3 py-2.5 rounded-lg hover:bg-gray-50 transition-colors">
-              <span className={"w-2 h-2 rounded-full shrink-0 mt-1.5 " + (priorityDot[t.priority] || "bg-gray-300")} title={t.priority ? "Приоритет: " + t.priority : undefined} />
-              <span className="flex-1 min-w-0">
-                <span className="block text-sm font-medium text-gray-900 truncate">
-                  <span className={"tabular-nums " + (t.overdue ? "text-red-600" : "text-gray-500")}>{t.time || t.date}</span>
-                  {" — "}{t.title}
+            <li key={t.id}>
+              <Link href={t.href} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1 rounded-md px-1.5 py-3 transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-primary @[21rem]:grid-cols-[auto_minmax(0,1fr)_auto]">
+                <span className={"mt-1.5 size-2 rounded-full " + (priorityDot[t.priority] || "bg-muted-foreground")}
+                  title={t.priority ? "Приоритет: " + t.priority : undefined}>
+                  {t.priority && <span className="sr-only">Приоритет {t.priority}</span>}
                 </span>
-                {t.subject && <span className="block text-xs text-gray-400 truncate mt-0.5">{t.subject}</span>}
-              </span>
-              <ChevronRight className="w-4 h-4 text-gray-300 shrink-0 mt-1" />
-            </Link>
+                <span className="min-w-0">
+                  <span className="line-clamp-2 break-words text-sm font-semibold leading-5 text-foreground" title={t.title}>{t.title}</span>
+                  {t.subject && t.subject !== t.title && (
+                    <span className="mt-0.5 block truncate text-xs leading-4 text-muted-foreground" title={t.subject}>{t.subject}</span>
+                  )}
+                </span>
+                <span className={"col-start-2 flex items-baseline gap-x-2 whitespace-nowrap text-xs tabular-nums @[21rem]:col-start-3 @[21rem]:flex-col @[21rem]:items-end @[21rem]:gap-y-0.5 " +
+                  (t.overdue ? "text-red-600 dark:text-red-400" : "text-muted-foreground")}>
+                  {t.overdue && <span className="sr-only">Просрочено</span>}
+                  {t.time && <span className={"text-sm font-semibold leading-5 " + (t.overdue ? "" : "text-foreground")}>{t.time}</span>}
+                  {t.date && <span className={t.time ? "leading-4" : "font-medium leading-5"}>{t.date}</span>}
+                  {!t.date && !t.time && <span className="leading-5">Без срока</span>}
+                </span>
+              </Link>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </Card>
   );

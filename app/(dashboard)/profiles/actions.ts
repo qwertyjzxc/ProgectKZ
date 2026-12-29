@@ -4,14 +4,10 @@ import { serviceClient } from "@/lib/supabase/service";
 import { createClient } from "@/lib/supabase/server";
 import { encryptSecret, decryptSecret } from "@/lib/crypto";
 import { invalidateAdminCache } from "@/lib/admin";
-import { invalidatePhoneVisibility } from "@/lib/phone-visibility";
 
-// Роль/имя/составность профиля живут в серверных кэшах (60с): без сброса
-// повышение в админы и переименования до минуты не видны спискам.
 function bustProfileCaches(userId?: string | null) {
   if (!userId) return;
   invalidateAdminCache(userId);
-  invalidatePhoneVisibility(userId);
 }
 
 export async function adminCreateUser(data: {

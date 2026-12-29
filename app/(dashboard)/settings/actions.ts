@@ -23,7 +23,7 @@ export async function updateMyProfile(data: {
 
   const { data: target } = await serviceClient
     .from("profiles")
-    .select("id, user_id, role, username, email")
+    .select("id, user_id, role, username, email, first_name, last_name, full_name, phone")
     .eq("id", data.profileId)
     .single();
   if (!target) return { error: "Профиль не найден" };
@@ -47,6 +47,9 @@ export async function updateMyProfile(data: {
     updateFields.username = data.username.trim();
   }
 
+  if (!data.email.trim() && target.email && !target.email.toLowerCase().endsWith("@crm.local")) {
+    return { error: "Для входа нужен адрес почты. Укажите новый адрес или оставьте текущий." };
+  }
   const emailChanged = !!data.email && data.email !== (target.email || "");
   if (emailChanged) updateFields.email = data.email;
 
@@ -57,24 +60,31 @@ export async function updateMyProfile(data: {
 
   if (profileError) return { error: profileError.message };
 
-  if (updateFields.username && ownerId) {
-    const { data: authUser } = await serviceClient.auth.admin.getUserById(ownerId);
-    const meta = (authUser?.user?.user_metadata || {}) as Record<string, unknown>;
-    await serviceClient.auth.admin.updateUserById(ownerId, {
-      user_metadata: { ...meta, username: updateFields.username },
-    });
-  }
-
-  if (emailChanged && ownerId) {
-    const { error: authError } = await serviceClient.auth.admin.updateUserById(ownerId, {
-      email: data.email,
-    });
-    if (authError) {
-      await serviceClient
-        .from("profiles")
-        .update({ email: target.email || "" })
-        .eq("id", target.id);
-      return { error: authError.message };
+  if (ownerId && (emailChanged || updateFields.username)) {
+    const syncAuth = async () => {
+      const changes: { email?: string; user_metadata?: Record<string, unknown> } = {};
+      if (emailChanged) changes.email = data.email;
+      if (updateFields.username) {
+        const { data: authUser, error } = await serviceClient.auth.admin.getUserById(ownerId);
+        if (error || !authUser.user) return false;
+        changes.user_metadata = { ...authUser.user.user_metadata, username: updateFields.username };
+      }
+      const { error } = await serviceClient.auth.admin.updateUserById(ownerId, changes);
+      return !error;
+    };
+    if (!await syncAuth().catch(() => false)) {
+      // Restore only the version we just wrote. Do not overwrite another edit.
+      const previous = {
+        first_name: target.first_name, last_name: target.last_name,
+        full_name: target.full_name, phone: target.phone,
+        ...(emailChanged ? { email: target.email } : {}),
+        ...(updateFields.username ? { username: target.username } : {}),
+      };
+      const restored = await serviceClient.from("profiles").update(previous)
+        .eq("id", target.id).match(updateFields).select("id").maybeSingle();
+      return { error: restored.error || !restored.data
+        ? "Не удалось согласовать профиль с данными входа. Обновите страницу и проверьте профиль."
+        : "Изменения отменены. Проверьте адрес почты и логин." };
     }
   }
 
@@ -99,9 +109,6 @@ const NOTIFICATION_KEYS = [
   "deals_create",
   "deals_update",
   "deals_delete",
-  "tasks_create",
-  "tasks_update",
-  "tasks_delete",
   "objects_create",
   "objects_update",
   "objects_delete",
@@ -114,7 +121,8 @@ export async function updateNotificationSettings(profileId: number, settings: Re
 
   const { data: target } = await serviceClient
     .from("profiles")
-    .select("id, user_id")
+    .select("id, user_id, role, notification_settings")
+    .eq("is_active", true)
     .eq("id", profileId)
     .single();
   if (!target) return { error: "Профиль не найден" };
@@ -127,9 +135,10 @@ export async function updateNotificationSettings(profileId: number, settings: Re
   }
   if (!hasAccess) return { error: "Нет доступа к этому профилю" };
 
-  const clean: Record<string, boolean> = {};
+  if (!["admin", "manager"].includes(target.role)) return { error: "Нет доступа к рассылке" };
+  const clean: Record<string, boolean> = { ...(target.notification_settings ?? {}) };
   for (const key of NOTIFICATION_KEYS) {
-    clean[key] = settings[key] === true;
+    if (typeof settings[key] === "boolean") clean[key] = settings[key];
   }
 
   const { error } = await serviceClient

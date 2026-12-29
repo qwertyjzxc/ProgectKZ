@@ -294,7 +294,7 @@ export async function GET(request: NextRequest) {
       return {
         id: t.id,
         time: dueTime(t.due_date),
-        date: dueDateLabel(t.due_date),
+        date: dueDateLabel(t.due_date, true),
         title: t.title,
         subject: t.client || c?.name || "",
         priority: t.priority,

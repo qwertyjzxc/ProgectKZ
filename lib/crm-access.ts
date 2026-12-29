@@ -24,3 +24,18 @@ export async function brokerProfile(name: string) {
     ([p.first_name, p.last_name].filter(Boolean).join(" ").trim() || p.full_name) === name.trim());
   return matches.length === 1 ? matches[0].id : null;
 }
+
+// A client assignment is saved by profile id; never infer a person from
+// ambiguous names. Non-admins can create clients only under their own profile.
+export async function resolveClientBroker(id: unknown, userId: string, admin: boolean) {
+  if (id != null && (!Number.isSafeInteger(id) || Number(id) <= 0)) return null;
+  let query = serviceClient.from("profiles").select("id,first_name,last_name,full_name,username")
+    .eq("is_active", true);
+  if (!admin) query = query.eq("user_id", userId);
+  if (id != null) query = query.eq("id", id);
+  const { data, error } = await query.limit(2);
+  if (error) throw error;
+  if (data.length !== 1) return null;
+  const profile = data[0];
+  return { broker_id: profile.id, broker: [profile.first_name, profile.last_name].filter(Boolean).join(" ").trim() || profile.full_name || profile.username };
+}

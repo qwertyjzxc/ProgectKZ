@@ -1,5 +1,6 @@
 "use client";
 
+import RoomCountSelect from "@/components/RoomCountSelect";
 import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import dynamic from "next/dynamic";
@@ -12,7 +13,7 @@ import Combobox from "@/components/Combobox";
 import DatePicker from "@/components/DatePicker";
 import { SHYMKENT_DISTRICTS, SHYMKENT_JK } from "@/lib/shymkent";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { MoreHorizontal, Trash2, Edit3, Filter, Search, X, Loader2, Banknote, CalendarDays, Square, CheckSquare, ArrowLeft, History, ListTodo, Upload, FileText, CheckCircle2, Home, MapPin, Ruler, Briefcase, Phone, User, Users, Building2, Eye } from "lucide-react";
+import { MoreHorizontal, Trash2, Edit3, Filter, Search, X, Loader2, CalendarDays, Square, CheckSquare, ArrowLeft, ListTodo, Eye } from "lucide-react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import DealCategorySelector from "@/components/DealCategorySelector";
 import DealTypeSelector, { DEAL_CATEGORY_LABELS } from "@/components/DealTypeSelector";
@@ -21,6 +22,7 @@ const DealFormModal = dynamic(() => import("@/components/DealFormModal"), { ssr:
 const DealViewModal = dynamic(() => import("@/components/DealViewModal"), { ssr: false });
 const AssignTaskModalDyn = dynamic(() => import("@/components/AssignTaskModal"), { ssr: false });
 const CompleteDealModalForDealDyn = dynamic(() => import("@/components/CompleteDealModalForDeal"), { ssr: false });
+import { dealAreaBound } from "@/lib/deal-filter-number";
 import MoneyInput from "@/components/MoneyInput";
 import { TableBroker, TableContact, TableWhatsApp } from "@/components/ui/table-people";
 import { formatDateOnly, todayRuAlmaty, toISODate } from "@/lib/format";
@@ -42,23 +44,6 @@ const TYPE_LABELS: Record<string, string> = {
 function getDealTypeLabel(id: string, category?: string): string {
   return id === "zemlya" && category === "arenda" ? "Дома" : TYPE_LABELS[id] || id;
 }
-
-function objectTypeLabel(type?: string): string {
-  if (type === "Квартира" || type === "Квартиры") return "Квартира";
-  if (type === "Помещение" || type === "Помещения") return "Помещение";
-  if (type === "Дома" || type === "Дом") return "Дом";
-  if (type === "Земля" || type === "Участок") return "Участок";
-  return type || "—";
-}
-
-function dealKindLabel(category?: string): string {
-  if (!category) return "—";
-  if (category === "arenda") return "Аренда";
-  if (category === "prodaja" || category === "pokupka") return "Продажа";
-  return category;
-}
-
-// ====== FORM MODAL (вынесена в DealFormModal) ======
 
 function DealsContent({ dealType, category, onBack }: { dealType?: string; category?: string; onBack?: () => void }) {
   const [rentalDay, setRentalDay] = useState(() => toISODate(todayRuAlmaty()));
@@ -108,6 +93,7 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
   const [searchQuery, setSearchQuery] = useState("");
   const [filterClient, setFilterClient] = useState("");
   const [filterDistrict, setFilterDistrict] = useState("");
+  const [contractOrder, setContractOrder] = useState<"" | "desc" | "asc">("");
   const [filterRooms, setFilterRooms] = useState("");
   const [filterAreaMin, setFilterAreaMin] = useState("");
   const [filterAreaMax, setFilterAreaMax] = useState("");
@@ -202,9 +188,10 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     setSelectedIds(new Set());
   };
 
-  const hasActiveFilters = searchQuery || filterClient || filterDistrict || filterRooms || filterAreaMin || filterAreaMax || filterAddress || filterJk || filterBroker || filterAmountMin || filterAmountMax || filterDateFrom || filterDateTo;
+  const hasActiveFilters = contractOrder || searchQuery || filterClient || filterDistrict || filterRooms || filterAreaMin || filterAreaMax || filterAddress || filterJk || filterBroker || filterAmountMin || filterAmountMax || filterDateFrom || filterDateTo;
 
   const resetAllFilters = () => {
+    setContractOrder("");
     setSearchQuery("");
     setFilterClient("");
     setFilterDistrict("");
@@ -221,9 +208,11 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
     setFilterRentalEndingSoon(false);
   };
 
+  const areaMin = dealAreaBound(filterAreaMin);
+  const areaMax = dealAreaBound(filterAreaMax);
   const params = new URLSearchParams({ type: dealType || "kvartiry", category: category || "arenda" });
   for (const [key, value] of Object.entries({
-    searchQuery, filterClient, filterDistrict, filterRooms, filterAreaMin, filterAreaMax,
+    contractOrder, searchQuery, filterClient, filterDistrict, filterRooms, filterAreaMin: areaMin, filterAreaMax: areaMax,
     filterAddress, filterJk, filterBroker, filterAmountMin, filterAmountMax, filterDateFrom, filterDateTo,
   })) if (value) params.set(key, value);
   if (filterRentalEndingSoon) params.set("ending", rentalDay);
@@ -415,17 +404,22 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
               <label className="text-xs text-gray-500 mb-1 block">Брокер</label>
               <Input value={filterBroker} onChange={e => setFilterBroker(e.target.value)} placeholder="Брокер" className="h-9 text-sm bg-white" />
             </div>
-            <div>
+            {!isPomescheniya && (!isZemlya || category === "arenda") && <div>
               <label className="text-xs text-gray-500 mb-1 block">Комнат</label>
-              <Combobox value={filterRooms} onChange={setFilterRooms} options={["1", "2", "3", "4", "5"]} placeholder="Любые" />
-            </div>
+              <RoomCountSelect value={filterRooms} onChange={setFilterRooms} />
+            </div>}
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Площадь, м²</label>
               <div className="flex items-center gap-2">
-                <Input value={filterAreaMin} onChange={e => setFilterAreaMin(e.target.value)} placeholder="От" type="number" className="h-9 w-full text-sm" />
+                <Input value={filterAreaMin} onChange={e => setFilterAreaMin(e.target.value)} placeholder="От" aria-label="Площадь от, м²" aria-invalid={areaMin === null} inputMode="decimal" className="h-9 w-full text-sm" />
                 <span className="text-xs text-gray-400">—</span>
-                <Input value={filterAreaMax} onChange={e => setFilterAreaMax(e.target.value)} placeholder="До" type="number" className="h-9 w-full text-sm" />
+                <Input value={filterAreaMax} onChange={e => setFilterAreaMax(e.target.value)} placeholder="До" aria-label="Площадь до, м²" aria-invalid={areaMax === null} inputMode="decimal" className="h-9 w-full text-sm" />
               </div>
+              {(areaMin === null || areaMax === null) && (
+                <p role="alert" className="mt-1 text-xs text-red-600">
+                  Некорректная граница не применяется. Введите площадь от 0, например 35,5.
+                </p>
+              )}
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Сумма комиссии, ₸</label>
@@ -503,7 +497,15 @@ function DealsContent({ dealType, category, onBack }: { dealType?: string; categ
                 <th scope="col">Объект</th>
                 <th scope="col">Комиссия, ₸</th>
                 <th scope="col">Статус</th>
-                <th scope="col">Договор / Даты</th>
+                <th scope="col" aria-sort={contractOrder === "desc" ? "descending" : contractOrder === "asc" ? "ascending" : "none"}>
+                  <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap hover:text-blue-600"
+                    title={contractOrder === "desc" ? "Сначала меньшие номера" : contractOrder === "asc" ? "Вернуть порядок по датам" : "Сначала большие номера"}
+                    aria-label="Сортировка по номеру договора"
+                    onClick={() => setContractOrder(order => order === "" ? "desc" : order === "desc" ? "asc" : "")}>
+                    Договор / Даты
+                    <span aria-hidden="true" className={contractOrder ? "text-blue-600" : undefined}>{contractOrder === "desc" ? "↓" : contractOrder === "asc" ? "↑" : "↕"}</span>
+                  </button>
+                </th>
                 <th scope="col">Брокер</th>
                 <th scope="col" aria-label="Действия" />
               </tr></thead>

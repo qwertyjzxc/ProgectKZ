@@ -36,7 +36,7 @@ export function propertyDisplayTitle(property: PropertyTitleFields): string {
   const location = descriptive(property.address) || descriptive(property.complex_name) || descriptive(property.district) || descriptive(property.city);
   const area = Number(property.area);
   const areaLabel = Number.isFinite(area) && area > 0 ? `${formatNumber(area)} ${descriptive(property.area_unit) || "м²"}` : descriptive(property.area);
-  const detail = location || areaLabel || (!apartment && rooms > 0 ? `${rooms} комн.` : "");
+  const detail = location || areaLabel || (!apartment && !/^(помещени[ея]|участок|земля)$/i.test(type) && rooms > 0 ? `${rooms} комн.` : "");
   if (name || detail) return [name || "Объект недвижимости", detail].filter(Boolean).join(" · ");
   return property.krisha_id ? "Krisha №" + property.krisha_id : "Объект недвижимости";
 }

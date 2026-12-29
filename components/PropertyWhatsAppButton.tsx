@@ -9,17 +9,18 @@ import { formatMoney } from "@/lib/format";
 
 type PropertyRef = { propertyId: string; krishaId?: never } | { propertyId?: never; krishaId: number };
 
-export default function PropertyWhatsAppButton({ propertyId, krishaId, title, price, rentalPrice, phone, compact = false }: PropertyRef & {
+export default function PropertyWhatsAppButton({ propertyId, krishaId, title, price, rentalPrice, phone, allowRecipientChoice = false, compact = false }: PropertyRef & {
   title: string;
   price?: number | null;
   rentalPrice?: number | null;
   phone?: string | null;
+  allowRecipientChoice?: boolean;
   compact?: boolean;
 }) {
   const [draft, setDraft] = useState("");
   const number = whatsAppNumber(phone);
-  const unavailable = phone !== undefined && !number;
-  const label = unavailable ? "Номер клиента недоступен" : "В WhatsApp";
+  const unavailable = phone !== undefined && !number && !allowRecipientChoice;
+  const label = unavailable ? "Номер клиента недоступен" : allowRecipientChoice ? "Отправить в WhatsApp" : "В WhatsApp";
 
   return (
     <>

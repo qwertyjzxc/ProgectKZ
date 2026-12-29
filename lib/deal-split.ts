@@ -6,6 +6,7 @@
 export type ParticipantKind = "employee" | "external";
 
 export interface DealParticipant {
+  profile_id?: number;
   kind: ParticipantKind;
   name: string;
   role: string;
@@ -41,6 +42,8 @@ export function cleanParticipants(raw: unknown): DealParticipant[] {
     if (!name) continue;
     out.push({
       kind: r.kind === "external" ? "external" : "employee",
+      ...(r.kind !== "external" && Number.isSafeInteger(r.profile_id) && Number(r.profile_id) > 0
+        ? { profile_id: Number(r.profile_id) } : {}),
       name,
       role: String(r.role ?? "").trim() || "Брокер",
       percent: toPercent(r.percent),
@@ -61,17 +64,24 @@ export function validateParticipants(rows: DealParticipant[]): string | null {
   return null;
 }
 
-// Считает суммы участников и долю компании. Сумма всех частей ровно равна комиссии:
-// доля компании — остаток после округлённых сумм участников.
+// Распределяем целые тиыны методом наибольших остатков. При равенстве
+// остатков решает порядок в форме. Компания тоже участвует в округлении.
 export function computeSplit(commission: number, participants: DealParticipant[]): CommissionSplit {
-  const c = Number.isFinite(commission) && commission > 0 ? commission : 0;
-  const rows: SplitRow[] = participants.map(p => ({ ...p, amount: round2((c * p.percent) / 100) }));
-  const totalPercent = participants.reduce((a, p) => a + p.percent, 0);
-  const paid = rows.reduce((a, r) => a + r.amount, 0);
+  const cents = Number.isFinite(commission) && commission > 0 ? Math.round(commission * 100) : 0;
+  const percentages = participants.map(p => Number.isFinite(p.percent) ? Math.max(0, p.percent) : 0);
+  const total = percentages.reduce((a, b) => a + b, 0);
+  const company = Math.max(0, 100 - total);
+  const portions = [...percentages, company].map((percent, index) => {
+    const exact = cents * (percent / Math.max(100, total));
+    return { index, amount: Math.floor(exact), fraction: exact - Math.floor(exact) };
+  });
+  const remaining = cents - portions.reduce((sum, p) => sum + p.amount, 0);
+  const ranked = [...portions].sort((a, b) => b.fraction - a.fraction || a.index - b.index);
+  for (const part of ranked.slice(0, Math.max(0, remaining))) part.amount++;
   return {
-    participants: rows,
-    company_percent: round2(Math.max(0, 100 - totalPercent)),
-    company_amount: round2(Math.max(0, c - paid)),
+    participants: participants.map((p, index) => ({ ...p, amount: portions[index].amount / 100 })),
+    company_percent: round2(company),
+    company_amount: portions[participants.length].amount / 100,
   };
 }
 
@@ -90,6 +100,8 @@ export function parseSplit(raw: unknown): CommissionSplit | null {
     if (!name) continue;
     participants.push({
       kind: r.kind === "external" ? "external" : "employee",
+      ...(r.kind !== "external" && Number.isSafeInteger(r.profile_id) && Number(r.profile_id) > 0
+        ? { profile_id: Number(r.profile_id) } : {}),
       name,
       role: String(r.role ?? "") || "Брокер",
       percent: toPercent(r.percent),

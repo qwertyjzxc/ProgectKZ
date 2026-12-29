@@ -55,6 +55,8 @@ export async function GET(request: NextRequest) {
     const section = searchParams.get("section");
     if (section === "deals") {
       query = query.in("client_table", ["deals", "deals_kvartiry", "deals_pomescheniya", "deals_zemlya"]);
+    } else if (section === "owners") {
+      query = query.in("client_table", ["owners", "owners_kvartiry", "owners_pomescheniya", "owners_zemlya", "owners_doma"]);
     } else if (section) query = query.eq("client_table", section);
     const search = searchParams.get("search")?.trim();
     if (search) {
@@ -72,7 +74,7 @@ export async function GET(request: NextRequest) {
 
     // Чужим сотрудникам телефон в журнале не показываем, админ видит всё
     const hasClientEntries = rows.some(row => CLIENT_TABLES.includes(row.client_table));
-    const vis = hasClientEntries ? await getPhoneVisibility() : null;
+    const vis = hasClientEntries ? await getPhoneVisibility(gate.user.id) : null;
     if (vis && !vis.isAdmin) {
       const idsByTable = new Map<string, Set<number>>();
       for (const row of rows) {
@@ -80,18 +82,18 @@ export async function GET(request: NextRequest) {
         if (!idsByTable.has(row.client_table)) idsByTable.set(row.client_table, new Set());
         idsByTable.get(row.client_table)!.add(Number(row.client_id));
       }
-      const brokerMap = new Map<string, Map<number, string>>();
+      const brokerMap = new Map<string, Map<number, number>>();
       for (const [table, ids] of idsByTable) {
-        const map = new Map<number, string>();
+        const map = new Map<number, number>();
         if (ids.size > 0) {
-          const { data: clients } = await serviceClient.from(table).select("id, broker").in("id", [...ids]);
-          for (const c of clients || []) map.set(Number(c.id), (c.broker || "") as string);
+          const { data: clients } = await serviceClient.from(table).select("id, broker_id").in("id", [...ids]);
+          for (const c of clients || []) if (c.broker_id != null) map.set(Number(c.id), Number(c.broker_id));
         }
         brokerMap.set(table, map);
       }
       for (const row of rows) {
         if (!CLIENT_TABLES.includes(row.client_table)) continue;
-        const broker = brokerMap.get(row.client_table)?.get(Number(row.client_id)) || "";
+        const broker = brokerMap.get(row.client_table)?.get(Number(row.client_id));
         if (canSeePhone(broker, vis)) continue;
         if (Array.isArray(row.changes)) {
           row.changes = row.changes.filter(ch => ch.field !== "phone");

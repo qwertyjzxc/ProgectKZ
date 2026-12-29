@@ -19,7 +19,7 @@ function formatCompact(n: number): string {
     return (m >= 100 ? m.toFixed(0) : m.toFixed(1).replace(/\.0$/, "")) + "M";
   }
   if (n >= 1_000) return (n / 1_000).toFixed(0) + "K";
-  return String(Math.round(n));
+  return String(Number(n.toFixed(2))).replace(".", ",");
 }
 
 function niceCeil(v: number): number {
@@ -36,25 +36,12 @@ function niceCeil(v: number): number {
   return target * pow;
 }
 
-function smoothPath(pts: Array<{ x: number; y: number }>): string {
-  if (pts.length === 0) return "";
-  if (pts.length === 1) return `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
-  let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[i - 1] || pts[i];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[i + 2] || p2;
-    const c1x = p1.x + (p2.x - p0.x) / 6;
-    const c1y = p1.y + (p2.y - p0.y) / 6;
-    const c2x = p2.x - (p3.x - p1.x) / 6;
-    const c2y = p2.y - (p3.y - p1.y) / 6;
-    d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
-  }
-  return d;
+// Straight segments stay within adjacent values, including consecutive zeros.
+function chartPath(points: Array<{ x: number; y: number }>): string {
+  return points.map(({ x, y }, i) => (i ? "L " : "M ") + x.toFixed(2) + " " + y.toFixed(2)).join(" ");
 }
 
-function plural(n: number): string {
+export function dealNoun(n: number): string {
   const mod10 = n % 10;
   const mod100 = n % 100;
   if (mod10 === 1 && mod100 !== 11) return "сделка";
@@ -97,7 +84,7 @@ export function RevenueChart({ points }: { points: MonthPoint[] }) {
   const yTicks = Array.from({ length: 5 }, (_, i) => (maxV / 4) * i);
 
   const linePoints = points.map((p, i) => ({ x: x(i), y: y(p.revenue) }));
-  const linePath = smoothPath(linePoints);
+  const linePath = chartPath(linePoints);
   const areaPath = points.length > 0
     ? `${linePath} L ${x(points.length - 1).toFixed(2)} ${baseline.toFixed(2)} L ${x(0).toFixed(2)} ${baseline.toFixed(2)} Z`
     : "";
@@ -189,7 +176,7 @@ export function RevenueChart({ points }: { points: MonthPoint[] }) {
             >
               <p className="text-[11px] text-muted-foreground">{activePoint.label}</p>
               <p className="text-sm font-bold text-foreground mt-0.5">{formatFull(activePoint.revenue)}</p>
-              <p className="text-[11px] text-muted-foreground">{activePoint.count} {plural(activePoint.count)}</p>
+              <p className="text-[11px] text-muted-foreground">{activePoint.count} {dealNoun(activePoint.count)}</p>
             </div>
           )}
         </>
@@ -251,6 +238,14 @@ export function Donut({ items, valueKey }: { items: Array<Record<string, string 
     color: DONUT_COLORS[i % DONUT_COLORS.length],
   }));
   const total = labeled.reduce((a, b) => a + b.value, 0);
+  if (total === 0 && valueKey === "revenue" && items.some(item => Number(item.count) > 0)) {
+    return <div className="space-y-2 text-sm">
+      <p className="text-muted-foreground">Комиссия за период равна нулю</p>
+      {items.map(item => <p key={String(item.type)} className="flex justify-between gap-2">
+        <span>{item.type}</span><span>{item.count} {dealNoun(Number(item.count))}</span>
+      </p>)}
+    </div>;
+  }
   if (total === 0) return <p className="text-sm text-muted-foreground">Нет данных за период</p>;
 
   const R = 60;

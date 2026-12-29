@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Sidebar from "@/components/dashboard/Sidebar";
 import DashboardHeader from "@/components/dashboard/Header";
 import { ProfileProvider } from "@/lib/profile-context";
+import { PartnerProvider } from "@/components/PartnerBadge";
 import { ListMemory } from "@/lib/list-memory";
 import { LinkedCardProvider } from "@/components/LinkedCardNavigation";
 import { Suspense } from "react";
@@ -32,6 +33,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [mobileMenuOpen]);
   return (
     <ProfileProvider>
+      <PartnerProvider>
       <ListMemory>
       <LinkedCardProvider>
       <div className="flex min-h-screen bg-gray-100">
@@ -63,6 +65,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </div>
       </LinkedCardProvider>
       </ListMemory>
+      </PartnerProvider>
     </ProfileProvider>
   );
 }

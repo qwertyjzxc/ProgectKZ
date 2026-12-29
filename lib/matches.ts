@@ -120,7 +120,8 @@ async function statuses(source: MatchSource, ids: string[]) {
   return lookup;
 }
 
-type Page = { offset: number; limit: number; catalog: string };
+export type MatchKey = Pick<Match, "source" | "id">;
+type Page = { offset: number; limit: number; catalog: string; candidates?: MatchKey[] };
 const collator = new Intl.Collator("ru");
 
 async function pairResults(source: MatchSource, requests: Clients, listings: Offers, minScore: number, countsOnly = false, page?: Page) {
@@ -134,7 +135,8 @@ async function pairResults(source: MatchSource, requests: Clients, listings: Off
   }
   let ownCount = 0;
   let filteredTotal = 0;
-  if (!requests.length || !listings.length) return { matches, counts, ownCount, filteredTotal };
+  const ranking: MatchKey[] = [];
+  if (!requests.length || !listings.length) return { matches, counts, ownCount, filteredTotal, ranking };
   const ranked: { score: number; title: string; client: Clients[number]; listing: Offers[number] }[] = [];
   const links = countsOnly ? null : await statuses(source, keys);
   for (const client of requests) {
@@ -152,6 +154,11 @@ async function pairResults(source: MatchSource, requests: Clients, listings: Off
   }
   filteredTotal = ranked.length;
   ranked.sort((a, b) => b.score - a.score || collator.compare(a.title, b.title));
+  if (page && !page.candidates && ranked.length > page.offset + page.limit && ranked.length <= 5000) {
+    for (const { client, listing } of ranked) {
+      ranking.push(reverse ? { source: client.table, id: client.id } : { source: listing.source, id: listing.id });
+    }
+  }
   for (const { client, listing, title } of page ? ranked.slice(page.offset, page.offset + page.limit) : ranked) {
     const rating = scorePair(client.request, listing.offer);
     if (!rating) continue;
@@ -173,11 +180,14 @@ async function pairResults(source: MatchSource, requests: Clients, listings: Off
       createdAt: property.created_at,
     });
   }
-  return { matches, counts, ownCount, filteredTotal };
+  return { matches, counts, ownCount, filteredTotal, ranking };
 }
 
-async function allOffers(db: SupabaseClient, candidates?: Clients) {
-  return (await Promise.all(objectSources.map(source => offers(db, source, undefined, candidates)))).flat();
+async function allOffers(db: SupabaseClient, candidates?: Clients, keys?: MatchKey[]) {
+  return (await Promise.all(objectSources.map(source => {
+    const ids = keys?.filter(key => key.source === source).map(key => key.id);
+    return ids?.length === 0 ? [] : offers(db, source, ids, candidates);
+  }))).flat();
 }
 
 export async function loadMatches(db: SupabaseClient, source: MatchSource, ids: string[], minScore: number, countsOnly: boolean, page?: Page) {
@@ -186,11 +196,14 @@ export async function loadMatches(db: SupabaseClient, source: MatchSource, ids: 
     const pattern = candidatePattern(new Set(listings.map(item => item.offer.type)));
     const tables = clientSources.filter(table => listings.some(item => item.offer.direction === "both" ||
       item.offer.direction === (table === "clients_arenda" ? "arenda" : "pokupka")));
-    const requests = pattern ? (await Promise.all(tables.map(table => clients(db, table, undefined, undefined, pattern)))).flat() : [];
+    const requests = pattern ? (await Promise.all(tables.map(table => {
+      const subset = page?.candidates?.filter(key => key.source === table).map(key => key.id);
+      return subset?.length === 0 ? [] : clients(db, table, subset, undefined, pattern);
+    }))).flat() : [];
     return pairResults(source, requests, listings, minScore, countsOnly, page);
   }
   const requests = await clients(db, source, ids);
-  return pairResults(source, requests, requests.length ? await allOffers(db, requests) : [], minScore, countsOnly, page);
+  return pairResults(source, requests, requests.length ? await allOffers(db, requests, page?.candidates) : [], minScore, countsOnly, page);
 }
 
 // Notifications only need the matching pair, score and price. Avoid sorting

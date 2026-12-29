@@ -1,3 +1,5 @@
+import { normalizeContractStatus } from "@/lib/contract-status";
+import { contractForWrite } from "@/lib/contract-number";
 import { NextRequest, NextResponse } from "next/server";
 import { assertAttachmentLinks } from "@/lib/attachment-access";
 import { after } from "next/server";
@@ -5,12 +7,13 @@ import { createClient } from "@/lib/supabase/server";
 import { serviceClient } from "@/lib/supabase/service";
 import { logActivity, buildChanges, buildUpdateMessage, fetchNextActions } from "@/lib/activity";
 import { updateWithColumnFallback } from "@/lib/supabase-column-fallback";
-import { notifyAll, getActorUserId, maybeCreateResumeTask } from "@/lib/notify";
+import { notifyAll, getActorUserId } from "@/lib/notify";
 import { clientListLink, dealListLink } from "@/lib/notify-links";
 import { CLOSED_DEAL_STATUSES, DEAL_TABLE_MAP } from "@/lib/deal-types";
 import { requireUser, requireAdmin, forbidden } from "@/lib/route-auth";
-import { brokerProfile, canAccessRecord, crmRole } from "@/lib/crm-access";
-import { activeClientStatus, clientStatusReasonError, DEAL_DONE_STATUS } from "@/lib/client-status";
+import { clientBudgetError } from "@/lib/money-input";
+import { brokerProfile, canAccessRecord, crmRole, resolveClientBroker } from "@/lib/crm-access";
+import { CLIENT_FUNNEL_STATUSES, activeClientStatus, clientStatusReasonError, DEAL_DONE_STATUS, needsResumeDate, validResumeDate } from "@/lib/client-status";
 
 const TABLE_MAP: Record<string, string> = {
   arenda: "clients_arenda",
@@ -58,6 +61,33 @@ export async function GET(
   }
 }
 
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ category: string; id: string }> }
+) {
+  const gate = await requireUser();
+  if (gate.denied) return gate.denied;
+  const { category, id } = await params;
+  const body = await request.json().catch(() => null);
+  if (!Object.hasOwn(TABLE_MAP, category) || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)) ||
+      body?.action !== "restore-contact" || !validResumeDate(body.resume_date)) {
+    return NextResponse.json({ error: "Проверьте клиента и дату повторного контакта" }, { status: 400 });
+  }
+  const table = TABLE_MAP[category];
+  if (!await canAccessRecord(gate.supabase, table, id)) return forbidden();
+  const { data, error } = await serviceClient.rpc("crm_restore_contact", {
+    p_table: table, p_id: Number(id), p_date: body.resume_date,
+  });
+  if (error) {
+    console.error("[clients] crm_restore_contact", error.code);
+    return NextResponse.json({ error: "Не удалось восстановить задачу повторного контакта" }, { status: 500 });
+  }
+  if (data !== true) return NextResponse.json({
+    error: "Карточка изменилась или задача уже существует. Откройте карточку заново.",
+  }, { status: 409 });
+  return NextResponse.json({ restored: true });
+}
+
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ category: string; id: string }> }
@@ -80,7 +110,21 @@ export async function PUT(
     if (!existing) return NextResponse.json({ error: "Клиент не найден" }, { status: 404 });
     assertAttachmentLinks(gate.user.id, [body.documents, body.contract_file], [existing.documents, existing.contract_file]);
 
+    const stale = () => NextResponse.json({ error: "Карточка уже изменилась. Откройте её заново перед сохранением." }, { status: 409 });
+    if (!Number.isSafeInteger(body.crm_version) || existing.crm_version !== body.crm_version) return stale();
+    const budgetError = clientBudgetError(body.amount_min === undefined ? existing.amount_min : body.amount_min,
+      body.amount === undefined ? existing.amount : body.amount);
+    if (budgetError) return NextResponse.json({ error: budgetError }, { status: 400 });
     const status = typeof body.completed === "string" ? activeClientStatus(body.completed.trim()) : body.completed;
+    if (status !== undefined && status !== existing.completed && !CLIENT_FUNNEL_STATUSES.some(value => value === status)) {
+      return NextResponse.json({ error: "Выберите актуальный статус клиента" }, { status: 400 });
+    }
+    const paused = needsResumeDate(status === undefined ? existing.completed : status);
+    const resumeDate = typeof body.resume_date === "string" ? body.resume_date.trim() : body.resume_date;
+    if (paused && (resumeDate !== undefined || !needsResumeDate(existing.completed)) &&
+        !validResumeDate(resumeDate === undefined ? existing.resume_date : resumeDate)) {
+      return NextResponse.json({ error: "Укажите корректную дату повторного контакта" }, { status: 400 });
+    }
     if (status === DEAL_DONE_STATUS && existing.completed !== DEAL_DONE_STATUS) {
       return NextResponse.json({ error: "Завершите сделку из карточки клиента" }, { status: 400 });
     }
@@ -103,14 +147,14 @@ export async function PUT(
       area_max: body.area_max,
       address: body.address,
       jk: body.jk,
-      contract: body.contract,
+      contract: contractForWrite(body.contract, body.contractAuto),
       source: body.source,
       contract_comment: body.contract_comment,
       move_in_date: body.move_in_date,
       pets: body.pets,
       pet_details: body.pet_details,
       payment_method: body.payment_method,
-      contract_status: body.contract_status,
+      contract_status: body.contract_status === undefined ? undefined : normalizeContractStatus(body.contract_status),
       contract_date: body.contract_date,
       contract_valid_until: body.contract_valid_until,
       contract_file: body.contract_file,
@@ -123,6 +167,7 @@ export async function PUT(
       furniture: body.furniture,
       rental_period: body.rental_period,
       phone: body.phone,
+      ...(typeof body.city === "string" ? { city: body.city.trim().slice(0, 150) } : {}),
       who_lives: body.who_lives,
       people_count: body.people_count,
       notes: body.notes,
@@ -137,11 +182,21 @@ export async function PUT(
       contract_kind: body.contract_kind,
       reason: body.reason,
       status_comment: body.status_comment,
-      resume_date: body.resume_date,
+      resume_date: paused ? resumeDate : status !== undefined ? "" : undefined,
     };
-    if (typeof body.broker === "string" && body.broker !== existing.broker && await crmRole(gate.user.id) === "admin") {
-      updateRow.broker = body.broker;
-      updateRow.broker_id = body.broker.trim() ? await brokerProfile(body.broker) : null;
+    const brokerChanged = (typeof body.broker === "string" && body.broker !== (existing.broker ?? "")) ||
+      (body.broker_id !== undefined && body.broker_id !== (existing.broker_id ?? null));
+    if (brokerChanged) {
+      if (await crmRole(gate.user.id) !== "admin") return forbidden("Назначение меняет администратор");
+      if (body.broker_id != null) {
+        const assignment = await resolveClientBroker(body.broker_id, gate.user.id, true);
+        if (!assignment) return NextResponse.json({ error: "Выберите действующего брокера" }, { status: 400 });
+        Object.assign(updateRow, assignment);
+      } else {
+        updateRow.broker = typeof body.broker === "string" ? body.broker.trim() : "";
+        updateRow.broker_id = updateRow.broker ? await brokerProfile(String(updateRow.broker)) : null;
+        if (updateRow.broker && !updateRow.broker_id) return NextResponse.json({ error: "Выберите брокера из списка" }, { status: 400 });
+      }
     }
     if (body.type === "Земля" || body.type === "Дома") {
       updateRow.area_unit = body.area_unit;
@@ -154,13 +209,12 @@ export async function PUT(
       updateRow.restrictions = body.restrictions;
     }
     // Как и чтение выше: update().select("*") делает RETURNING * с phone.
-    const { data, error } = await updateWithColumnFallback(serviceClient, table, updateRow, id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    if (!data) return NextResponse.json({ error: "Клиент не найден" }, { status: 404 });
+    const { data, error } = await updateWithColumnFallback(serviceClient, table, updateRow, id, body.crm_version);
+    if (error) return NextResponse.json({ error: error.message }, { status: error.code === "PT409" ? 409 : 500 });
+    if (!data) return stale();
     const changes = buildChanges(existing || {}, data);
     if (changes.length > 0) {
       const snapshot = { data, existing, changes, table, category, body };
-      const resumeChanged = data.completed !== existing.completed || data.resume_date !== existing.resume_date;
       after(async () => {
         const actorUserId = await getActorUserId(supabase);
         await Promise.all([
@@ -179,7 +233,6 @@ export async function PUT(
             related_id: snapshot.data.id,
             actorUserId,
           }),
-          resumeChanged ? maybeCreateResumeTask(supabase, snapshot.table, snapshot.data) : undefined,
         ]);
       });
     }

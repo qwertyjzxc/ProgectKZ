@@ -1,3 +1,5 @@
+import { resolveDealParticipants } from "@/lib/deal-participants";
+import { contractForWrite } from "@/lib/contract-number";
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { logActivity, buildChanges, buildUpdateMessage, DEAL_LABELS } from "@/lib/activity";
@@ -8,7 +10,7 @@ import { isClosedDeal } from "@/lib/deal-types";
 import { cleanParticipants, validateParticipants, computeSplit, parseSplit } from "@/lib/deal-split";
 import { brokerProfile } from "@/lib/crm-access";
 import { catalogDirection, parseDealObjectRef } from "@/lib/deal-object-catalog";
-import { readRentalPeriod } from "@/lib/rental-period";
+import { rentalDate, readRentalPeriod } from "@/lib/rental-period";
 
 const TABLE_MAP: Record<string, string> = {
   kvartiry: "deals_kvartiry",
@@ -40,6 +42,15 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (isClosedDeal(existing.completed) && body.completed !== undefined && !isClosedDeal(body.completed)) {
     return NextResponse.json({ error: "Завершённая сделка хранится в истории" }, { status: 409 });
   }
+  if (closing || isClosedDeal(existing.completed)) {
+    const amount = body.amount === undefined ? existing.amount : body.amount;
+    const commission = body.commission === undefined ? existing.commission : body.commission;
+    if (!Number.isFinite(amount) || amount <= 0) return NextResponse.json({ error: "Укажите положительную сумму сделки" }, { status: 400 });
+    if (!Number.isFinite(commission) || commission < 0) return NextResponse.json({ error: "Укажите комиссию или введите 0" }, { status: 400 });
+    if ((closing || body.completion_date !== undefined) && !rentalDate(body.completion_date)) {
+      return NextResponse.json({ error: "Укажите дату оформления сделки" }, { status: 400 });
+    }
+  }
   const object = parseDealObjectRef(body.object?.source, body.object?.id);
   if (closing && !object) return NextResponse.json({ error: "Выберите объект сделки из каталога" }, { status: 400 });
   const closingRental = closing && catalogDirection(existing.category) === "arenda";
@@ -57,7 +68,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     date: body.date,
     ...(closing && object ? { object_ref: object.id,
       object_source: object.source === "ours" ? "INTERNAL" : "KRISHA_MARKET" } : {}),
-    contract: body.contract,
+    contract: contractForWrite(body.contract, body.contractAuto),
     contract_kind: body.contract_kind,
     phone: body.phone,
     furniture: body.furniture,
@@ -87,7 +98,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       updateRow.commission_split = null;
     } else {
       const rows = cleanParticipants(body.commission_split.participants);
-      const splitError = validateParticipants(rows);
+      const splitError = validateParticipants(rows) ?? await resolveDealParticipants(rows);
       if (splitError) return NextResponse.json({ error: splitError }, { status: 400 });
       updateRow.commission_split = computeSplit(commissionNow, rows);
     }
@@ -98,7 +109,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   let update = supabase.from(table).update(updateRow).eq("id", id);
   if (closing) update = existing.completed == null ? update.is("completed", null) : update.eq("completed", existing.completed);
   const { data, error } = await update.select("*").maybeSingle();
-  if (error) return NextResponse.json({ error: error.message }, { status: error.code === "P0001" ? 409 : 500 });
+  if (error) return NextResponse.json({ error: error.message }, { status: error.code === "P0001" || error.code === "PT409" ? 409 : 500 });
   if (!data) return NextResponse.json({ error: "Сделка уже изменилась. Откройте её заново." }, { status: 409 });
 
   const changes = buildChanges(existing || {}, data || {}, DEAL_LABELS);

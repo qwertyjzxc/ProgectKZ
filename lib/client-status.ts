@@ -117,6 +117,12 @@ export function needsResumeDate(status: string): boolean {
   return status === PAUSED_STATUS;
 }
 
+export function validResumeDate(date: unknown): boolean {
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const time = Date.parse(date + "T00:00:00Z");
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date;
+}
+
 // Завершение подтверждается только после оформления сделки через /api/deals/complete.
 export function newClientStatusFields(input: {
   completed?: unknown; reason?: unknown; status_comment?: unknown; resume_date?: unknown;
@@ -130,11 +136,8 @@ export function newClientStatusFields(input: {
   const error = clientStatusReasonError(status, input.reason, input.status_comment);
   if (error) return { error } as const;
   const date = needsResumeDate(status) && typeof input.resume_date === "string" ? input.resume_date.trim() : "";
-  if (needsResumeDate(status)) {
-    const time = Date.parse(date + "T00:00:00Z");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) {
-      return { error: "Укажите корректную дату повторного контакта" } as const;
-    }
+  if (needsResumeDate(status) && !validResumeDate(date)) {
+    return { error: "Укажите корректную дату повторного контакта" } as const;
   }
   return {
     fields: {

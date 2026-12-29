@@ -111,7 +111,7 @@ export default function RecordPicker({ endpoint, categories, categoryLabel, conf
         </Select>)}
         <div className="relative min-w-0 basis-full sm:basis-32 sm:flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input aria-label="Фильтр списка" placeholder={objectCatalogue ? "Адрес, ЖК, тип или ID объекта" : category.placeholder} value={query} maxLength={120}
+          <Input aria-label="Фильтр списка" placeholder={objectCatalogue ? "Адрес, ЖК или тип объекта" : category.placeholder} value={query} maxLength={120}
             disabled={busy} className="h-9 pl-9" onChange={event => {
               const next = event.target.value;
               setQuery(next);

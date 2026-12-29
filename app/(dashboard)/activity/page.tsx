@@ -9,12 +9,17 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import { History, Search, UserPlus, PencilLine, Trash2, Loader2, ChevronDown, Square, CheckSquare, X } from "lucide-react";
 import { useProfile, profileName, profileInitials } from "@/lib/profile-context";
 import type { ActivityEntry } from "@/lib/activity";
+import { useOpenLinkedCard } from "@/components/LinkedCardNavigation";
+import { taskContextHref } from "@/lib/linked-card";
+import { parseTaskContext, taskContextLabel } from "@/lib/task-context";
+import { ownerListLink, taskListLink } from "@/lib/notify-links";
 
 const TABLE_LABELS: Record<string, string> = {
   clients_arenda: "Аренда",
   clients_prodaja: "Покупка",
   deals: "Сделки",
   properties: "Наши объекты",
+  objects: "Krisha.kz",
   owners: "Собственники",
   tasks: "Задачи",
 };
@@ -34,7 +39,23 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 function activitySection(table: string) {
-  return table.startsWith("deals_") ? "deals" : table;
+  return table?.startsWith("deals_") ? "deals" : table?.startsWith("owners_") ? "owners" : table;
+}
+
+function activityDestination(entry: ActivityEntry) {
+  const { client_id: id, client_table: table, action } = entry;
+  const context = parseTaskContext(table, id);
+  const legacyOwner = /^owners_(kvartiry|pomescheniya|zemlya|doma)$/.exec(table);
+  const kind = context ? taskContextLabel(context) : legacyOwner ? "Собственник" : table === "tasks" ? "Задача" : "Запись";
+  // Deleted and aggregate entries have no live record. Keep their history available.
+  if (action !== "delete") {
+    if (context) return { kind, href: taskContextHref(context) };
+    if (Number.isSafeInteger(Number(id)) && Number(id) > 0) {
+      if (table === "tasks") return { kind, href: taskListLink(Number(id)) };
+      if (legacyOwner) return { kind, href: ownerListLink(legacyOwner[1], Number(id)) };
+    }
+  }
+  return { kind, href: null };
 }
 
 function formatDateTime(dateStr: string): string {
@@ -84,6 +105,7 @@ export default function ActivityPage() {
 
 function ActivityContent() {
   const router = useRouter();
+  const openCard = useOpenLinkedCard();
   const searchParams = useSearchParams();
   const { currentProfile, loading: profileLoading } = useProfile();
   const isAdmin = currentProfile?.role === "admin";
@@ -233,7 +255,7 @@ function ActivityContent() {
   };
 
   const handleCardPointerDown = (e: React.PointerEvent, id: number) => {
-    if (!deleteMode || e.button !== 0) return;
+    if (!deleteMode || e.button !== 0 || (e.target as Element).closest("button")) return;
     e.preventDefault();
     dragRef.current = true;
     toggleSelect(id);
@@ -377,11 +399,19 @@ function ActivityContent() {
             const ActorIcon = e.action === "create" ? UserPlus : e.action === "delete" ? Trash2 : PencilLine;
             const isSelected = selectedIds.has(e.id);
             const isExpanded = expandedId === e.id;
+            const { href, kind } = activityDestination(e);
+            const toggleDetails = () => setExpandedId(isExpanded ? null : e.id);
             return (
               <div
                 key={e.id}
                 id={"activity-" + e.id}
-                onClick={() => { if (deleteMode) toggleSelect(e.id); else setExpandedId(isExpanded ? null : e.id); }}
+                onClick={event => {
+                  if (deleteMode) {
+                    if (event.detail === 0) toggleSelect(e.id);
+                    return;
+                  }
+                  if (!href || !openCard(href)) toggleDetails();
+                }}
                 onPointerDown={ev => handleCardPointerDown(ev, e.id)}
                 onPointerEnter={() => handleCardPointerEnter(e.id)}
                 onContextMenu={ev => handleCardContextMenu(ev, e.id)}
@@ -398,9 +428,12 @@ function ActivityContent() {
                     {isSelected ? <CheckSquare className="w-4 h-4 text-red-500" /> : <Square className="w-4 h-4" />}
                   </button>
                 )}
-                <div className="w-9 h-9 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center text-xs font-bold shrink-0">
+                <button type="button" disabled={deleteMode}
+                  aria-label={(href ? "Открыть карточку" : "Показать изменения") + " · " + (e.client_name || e.message)}
+                  title={href ? "Открыть карточку" : "Показать изменения"}
+                  className="w-9 h-9 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center text-xs font-bold shrink-0 disabled:pointer-events-none">
                   {initials}
-                </div>
+                </button>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-gray-800">
                     <span className="font-medium">{e.actor_name || "Сотрудник"}</span>{" "}
@@ -413,7 +446,7 @@ function ActivityContent() {
                       {ACTION_LABELS[e.action] || e.action}
                     </Badge>
                     <span className="text-xs text-gray-500">
-                      Клиент: <span className="font-medium text-gray-700">{e.client_name || "—"}</span>
+                      {kind} · <span className={href && !deleteMode ? "font-medium text-blue-700 hover:underline" : "font-medium text-gray-700"}>{e.client_name || "—"}</span>
                     </span>
                     <Badge className="text-[10px] bg-gray-100 text-gray-600">
                       {TABLE_LABELS[activitySection(e.client_table)] || e.client_table}
@@ -431,7 +464,13 @@ function ActivityContent() {
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
-                  <ChevronDown className={"w-4 h-4 text-gray-400 transition-transform shrink-0 " + (isExpanded ? "rotate-180" : "")} />
+                  {!deleteMode && <button type="button" aria-expanded={isExpanded}
+                    aria-label={isExpanded ? "Скрыть изменения" : "Показать изменения"}
+                    title={isExpanded ? "Скрыть изменения" : "Показать изменения"}
+                    onClick={ev => { ev.stopPropagation(); toggleDetails(); }}
+                    className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100">
+                    <ChevronDown className={"w-4 h-4 transition-transform " + (isExpanded ? "rotate-180" : "")} />
+                  </button>}
                 </div>
               </div>
             );

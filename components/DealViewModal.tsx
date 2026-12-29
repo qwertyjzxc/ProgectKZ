@@ -1,4 +1,5 @@
 "use client";
+import PartnerBadge from "@/components/PartnerBadge";
 
 import { useState, useEffect, useCallback } from "react";
 import { useEscapeKey } from "@/lib/use-escape";
@@ -118,6 +119,7 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, rent
           <div className="flex flex-wrap items-start justify-between gap-3 pr-9">
             <div className="min-w-0">
               <h2 className="text-xl font-semibold tracking-tight text-gray-900 break-words">{viewDeal.name || "Без имени"}</h2>
+              <PartnerBadge phone={viewDeal.phone} />
               <div className="flex items-center gap-3 mt-2">
                 <span className="text-sm text-gray-500 flex items-center gap-1"><CalendarDays className="w-4 h-4" />{viewDeal.date ? formatDateOnly(viewDeal.date) : "—"}</span>
               </div>
@@ -187,7 +189,7 @@ export default function DealViewModal({ deal: viewDeal, dealType, category, rent
               <DetailItem icon={MapPin} label="Район" value={viewDeal.district} />
               <DetailItem icon={MapPin} label="Адрес" value={viewDeal.address} />
               {!isZemlya && <DetailItem icon={Building2} label="Жилой комплекс" value={viewDeal.jk} />}
-              {!isZemlya && <DetailItem icon={Home} label="Кол-во комнат" value={viewDeal.rooms} />}
+              {!isPomescheniya && (!isZemlya || viewDeal.category === "arenda") && <DetailItem icon={Home} label="Кол-во комнат" value={viewDeal.rooms} />}
               <DetailItem icon={Ruler} label="Площадь" value={viewDeal.area ? viewDeal.area + " " + (viewDeal.area_unit || "м²") : null} />
               {isZemlya && <DetailItem icon={Home} label="Тип участка" value={viewDeal.plot_type} />}
               {isZemlya && <DetailItem icon={Home} label="Назначение" value={viewDeal.purpose} />}

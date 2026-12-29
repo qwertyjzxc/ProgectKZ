@@ -8,7 +8,7 @@ import { popupOption, popupSurface, usePopover } from "./popover";
 const MenuContext = createContext<ReturnType<typeof usePopover> | null>(null);
 
 function menuItems(panel: HTMLDivElement | null) {
-  return Array.from(panel?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []);
+  return Array.from(panel?.querySelectorAll<HTMLButtonElement>(':is([role="menuitem"], [role="menuitemcheckbox"]):not(:disabled)') ?? []);
 }
 
 export function DropdownMenu({ children }: { children: ReactNode }) {

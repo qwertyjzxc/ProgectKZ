@@ -1,3 +1,5 @@
+import { normalizeContractStatus } from "@/lib/contract-status";
+import { contractForWrite } from "@/lib/contract-number";
 import { NextRequest, NextResponse } from "next/server";
 import { assertAttachmentLinks } from "@/lib/attachment-access";
 import { after } from "next/server";
@@ -5,10 +7,11 @@ import { createClient } from "@/lib/supabase/server";
 import { serviceClient } from "@/lib/supabase/service";
 import { logActivity, buildChanges, fetchNextActions } from "@/lib/activity";
 import { insertWithColumnFallback } from "@/lib/supabase-column-fallback";
-import { notifyAll, getActorUserId, maybeCreateResumeTask } from "@/lib/notify";
+import { notifyAll, getActorUserId } from "@/lib/notify";
 import { clientListLink } from "@/lib/notify-links";
 import { requireUser, requireAdmin } from "@/lib/route-auth";
-import { brokerProfile, crmRole } from "@/lib/crm-access";
+import { clientBudgetError } from "@/lib/money-input";
+import { brokerProfile, crmRole, resolveClientBroker } from "@/lib/crm-access";
 import { todayRuAlmaty } from "@/lib/format";
 import { activeClientStatus, DEAL_DONE_STATUS, newClientStatusFields } from "@/lib/client-status";
 
@@ -202,6 +205,8 @@ export async function POST(
     if (gate.denied) return gate.denied;
     const body = await request.json();
     assertAttachmentLinks(gate.user.id, [body.documents, body.contract_file]);
+    const budgetError = clientBudgetError(body.amount_min, body.amount);
+    if (budgetError) return NextResponse.json({ error: budgetError }, { status: 400 });
     const status = newClientStatusFields(body);
     if ("error" in status) return NextResponse.json({ error: status.error }, { status: 400 });
 
@@ -217,14 +222,14 @@ export async function POST(
       area_max: body.area_max ?? null,
       address: body.address || "",
       jk: body.jk || "",
-      contract: body.contract || "",
+      contract: contractForWrite(body.contract || "", body.contractAuto),
       source: body.source || "",
       contract_comment: body.contract_comment || "",
       move_in_date: body.move_in_date || "",
       pets: body.pets || "",
       pet_details: body.pet_details || "",
       payment_method: body.payment_method || "",
-      contract_status: body.contract_status || "",
+      contract_status: normalizeContractStatus(body.contract_status),
       contract_date: body.contract_date || "",
       contract_valid_until: body.contract_valid_until || "",
       contract_file: body.contract_file || "",
@@ -237,6 +242,7 @@ export async function POST(
       furniture: body.furniture || "",
       rental_period: body.rental_period || "",
       phone: body.phone || "",
+      ...(typeof body.city === "string" && body.city.trim() ? { city: body.city.trim().slice(0, 150) } : {}),
       who_lives: body.who_lives || "",
       people_count: body.people_count || 1,
       notes: body.notes || "",
@@ -253,8 +259,16 @@ export async function POST(
     };
     const role = await crmRole(gate.user.id);
     if (!role) return NextResponse.json({ error: "Нет активного профиля" }, { status: 403 });
-    if (role === "admin" && typeof body.broker === "string" && body.broker.trim()) {
+    if (role !== "admin" && activeClientStatus(String(body.completed ?? "").trim()) === DEAL_DONE_STATUS) {
+      return NextResponse.json({ error: "Завершить сделку может только администратор" }, { status: 403 });
+    }
+    if (role !== "admin" || body.broker_id != null) {
+      const assignment = await resolveClientBroker(body.broker_id, gate.user.id, role === "admin");
+      if (!assignment) return NextResponse.json({ error: "Выберите действующего брокера" }, { status: 400 });
+      Object.assign(insertRow, assignment);
+    } else if (typeof body.broker === "string" && body.broker.trim()) {
       insertRow.broker_id = await brokerProfile(body.broker);
+      if (!insertRow.broker_id) return NextResponse.json({ error: "Выберите брокера из списка" }, { status: 400 });
     }
     if (body.type === "Земля") {
       insertRow.area_unit = body.area_unit || "сот";
@@ -271,8 +285,8 @@ export async function POST(
     // делает RETURNING * — вставка падала с "permission denied for table
     // clients_arenda". Доступ уже проверен через requireUser выше.
     const { data, error } = await insertWithColumnFallback(serviceClient, table, insertRow);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    // Журнал, уведомления и автозадача — после ответа: на скорость создания не влияют
+    if (error) return NextResponse.json({ error: error.message }, { status: error.code === "PT409" ? 409 : 500 });
+    // Задача повторного контакта создаётся в транзакции записи клиента.
     const actorPromise = getActorUserId(supabase);
     const createdRow = data;
     after(async () => {
@@ -293,7 +307,6 @@ export async function POST(
           related_id: createdRow.id,
           actorUserId,
         }),
-        maybeCreateResumeTask(supabase, table, createdRow),
       ]);
     });
     return NextResponse.json(data, { status: 201 });

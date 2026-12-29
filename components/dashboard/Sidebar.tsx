@@ -23,6 +23,7 @@ const dealCategories = [
 ];
 
 const navItems = [
+  { href: "/partners", label: "Партнёры", icon: Users },
   { href: "/tasks", label: "Задачи", icon: ListTodo },
 ];
 

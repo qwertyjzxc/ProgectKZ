@@ -62,6 +62,7 @@ export interface Deal {
 }
 
 export type DealFormValues = Partial<Deal> & {
+  contractAuto?: boolean;
   dealType?: string;
   client?: string;
   premise_type?: string;

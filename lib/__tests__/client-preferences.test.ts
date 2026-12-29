@@ -4,6 +4,13 @@ import { activeClientStatus, availableClientTags, CLIENT_FUNNEL_STATUSES } from 
 import { todayRuAlmaty } from "../format";
 
 describe("client preferences", () => {
+  it("normalizes unspecified contract statuses without changing signed contracts", () => {
+    for (const value of [undefined, "", "  ", "Не указан", "Не указано", "неподписан"]) {
+      expect(clientContractStatus(value)).toBe("Не подписан");
+    }
+    expect(clientContractStatus("Подписан")).toBe("Подписан");
+  });
+
   it("keeps a contract signed through its last day", () => {
     expect(clientContractStatus("Истёк", todayRuAlmaty())).toBe("Подписан");
     expect(clientContractStatus("Истек", "31.12.2099")).toBe("Подписан");

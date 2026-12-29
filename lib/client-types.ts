@@ -4,6 +4,7 @@
 
 export interface Client {
   id: number;
+  crm_version?: number;
   date: string;
   name: string;
   rooms: string;
@@ -14,6 +15,7 @@ export interface Client {
   rental_period: string;
   phone: string;
   phone_masked?: boolean;
+  city?: string;
   who_lives: string;
   people_count: number;
   notes: string;
@@ -62,7 +64,7 @@ export interface Client {
   next_action?: { id: number; title: string; due_date: string } | null;
 }
 
-export type ClientFormData = Omit<Client, "id" | "created_at" | "next_action">;
+export type ClientFormData = Omit<Client, "id" | "created_at" | "next_action"> & { contractAuto?: boolean };
 
 export { CLIENT_FUNNEL_COLORS as completedColors } from "./client-status";
 

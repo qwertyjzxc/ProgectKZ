@@ -1,3 +1,4 @@
+import { roomOptions } from "./room-options";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { analyticsDayBound, dealReportingTime, orderedDays } from "./analytics-date";
 import { toISODate, todayRuAlmaty } from "./format";
@@ -14,6 +15,12 @@ function smartMatch(field: string | undefined | null, query: string): boolean {
 }
 
 const size = 50;
+
+function contractSerial(value?: string) {
+  const text = value?.trim();
+  const match = text?.match(/^№\s*(\d{1,12})(?:\/|$)/) ?? text?.match(/^(\d{1,4})$/);
+  return match ? Number(match[1]) || null : null;
+}
 
 function filterDeals(deals: Deal[], params: URLSearchParams, from: number | null, to: number | null) {
   const searchQuery = params.get("searchQuery") || "";
@@ -39,9 +46,18 @@ function filterDeals(deals: Deal[], params: URLSearchParams, from: number | null
   if (filterDistrict) {
     result = result.filter(d => smartMatch(d.district, filterDistrict));
   }
-  if (filterRooms) result = result.filter(d => (d.rooms || "").trim().startsWith(filterRooms));
-  if (filterAreaMin) result = result.filter(d => Number(d.area) >= Number(filterAreaMin));
-  if (filterAreaMax) result = result.filter(d => Number(d.area) <= Number(filterAreaMax));
+  const wanted = roomOptions(filterRooms);
+  if (wanted.length) result = result.filter(d => roomOptions(String(d.rooms || "")).some(n => wanted.includes(n)));
+  if (filterAreaMin || filterAreaMax) {
+    result = result.filter(d => {
+      const raw = String(d.area ?? "").trim().replace(",", ".");
+      if (!/^[0-9]+([.][0-9]+)?$/.test(raw)) return false;
+      const land = d.category === "pokupka" && ["Земля", "Участок", "Земельный участок"].includes(d.type);
+      const factor = land && d.area_unit === "га" ? 10000 : land && d.area_unit === "сот" ? 100 : 1;
+      const area = Number(raw) * factor;
+      return (!filterAreaMin || area >= Number(filterAreaMin)) && (!filterAreaMax || area <= Number(filterAreaMax));
+    });
+  }
   if (filterAddress) {
     result = result.filter(d => smartMatch(d.address, filterAddress));
   }
@@ -58,10 +74,22 @@ function filterDeals(deals: Deal[], params: URLSearchParams, from: number | null
     .sort((a, b) => (Number.isFinite(b.timestamp) ? b.timestamp : -Infinity) -
       (Number.isFinite(a.timestamp) ? a.timestamp : -Infinity) || b.deal.id - a.deal.id)
     .map(({ deal }) => deal);
-  if (!params.has("ending")) return sorted;
-  const today = toISODate(todayRuAlmaty());
-  return sorted.filter(d => d.category === "arenda" && isClosedDeal(d.completed) && isRentalEndingSoon(d, today, 7))
-    .sort((a, b) => (a.rental_end_date ?? "").localeCompare(b.rental_end_date ?? ""));
+  let rows = sorted;
+  if (params.has("ending")) {
+    const today = toISODate(todayRuAlmaty());
+    rows = sorted.filter(d => d.category === "arenda" && isClosedDeal(d.completed) && isRentalEndingSoon(d, today, 7))
+      .sort((a, b) => (a.rental_end_date ?? "").localeCompare(b.rental_end_date ?? ""));
+  }
+  const order = params.get("contractOrder");
+  if (order !== "desc" && order !== "asc") return rows;
+  // Stable sort preserves the usual date order for equal or missing numbers.
+  return rows.map(deal => ({ deal, serial: contractSerial(deal.contract) }))
+    .sort((a, b) => {
+      if (a.serial === null) return b.serial === null ? 0 : 1;
+      if (b.serial === null) return -1;
+      return order === "desc" ? b.serial - a.serial : a.serial - b.serial;
+    })
+    .map(row => row.deal);
 }
 
 // Fetch only IDs for the current page, then hydrate its cards under the same RLS.
@@ -72,8 +100,22 @@ export async function dealPage(db: SupabaseClient, table: string, category: stri
   const offset = (page - 1) * size;
   let ids: number[] | undefined;
   let total = 0;
-  const advanced = [...params.keys()].some(k => !["type", "category", "page", "filterDateFrom", "filterDateTo"].includes(k));
-  if (!advanced) {
+  const advancedFilters = [...params.keys()].some(k => !["type", "category", "page", "filterDateFrom", "filterDateTo", "contractOrder"].includes(k));
+  const advanced = advancedFilters || params.has("contractOrder");
+  if (advanced) {
+    const request = db.rpc("crm_filtered_deals_page", {
+      p_table: table, p_category: category, p_filters: Object.fromEntries(params),
+      p_from: from === null ? null : new Date(from).toISOString(),
+      p_to: to === null ? null : new Date(to).toISOString(), p_offset: offset,
+    });
+    if (signal) request.abortSignal(signal);
+    const { data, error } = await request;
+    if (error && error.code !== "PGRST202") throw error;
+    if (!error) {
+      ids = data.ids;
+      total = data.total;
+    }
+  } else {
     const query = db.from("crm_report_" + table).select("id", { count: "exact" }).eq("category", category);
     if (from !== null) query.gte("report_at", new Date(from).toISOString());
     if (to !== null) query.lt("report_at", new Date(to + 1).toISOString());
@@ -94,7 +136,7 @@ export async function dealPage(db: SupabaseClient, table: string, category: stri
     let expected: number | null = null;
     for (;;) {
       const batch = db.from(table)
-        .select("id,category,name,client,phone,district,broker,address,jk,contract,rooms,area,commission,completion_date,created_at,completed,rental_start_date,rental_end_date,rental_released_at", lastId ? {} : { count: "exact" })
+        .select("id,category,type,name,client,phone,district,broker,address,jk,contract,rooms,area,area_unit,commission,completion_date,created_at,completed,rental_start_date,rental_end_date,rental_released_at", lastId ? {} : { count: "exact" })
         .eq("category", category).gt("id", lastId).order("id").limit(1000);
       if (signal) batch.abortSignal(signal);
       const { data, error, count } = await batch;

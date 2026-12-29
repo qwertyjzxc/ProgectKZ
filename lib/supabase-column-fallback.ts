@@ -14,8 +14,8 @@ export async function insertWithColumnFallback(db: SupabaseClient, table: string
   return result;
 }
 
-export async function updateWithColumnFallback(db: SupabaseClient, table: string, row: Row, id: string | number) {
-  const result = await db.from(table).update(row).eq("id", id).select("*").single<SavedClient>();
+export async function updateWithColumnFallback(db: SupabaseClient, table: string, row: Row, id: string | number, version: number) {
+  const result = await db.from(table).update(row).eq("id", id).eq("crm_version", version).select("*").maybeSingle<SavedClient>();
   reportSchemaDrift(table, result.error?.message);
   return result;
 }

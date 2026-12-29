@@ -1,5 +1,6 @@
 import { formatPhone, phoneToWa } from "@/components/PhoneInput";
 import { getInitials } from "@/lib/client-types";
+import PartnerBadge from "@/components/PartnerBadge";
 
 function avatarPalette(name: string): string {
   const palettes = [
@@ -23,7 +24,7 @@ export function TableWhatsApp({ phone, masked = false }: { phone?: string | null
   ) : <span aria-hidden="true" className={base + " bg-gray-50 text-gray-300"}>{icon}</span>;
 }
 
-export function TableContact({ name, phone, masked = false }: { name?: string | null; phone?: string | null; masked?: boolean }) {
+export function TableContact({ name, phone, masked = false, clientKey }: { clientKey?: string; name?: string | null; phone?: string | null; masked?: boolean }) {
   return (
     <div className="flex items-center justify-center gap-2.5">
       <span aria-hidden="true" className={"flex size-[34px] shrink-0 items-center justify-center rounded-full text-xs font-semibold " + avatarPalette(name || "")}>
@@ -32,6 +33,7 @@ export function TableContact({ name, phone, masked = false }: { name?: string | 
       <div className="min-w-0 text-left">
         <div className="truncate text-sm font-medium text-gray-900" title={name || undefined}>{name || "—"}</div>
         <div className="whitespace-nowrap text-xs tabular-nums text-gray-400">{masked ? "Скрыт" : phone ? formatPhone(phone) : "—"}</div>
+        <PartnerBadge phone={masked ? undefined : phone} clientKey={clientKey} />
       </div>
     </div>
   );

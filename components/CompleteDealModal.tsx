@@ -1,4 +1,5 @@
 "use client";
+import ContractNumberField, { useContractNumber } from "@/components/ContractNumberField";
 import { propertyPhotoImageProps } from "@/lib/property-photos";
 import DatePicker from "@/components/DatePicker";
 import RentalPeriodFields from "@/components/RentalPeriodFields";
@@ -8,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { X, Loader2, CheckCircle2, Plus, Trash2, Building2 } from "lucide-react";
 import MoneyInput from "@/components/MoneyInput";
-import Combobox from "@/components/Combobox";
 import FileUploader, { type AttachmentFile } from "@/components/FileUploader";
 import { useDealObjectPreview } from "@/components/DealObjectSelection";
 import { DEAL_OBJECT_CATEGORIES, parseDealObjectRef, type DealObjectRef } from "@/lib/deal-object-catalog";
@@ -22,13 +22,13 @@ import { useEscapeKey } from "@/lib/use-escape";
 import { todayLocalISO, todayRuAlmaty, toISODate, formatMoney } from "@/lib/format";
 import { readRentalPeriod } from "@/lib/rental-period";
 import { useProfile, profileName } from "@/lib/profile-context";
-import { PARTICIPANT_ROLES, cleanParticipants, validateParticipants, type ParticipantKind } from "@/lib/deal-split";
+import { PARTICIPANT_ROLES, computeSplit, cleanParticipants, validateParticipants, type ParticipantKind } from "@/lib/deal-split";
 
-interface PartRow { kind: ParticipantKind; name: string; role: string; percent: string }
+interface PartRow { profile_id?: number; kind: ParticipantKind; name: string; role: string; percent: string }
 
 const pctOf = (v: string) => { const n = parseFloat(String(v).replace(",", ".")); return Number.isFinite(n) ? n : 0; };
 
-import { PAYMENT_OPTIONS } from "@/lib/client-preferences";
+import { PAYMENT_OPTIONS, RENT_PAYMENT_OPTIONS } from "@/lib/client-preferences";
 
 type SelectedDealObject = {
   key: string;
@@ -125,9 +125,9 @@ export default function CompleteDealModal({
   const [linkedObjects, setLinkedObjects] = useState<ClientObjectItem[]>();
   const [loadingObjectsError, setLoadingObjectsError] = useState(false);
   const [objects, setObjects] = useState<SelectedDealObject[]>([]);
-  const [contract, setContract] = useState("");
+  const contractField = useContractNumber(category, "", true);
   const [contractDate, setContractDate] = useState("");
-  const [contractStatus, setContractStatus] = useState("");
+  const [contractStatus, setContractStatus] = useState("Не подписан");
   const [payment, setPayment] = useState("");
   const [brokerId, setBrokerId] = useState("");
   const [notes, setNotes] = useState("");
@@ -181,8 +181,12 @@ export default function CompleteDealModal({
 
   // Совместная сделка: участники делят комиссию агентства, остаток — компании
   const { allProfiles } = useProfile();
-  const employeeNames = useMemo(() => allProfiles.map(p => profileName(p)).filter(Boolean).sort(), [allProfiles]);
   const brokers = allProfiles.filter(p => p.is_active && profileName(p));
+  const brokerOptions = brokers.map(p => {
+    const name = profileName(p);
+    const duplicate = brokers.some(other => other.id !== p.id && profileName(other) === name);
+    return <SelectOption key={p.id} value={p.id}>{duplicate ? name + " · " + p.username : name}</SelectOption>;
+  });
   const byId = brokers.find(p => p.id === client.broker_id);
   const assigned = byId ? [byId] : brokers.filter(p => client.broker && profileName(p) === client.broker);
   const effectiveBroker = assigned.length === 1 ? assigned[0].id : Number(brokerId) || null;
@@ -192,13 +196,15 @@ export default function CompleteDealModal({
   const totalAmount = objects.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
   const totalPercent = parts.reduce((a, r) => a + pctOf(r.percent), 0);
   const companyPercent = Math.max(0, Math.round((100 - totalPercent) * 100) / 100);
-  const companyAmount = Math.max(0, commissionNum - parts.reduce((a, r) => a + (commissionNum * pctOf(r.percent)) / 100, 0));
+  const previews = joint ? objects.map(entry => computeSplit(Number(entry.commission),
+    parts.map(row => ({ ...row, percent: pctOf(row.percent) })))) : [];
+  const companyAmount = previews.reduce((sum, split) => sum + split.company_amount, 0);
 
   const toggleJoint = (on: boolean) => {
     setJoint(on);
     if (on && parts.length === 0) {
       setParts([
-        { kind: "employee", name: client.broker || "", role: "Брокер", percent: "" },
+        { kind: "employee", profile_id: effectiveBroker ?? undefined, name: profileName(brokers.find(p => p.id === effectiveBroker)), role: "Брокер", percent: "" },
         { kind: "employee", name: "", role: "Брокер", percent: "" },
       ]);
     }
@@ -207,7 +213,7 @@ export default function CompleteDealModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loading || uploadingDocuments) return;
+    if (loading || contractField.busy || uploadingDocuments) return;
     if (!completionDate) return setError(isRental ? "Укажите дату оформления аренды" : "Укажите дату завершения сделки");
     if (!objects.length) return setError("Добавьте хотя бы один объект сделки");
     if (!effectiveBroker) return setError("Выберите ответственного брокера");
@@ -239,7 +245,7 @@ export default function CompleteDealModal({
             ...(isRental ? { rentalStart: entry.rentalStart, rentalEnd: entry.rentalEnd } : {}),
           })),
           ...(joint ? { participants: parts } : {}),
-          contract,
+          contract: contractField.value, contractAuto: contractField.automatic,
           contractDate,
           contractStatus,
           payment,
@@ -305,14 +311,11 @@ export default function CompleteDealModal({
                 <Select aria-label="Ответственный брокер" value={brokerId} onChange={setBrokerId}
 >
                   <SelectOption value="">Выберите сотрудника</SelectOption>
-                  {brokers.map(profile => <SelectOption key={profile.id} value={profile.id}>{profileName(profile)}</SelectOption>)}
+                  {brokerOptions}
                 </Select>
               )}
             </div>
-            <div>
-              <label className="text-xs text-gray-500 mb-1 block">Номер договора сделки, если присвоен</label>
-              <Input value={contract} onChange={e => setContract(e.target.value)} placeholder="Например: 0265" className="text-sm" />
-            </div>
+            <ContractNumberField field={contractField} />
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Дата договора</label>
               <DatePicker aria-label="Дата подписания договора" value={contractDate} onChange={setContractDate} />
@@ -320,7 +323,6 @@ export default function CompleteDealModal({
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Статус договора</label>
               <Select aria-label="Статус договора" value={contractStatus} onChange={setContractStatus}>
-                <SelectOption value="">— Не указано —</SelectOption>
                 <SelectOption>Не подписан</SelectOption>
                 <SelectOption>Подписан</SelectOption>
                 <SelectOption>Расторгнут</SelectOption>
@@ -330,7 +332,7 @@ export default function CompleteDealModal({
               <label className="text-xs text-gray-500 mb-1 block">Способ оплаты</label>
               <Select aria-label="Способ оплаты" value={payment} onChange={setPayment}>
                 <SelectOption value="">— Не указано —</SelectOption>
-                {PAYMENT_OPTIONS.map(o => <SelectOption key={o}>{o}</SelectOption>)}
+                {(isRental ? RENT_PAYMENT_OPTIONS : PAYMENT_OPTIONS).map(o => <SelectOption key={o}>{o}</SelectOption>)}
               </Select>
             </div>
             <div>
@@ -356,17 +358,23 @@ export default function CompleteDealModal({
               <div className="space-y-3">
                 <p className="text-xs text-gray-500">Процент считается от комиссии агентства. Остаток достаётся компании.</p>
                 {parts.map((r, i) => {
-                  const amt = (commissionNum * pctOf(r.percent)) / 100;
+                  const amt = previews.reduce((sum, split) => sum + split.participants[i].amount, 0);
                   return (
                     <div key={i} className="rounded-lg border bg-gray-50 p-3 space-y-2">
                       <div className="flex gap-2 items-center">
-                        <Select value={r.kind} onChange={next => updatePart(i, { kind: next as ParticipantKind, name: "" })} className="w-32 shrink-0">
+                        <Select value={r.kind} onChange={next => updatePart(i, { kind: next as ParticipantKind, name: "", profile_id: undefined })} className="w-32 shrink-0">
                           <SelectOption value="employee">Сотрудник</SelectOption>
                           <SelectOption value="external">Внешний</SelectOption>
                         </Select>
                         <div className="flex-1 min-w-0">
                           {r.kind === "employee" ? (
-                            <Combobox value={r.name} onChange={v => updatePart(i, { name: v })} options={employeeNames} placeholder="Выберите сотрудника" />
+                            <Select aria-label="Сотрудник" value={r.profile_id ?? ""} onChange={value => {
+                              const profile = brokers.find(p => p.id === Number(value));
+                              updatePart(i, { profile_id: profile?.id, name: profileName(profile) });
+                            }}>
+                              <SelectOption value="">Выберите сотрудника</SelectOption>
+                              {brokerOptions}
+                            </Select>
                           ) : (
                             <Input value={r.name} onChange={e => updatePart(i, { name: e.target.value })} placeholder="Имя партнёра" className="text-sm" />
                           )}
@@ -410,7 +418,7 @@ export default function CompleteDealModal({
               </div>
               <div className="flex flex-wrap items-center gap-2 ml-auto">
                 <Button variant="outline" type="button" onClick={onClose}>Отмена</Button>
-                <Button type="submit" variant="blue" disabled={loading || uploadingDocuments}>
+                <Button type="submit" variant="blue" disabled={loading || contractField.busy || uploadingDocuments}>
                   {loading ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
                   {loading ? "Сохраняем…" : "Завершить сделку"}
                 </Button>

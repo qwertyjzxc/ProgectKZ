@@ -1,15 +1,20 @@
 "use client";
 import { useOpenLinkedCard } from "@/components/LinkedCardNavigation";
 import { menuSurface } from "@/components/ui/popover";
-import { useState, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, X, Shield, Settings, LogOut, UserCog, Menu } from "lucide-react";
 import ThemeToggle from "@/components/dashboard/ThemeToggle";
-import { useProfile, profileName, profileInitials } from "@/lib/profile-context";
+import { useProfile, profileName, profileInitials, profileRoleLabel } from "@/lib/profile-context";
 import { useMatchPreferences } from "@/lib/match-preferences";
 import TaskModal from "./TaskModal";
 import GlobalSearch from "./GlobalSearch";
 import ConfirmDialog from "@/components/ConfirmDialog";
+
+// This Suspense boundary can hydrate after the profile provider has already loaded.
+const subscribeHydration = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
 
 interface Notification {
   id: number;
@@ -27,7 +32,10 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
 }) {
   const router = useRouter();
   const openLinkedCard = useOpenLinkedCard();
-  const { currentProfile, loading } = useProfile();
+  const profile = useProfile();
+  const hydrated = useSyncExternalStore(subscribeHydration, clientReady, serverReady);
+  const loading = !hydrated || profile.loading;
+  const currentProfile = loading ? null : profile.currentProfile;
   const profileId = currentProfile?.id;
   const { threshold, alerts } = useMatchPreferences(profileId);
 
@@ -309,6 +317,7 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
         <div className="relative">
           <button
             onClick={() => setShowProfileMenu(!showProfileMenu)}
+            disabled={loading}
             aria-label="Меню профиля"
             aria-expanded={showProfileMenu}
             className="flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-100 rounded-lg px-2 sm:px-3 py-1.5"
@@ -335,7 +344,7 @@ export default function DashboardHeader({ unreadCount, setUnreadCount, onOpenMen
               <div className={menuSurface + " absolute right-0 top-11 z-40 w-64 p-2"}>
                 <div className="px-3 py-2 border-b mb-1">
                   <p className="text-sm font-semibold text-gray-800">{profileName(currentProfile) || "Гость"}</p>
-                  <p className="text-xs text-gray-500">{currentProfile?.role === "admin" ? "Администратор" : "Сотрудник"}</p>
+                  <p className="text-xs text-gray-500">{profileRoleLabel(currentProfile?.role)}</p>
                 </div>
 
                 <hr className="my-1" />

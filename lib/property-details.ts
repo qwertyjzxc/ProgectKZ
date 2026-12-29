@@ -11,6 +11,11 @@ export async function propertyDetails(form: FormData, admin: boolean) {
     const value = form.get("deal_type")?.toString() || "";
     if (!["", "arenda", "pokupka", "both"].includes(value)) throw new Error("Выберите направление сделки");
     fields.deal_type = value;
+    if (form.get("property_type") === "Участок" && (value === "pokupka" || value === "both")) {
+      for (const key of ["plot_shape", "relief", "restrictions"]) {
+        if (form.has(key)) fields[key] = form.get(key)?.toString().trim() || null;
+      }
+    }
     if (value === "both") {
       const sale = Number(form.get("price"));
       const rent = Number(form.get("rental_price"));

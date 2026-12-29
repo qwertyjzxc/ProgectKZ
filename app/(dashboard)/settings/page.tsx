@@ -7,16 +7,14 @@ import PhoneInput from "@/components/PhoneInput";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { invalidateReference } from "@/lib/ref-cache";
 import { saveMatchPreferences, thresholds, useMatchPreferences } from "@/lib/match-preferences";
-import { useProfile, profileName, profileInitials, type Profile } from "@/lib/profile-context";
+import { useProfile, profileName, profileInitials, profileRoleLabel, type Profile } from "@/lib/profile-context";
 import { updateMyProfile, changeMyPassword, updateNotificationSettings } from "./actions";
-import { CheckCircle2, Loader2, Shield, UserRound, Phone, Mail, AtSign, Lock, KeyRound, Bell, Plus, Trash2, MapPin, Building, Users, ListChecks, Handshake } from "lucide-react";
+import { CheckCircle2, Loader2, Shield, UserRound, Phone, Mail, AtSign, Lock, KeyRound, Bell, Plus, Trash2, MapPin, Building, Users, Handshake } from "lucide-react";
 
 const NOTIFICATION_ENTITIES = [
   { key: "clients", label: "Клиенты", icon: Users },
-  { key: "tasks", label: "Задачи", icon: ListChecks },
   { key: "objects", label: "Объекты", icon: Building },
-];
-const NOTIFICATION_ADMIN_ENTITIES = [
+
   { key: "deals", label: "Сделки", icon: Handshake },
 ];
 const NOTIFICATION_ACTIONS = [
@@ -239,13 +237,13 @@ function ReferenceBooks() {
             </h3>
             <div className="flex gap-2 mb-3">
               <Input value={newDistrict} onChange={e => setNewDistrict(e.target.value)} placeholder="Новый район" className="text-sm" onKeyDown={e => e.key === "Enter" && addDistrict()} />
-              <Button onClick={addDistrict} disabled={!newDistrict.trim()} className="bg-blue-600 shrink-0"><Plus className="w-4 h-4" /></Button>
+              <Button aria-label="Добавить район" onClick={addDistrict} disabled={!newDistrict.trim()} className="bg-blue-600 shrink-0"><Plus className="w-4 h-4" /></Button>
             </div>
             <div className="max-h-64 overflow-auto rounded-lg border divide-y divide-gray-100">
               {districts.map(d => (
                 <div key={d.id} className="flex items-center justify-between px-3 py-2 hover:bg-gray-50">
                   <span className="text-sm text-gray-700">{d.name}</span>
-                  <button onClick={() => setDeleteReference({ id: d.id, name: d.name, kind: "district" })} className="text-gray-400 hover:text-red-500 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
+                  <button aria-label={"Удалить район " + d.name} onClick={() => setDeleteReference({ id: d.id, name: d.name, kind: "district" })} className="text-gray-400 hover:text-red-500 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
                 </div>
               ))}
               {districts.length === 0 && <p className="px-3 py-4 text-sm text-gray-400 text-center">Пусто</p>}
@@ -257,13 +255,13 @@ function ReferenceBooks() {
             </h3>
             <div className="flex gap-2 mb-3">
               <Input value={newComplex} onChange={e => setNewComplex(e.target.value)} placeholder="Новый ЖК" className="text-sm" onKeyDown={e => e.key === "Enter" && addComplex()} />
-              <Button onClick={addComplex} disabled={!newComplex.trim()} className="bg-blue-600 shrink-0"><Plus className="w-4 h-4" /></Button>
+              <Button aria-label="Добавить ЖК" onClick={addComplex} disabled={!newComplex.trim()} className="bg-blue-600 shrink-0"><Plus className="w-4 h-4" /></Button>
             </div>
             <div className="max-h-64 overflow-auto rounded-lg border divide-y divide-gray-100">
               {complexes.map(c => (
                 <div key={c.id} className="flex items-center justify-between px-3 py-2 hover:bg-gray-50">
                   <span className="text-sm text-gray-700">{c.name}</span>
-                  <button onClick={() => setDeleteReference({ id: c.id, name: c.name, kind: "complex" })} className="text-gray-400 hover:text-red-500 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
+                  <button aria-label={"Удалить ЖК " + c.name} onClick={() => setDeleteReference({ id: c.id, name: c.name, kind: "complex" })} className="text-gray-400 hover:text-red-500 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
                 </div>
               ))}
               {complexes.length === 0 && <p className="px-3 py-4 text-sm text-gray-400 text-center">Пусто</p>}
@@ -300,13 +298,14 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
   const [pwdSuccess, setPwdSuccess] = useState("");
 
   const isAdmin = currentProfile.role === "admin";
-  const entities = isAdmin ? [...NOTIFICATION_ENTITIES, ...NOTIFICATION_ADMIN_ENTITIES] : NOTIFICATION_ENTITIES;
+  const canManage = isAdmin || currentProfile.role === "manager";
+  const entities = NOTIFICATION_ENTITIES;
   const notificationKeys = entities.flatMap(entity =>
     NOTIFICATION_ACTIONS.map(action => `${entity.key}_${action.suffix}`)
   );
   const [notifSettings, setNotifSettings] = useState<Record<string, boolean>>(() => {
     const base: Record<string, boolean> = {};
-    notificationKeys.forEach(k => { base[k] = false; });
+    notificationKeys.forEach(k => { base[k] = true; });
     return { ...base, ...(currentProfile.notification_settings || {}) };
   });
   const [notifSaving, setNotifSaving] = useState(false);
@@ -421,7 +420,7 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
               {typedName || profileName(currentProfile) || "Без имени"}
             </p>
             <p className="text-sm text-gray-500 flex items-center gap-1">
-              {currentProfile?.role === "admin" ? "Администратор" : "Сотрудник"}
+              {profileRoleLabel(currentProfile.role)}
               {currentProfile?.role === "admin" && <Shield className="w-3.5 h-3.5 text-yellow-500" />}
             </p>
           </div>
@@ -550,10 +549,10 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
             </span>
             <div>
               <h2 className="font-semibold text-gray-900">Уведомления</h2>
-              <p className="mt-0.5 text-sm text-muted-foreground">О действиях других сотрудников</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">О назначении задачи вы получаете уведомление автоматически.</p>
             </div>
           </div>
-        <form onSubmit={handleNotifSubmit} className="flex flex-col gap-3 p-4">
+        {canManage && <form onSubmit={handleNotifSubmit} className="flex flex-col gap-3 p-4">
           {notifSuccess && (
             <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-4 py-3 text-sm text-green-700">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -607,7 +606,7 @@ function SettingsForm({ currentProfile }: { currentProfile: Profile }) {
               {notifSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Сохранить"}
             </Button>
           </div>
-          </form>
+          </form>}
         </div>
         <MatchSettings profileId={currentProfile.id} />
         </div>

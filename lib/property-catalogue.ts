@@ -1,3 +1,4 @@
+import { roomOptions } from "./room-options";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 // Read just the filter values under the caller's RLS. Skip repeated values
@@ -39,9 +40,11 @@ export function propertyCatalogue(db: SupabaseClient, params: URLSearchParams) {
   if (days && ["7", "30", "90"].includes(days)) {
     query = query.gte("created_at", new Date(Date.now() - Number(days) * 86400000).toISOString());
   }
-  const rooms = params.get("rooms");
-  if (rooms === "5+") query = query.gte("rooms", 5);
-  else if (rooms && /^[1-4]$/.test(rooms)) query = query.eq("rooms", Number(rooms));
+  const rooms = roomOptions(params.get("rooms") ?? "");
+  if (rooms.length && type !== "Помещение" && type !== "Участок") {
+    if (!type || type === "all") query = query.or('property_type.is.null,property_type.not.in.(Помещение,Помещения,Участок,Земля)');
+    query = query.or(rooms.map(n => n === "5+" ? "rooms.gte.5" : "rooms.eq." + n).join(","));
+  }
 
   // Never interpolate user input directly into PostgREST logical filters.
   const term = params.get("q")?.trim().slice(0, 120).replace(/[%_*"\\]/g, " ").trim();
@@ -53,11 +56,18 @@ export function propertyCatalogue(db: SupabaseClient, params: URLSearchParams) {
     const value = params.get(key);
     return value && Number.isFinite(Number(value)) ? Number(value) : null;
   };
-  for (const field of ["area", "year_built"]) {
-    const min = numeric(field + "Min");
-    const max = numeric(field + "Max");
-    if (min !== null) query = query.gte(field, field === "year_built" ? Math.ceil(min) : min);
-    if (max !== null) query = query.lte(field, field === "year_built" ? Math.floor(max) : max);
+  const yearMin = numeric("year_builtMin");
+  const yearMax = numeric("year_builtMax");
+  if (yearMin !== null) query = query.gte("year_built", Math.ceil(yearMin));
+  if (yearMax !== null) query = query.lte("year_built", Math.floor(yearMax));
+  // The filter is always in m². Convert bounds before pagination and counting.
+  for (const [op, bound] of [["gte", numeric("areaMin")], ["lte", numeric("areaMax")]] as const) {
+    if (bound === null) continue;
+    query = query.or([
+      "and(or(area_unit.is.null,area_unit.not.in.(сот,га)),area." + op + "." + bound + ")",
+      "and(area_unit.eq.сот,area." + op + "." + bound / 100 + ")",
+      "and(area_unit.eq.га,area." + op + "." + bound / 10000 + ")",
+    ].join(","));
   }
   const min = numeric("priceMin");
   const max = numeric("priceMax");

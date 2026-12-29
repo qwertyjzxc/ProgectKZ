@@ -1,7 +1,7 @@
 "use client";
+import ContractNumberField, { useContractNumber } from "@/components/ContractNumberField";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import DatePicker from "@/components/DatePicker";
 import RentalPeriodFields from "@/components/RentalPeriodFields";
 import { X, Loader2, CheckCircle2 } from "lucide-react";
@@ -29,7 +29,6 @@ export default function CompleteDealModalForDeal({
   onDone: () => void;
 }) {
   useEscapeKey(onClose);
-  const [contract, setContract] = useState(deal.contract || "");
   const [amount, setAmount] = useState(deal.amount ? String(deal.amount) : "");
   const [completionDate, setCompletionDate] = useState(todayLocalISO());
   const [rentalStart, setRentalStart] = useState(() => toISODate(todayRuAlmaty()));
@@ -41,6 +40,7 @@ export default function CompleteDealModalForDeal({
     return parseDealObjectRef(source, deal.object_ref) ?? undefined;
   });
   const dealCategory = deal.category || category || "arenda";
+  const contractField = useContractNumber(dealCategory, deal.contract, true);
   const isRental = dealCategory === "arenda";
   const completionLabel = isRental ? "Дата оформления" : "Дата завершения";
   const preview = useDealObjectPreview(object, dealCategory);
@@ -50,6 +50,7 @@ export default function CompleteDealModalForDeal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (contractField.busy || loading) return;
     if (!completionDate) return setError(isRental ? "Укажите дату оформления аренды" : "Укажите дату завершения сделки");
     if (isRental && !readRentalPeriod(rentalStart, rentalEnd)) return setError("Проверьте даты начала и окончания аренды");
     if (!amount) return setError("Укажите сумму сделки");
@@ -63,7 +64,7 @@ export default function CompleteDealModalForDeal({
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contract: contract.trim(),
+          contract: contractField.value.trim(), contractAuto: contractField.automatic,
           amount: parseFloat(amount) || 0,
           completed: "Сделка",
           stage: "Сделка закрыта",
@@ -114,10 +115,7 @@ export default function CompleteDealModalForDeal({
           <section className="space-y-3 rounded-xl border bg-card p-4">
           <h3 className="text-base font-semibold">Договор и даты</h3>
           {needContract && (
-            <div>
-              <label className="text-xs text-gray-500 mb-1 block">Номер договора, если присвоен</label>
-              <Input value={contract} onChange={e => setContract(e.target.value)} placeholder="Например: ПК-2026-001" className="text-sm" />
-            </div>
+            <ContractNumberField field={contractField} />
           )}
           {needAmount && (
             <div>
@@ -141,7 +139,7 @@ export default function CompleteDealModalForDeal({
             {error && <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
             <div className="flex flex-wrap items-center justify-end gap-2">
             <Button variant="outline" type="button" onClick={onClose}>Отмена</Button>
-            <Button type="submit" variant="blue" disabled={loading || !preview?.data}>
+            <Button type="submit" variant="blue" disabled={loading || contractField.busy || !preview?.data}>
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
               {loading ? "Сохраняем…" : "Завершить сделку"}
             </Button>

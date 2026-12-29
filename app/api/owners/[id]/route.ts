@@ -137,8 +137,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (role !== "admin" && role !== "manager") return forbidden();
   }
   const action = body.action;
-  if (internal && action === "reopen") {
-    const { data, error } = await serviceClient.rpc("crm_reopen_property", { p_id: objectId, p_owner_id: owner.id });
+  if (action === "reopen") {
+    const { data, error } = await serviceClient.rpc("crm_reopen_rental_object", { p_source: body.source, p_ref: objectId, p_owner_id: owner.id });
     if (error || !data) return NextResponse.json({ error: error?.message || "Объект или его статус уже изменился" }, { status: error ? 500 : 409 });
     after(() => logActivity({ client_table: "owners", client_id: owner.id, client_name: owner.name, action: "event", message: "Вернул в работу объект «" + (data.title || objectId) + "»" }));
     return NextResponse.json({ success: true });
@@ -148,8 +148,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const availableDirection = internal ? direction : direction === "arenda" ? "Аренда" : "Продажа";
   const relation = linking ? { crm_owner_table: "owners", crm_owner_id: owner.id }
     : action === "unlink" ? { crm_owner_table: null, crm_owner_id: null }
-      : action === "direction" ? { deal_type: availableDirection }
-        : internal ? { status: "Активно" } : { crm_deal_status: "available" };
+      : { deal_type: availableDirection };
   if (action === "direction" && !direction) return NextResponse.json({ error: "Выберите направление" }, { status: 400 });
   let rowId: string | number = objectId;
   if (!internal) {
@@ -162,8 +161,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   let query = serviceClient.from(internal ? "properties" : "objects").update(relation)
     .eq("id", rowId);
   query = linking ? query.is("crm_owner_id", null) : query.eq("crm_owner_table", "owners").eq("crm_owner_id", owner.id);
-  if (action === "reopen") query = internal ? query.eq("status", "Сдано")
-    : query.eq("crm_deal_status", "rented").eq("is_active", true);
   if (action === "direction") query = internal ? query.eq("status", "Активно")
     : query.eq("crm_deal_status", "available").eq("is_active", true);
   const { data, error } = await query.select("title").maybeSingle();

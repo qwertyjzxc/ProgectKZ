@@ -17,6 +17,10 @@ export interface Profile {
   notification_settings?: Record<string, boolean>;
 }
 
+export function profileRoleLabel(role?: string): string {
+  return role === "admin" ? "Администратор" : role === "manager" ? "Руководитель" : "Сотрудник";
+}
+
 export function profileName(p?: { first_name?: string; last_name?: string; full_name?: string } | null): string {
   if (!p) return "";
   const full = [p.first_name, p.last_name].filter(Boolean).join(" ").trim();

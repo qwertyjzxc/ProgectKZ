@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/route-auth";
 import { parseDealObjectRef } from "@/lib/deal-object-catalog";
-import { loadMatches } from "@/lib/matches";
+import { loadMatches, type MatchKey } from "@/lib/matches";
+
+// Keep only the order of IDs and counters. Each page still reads visible rows
+// through the current user's Supabase session. Cold workers simply re-rank.
+const rankings = new Map<string, {
+  scope: string; expires: number; keys: MatchKey[]; total: number; ownCount: number;
+}>();
 
 export async function GET(request: NextRequest) {
   const gate = await requireUser();
@@ -31,11 +37,27 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Некорректная страница подбора" }, { status: 400 });
   }
   try {
-    const { matches, counts, ownCount, filteredTotal } = await loadMatches(gate.supabase, source, ids, minScore, batch,
-      batch ? undefined : { limit, offset, catalog });
+    const scope = JSON.stringify([gate.user.id, source, ids[0], minScore, catalog]);
+    let cursor = params.get("cursor") ?? "";
+    for (const [key, entry] of rankings) if (entry.expires <= Date.now()) rankings.delete(key);
+    const entry = !batch && offset > 0 ? rankings.get(cursor) : undefined;
+    const cached = entry?.scope === scope ? entry : undefined;
+    const { matches, counts, ownCount, filteredTotal, ranking } = await loadMatches(gate.supabase, source, ids, minScore, batch,
+      batch ? undefined : { limit, offset: cached ? 0 : offset, catalog, candidates: cached?.keys.slice(offset, offset + limit) });
+    const total = counts[ids[0].toLowerCase()] ?? 0;
+    if (!cached) {
+      cursor = "";
+      if (ranking.length) {
+        const oldest = rankings.keys().next().value;
+        if (rankings.size >= 32 && oldest) rankings.delete(oldest);
+        cursor = crypto.randomUUID();
+        rankings.set(cursor, { scope, expires: Date.now() + 60_000, keys: ranking, total, ownCount });
+      }
+    }
     const payload = batch
       ? { counts: Object.fromEntries(ids.map(id => [id, counts[id.toLowerCase()] ?? 0])) }
-      : { matches: matches[ids[0].toLowerCase()] ?? [], total: counts[ids[0].toLowerCase()] ?? 0, ownCount, filteredTotal };
+      : { matches: matches[ids[0].toLowerCase()] ?? [], total: cached?.total ?? total, ownCount: cached?.ownCount ?? ownCount,
+          filteredTotal: cached?.keys.length ?? filteredTotal, cursor };
     return NextResponse.json(payload, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("[matches]", error);

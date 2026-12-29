@@ -61,6 +61,6 @@ export function formatBudgetRange(min: number | null | undefined, max: number | 
   const hasMax = typeof max === "number" && max > 0;
   const hasMin = typeof min === "number" && min > 0;
   if (hasMin && hasMax) return `${formatMoney(min)} — ${formatMoney(max)}`;
-  if (hasMin) return formatMoney(min);
+  if (hasMin) return "от " + formatMoney(min);
   return hasMax ? formatMoney(max) : "";
 }

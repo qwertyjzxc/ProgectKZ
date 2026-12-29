@@ -3,7 +3,8 @@ import { Select, SelectOption } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ROOM_FILTER_OPTIONS } from "@/components/RoomCountSelect";
+import RoomCountSelect from "@/components/RoomCountSelect";
+import { roomOptions } from "@/lib/room-options";
 import { ExternalLink, ChevronDown } from "lucide-react";
 import { buildKrishaUrl } from "@/lib/krisha-links";
 import { getReference } from "@/lib/ref-cache";
@@ -73,6 +74,8 @@ export default function FilterPanel() {
     return () => { active = false; };
   }, []);
 
+  const showRooms = ["Квартира", "Дом", "Зарубежная"].includes(f.propType);
+  const selectedRooms = showRooms ? roomOptions(f.rooms ?? "") : [];
   const rent = f.dealType === "Аренда";
   // Единица цены зависит от сделки (ТЗ п.15.7): продажа — ₸, аренда — ₸/мес
   const unit = rent ? "₸/мес" : "₸";
@@ -109,14 +112,9 @@ export default function FilterPanel() {
             <SelectOption value="">Любой</SelectOption>{complexOptions.map(c => <SelectOption key={c}>{c}</SelectOption>)}
           </Select>
         </Field>
-        <Field label="Кол-во комнат">
-          <div className="flex flex-wrap gap-1">
-            {ROOM_FILTER_OPTIONS.map(({value: v, label}) => (
-              <button key={v} type="button" aria-pressed={f.rooms === v} onClick={() => set("rooms", f.rooms === v ? null : v)}
-                className={"h-9 whitespace-nowrap px-2.5 rounded-lg border text-sm font-medium transition-colors " + (f.rooms === v ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50")}>{label}</button>
-            ))}
-          </div>
-        </Field>
+        {showRooms && <Field label="Кол-во комнат">
+          <RoomCountSelect value={f.rooms ?? ""} onChange={value => set("rooms", value)} />
+        </Field>}
         <Field label={"Цена, " + unit}>
           <div className="flex items-center gap-2">
             <NumberField grouped value={f.budgetFrom} onChange={v => set("budgetFrom", v)} placeholder={"от " + ph[0]} />
@@ -177,10 +175,14 @@ export default function FilterPanel() {
         </div>
       )}
 
-      <div className="mt-5 flex justify-end">
-        <a className={buttonVariants({ variant: "blue", size: "lg" })} href={buildKrishaUrl({ ...f, rooms: f.rooms ?? undefined })} target="_blank" rel="noreferrer">
-          Открыть результаты на Krisha.kz <ExternalLink className="size-4" />
-        </a>
+      <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+        {selectedRooms.length > 1 && <span className="text-sm text-muted-foreground">Результаты на Krisha.kz</span>}
+        {(selectedRooms.length ? selectedRooms : [undefined]).map(rooms => (
+          <a key={rooms ?? "all"} className={buttonVariants({ variant: "blue", size: "lg" })}
+            href={buildKrishaUrl({ ...f, rooms })} target="_blank" rel="noreferrer">
+            {selectedRooms.length > 1 ? rooms + " комн." : "Открыть результаты на Krisha.kz"} <ExternalLink className="size-4" />
+          </a>
+        ))}
       </div>
     </div>
   );

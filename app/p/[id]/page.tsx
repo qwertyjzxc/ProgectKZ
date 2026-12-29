@@ -24,13 +24,16 @@ interface PublicProperty {
   area?: number;
   area_unit?: string | null;
   property_type?: string;
+  plot_shape?: string | null;
+  relief?: string | null;
+  restrictions?: string | null;
   bathroom?: string;
   ceiling_height?: number;
 }
 
 const getPublicProperty = cache(async (id: string) => {
   const { data: raw } = await serviceClient.from("properties")
-    .select("title,price,rental_price,deal_type,rooms,address,description,image_url,image_urls,city,building_type,complex_name,year_built,area,area_unit,bathroom,ceiling_height,property_type")
+    .select("title,price,rental_price,deal_type,rooms,address,description,image_url,image_urls,city,building_type,complex_name,year_built,area,area_unit,bathroom,ceiling_height,property_type,plot_shape,relief,restrictions")
     .eq("id", id).eq("status", "Активно").single();
   if (!raw) notFound();
   return raw as unknown as PublicProperty;
@@ -59,6 +62,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function PublicPropertyPage({ params }: Props) {
   const p = await getPublicProperty((await params).id);
   const images = propertyImages(p);
+  const saleLand = p.property_type === "Участок" && ["both", "pokupka", "prodaja", "Продажа"].includes(p.deal_type || "");
 
   return (
     <div className="min-h-screen bg-white">
@@ -70,13 +74,16 @@ export default async function PublicPropertyPage({ params }: Props) {
           {p.deal_type === "both" && <p className="text-lg font-medium text-gray-700">Аренда {formatMoney(p.rental_price || 0)}/мес</p>}
           <div className="space-y-2 text-base text-gray-700">
             {p.property_type && <p><span className="text-gray-400 w-36 inline-block">Тип объекта:</span> {p.property_type}</p>}
-            {p.rooms != null && <p><span className="text-gray-400 w-36 inline-block">Кол-во комнат:</span> {p.rooms}</p>}
+            {p.rooms != null && !["Помещение", "Помещения", "Земля", "Участок"].includes(p.property_type || "") && <p><span className="text-gray-400 w-36 inline-block">Кол-во комнат:</span> {p.rooms}</p>}
             {p.address && <p><span className="text-gray-400 w-36 inline-block">Адрес:</span> {p.address}</p>}
             {p.city && <p><span className="text-gray-400 w-36 inline-block">Город:</span> {p.city}</p>}
             {p.building_type && <p><span className="text-gray-400 w-36 inline-block">Тип дома:</span> {p.building_type}</p>}
             {p.complex_name && <p><span className="text-gray-400 w-36 inline-block">Жилой комплекс:</span> {p.complex_name}</p>}
             {p.year_built && <p><span className="text-gray-400 w-36 inline-block">Год постройки:</span> {p.year_built}</p>}
             {p.area && <p><span className="text-gray-400 w-36 inline-block">Площадь:</span> {p.area} {p.area_unit || "м²"}</p>}
+            {saleLand && p.plot_shape && <p><span className="text-gray-400 w-36 inline-block">Форма участка:</span> {p.plot_shape}</p>}
+            {saleLand && p.relief && <p><span className="text-gray-400 w-36 inline-block">Рельеф:</span> {p.relief}</p>}
+            {saleLand && p.restrictions && <p><span className="text-gray-400 w-36 inline-block">Ограничения:</span> {p.restrictions}</p>}
             {p.bathroom && <p><span className="text-gray-400 w-36 inline-block">Санузел:</span> {p.bathroom}</p>}
             {p.ceiling_height && <p><span className="text-gray-400 w-36 inline-block">Потолки:</span> {p.ceiling_height} м</p>}
           </div>

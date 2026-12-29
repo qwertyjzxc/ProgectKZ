@@ -1,3 +1,6 @@
+import { normalizeContractStatus } from "@/lib/contract-status";
+import { resolveDealParticipants } from "@/lib/deal-participants";
+import { contractForWrite } from "@/lib/contract-number";
 import { after, NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/route-auth";
 import { serviceClient } from "@/lib/supabase/service";
@@ -79,7 +82,7 @@ export async function POST(request: NextRequest) {
   let participants = null;
   if (body.participants !== undefined) {
     const parts = cleanParticipants(body.participants);
-    const error = validateParticipants(parts);
+    const error = validateParticipants(parts) ?? await resolveDealParticipants(parts);
     if (error) return NextResponse.json({ error }, { status: 400 });
     participants = parts;
   }
@@ -90,9 +93,9 @@ export async function POST(request: NextRequest) {
   const common = {
     broker_id: Number.isSafeInteger(body.brokerId) ? body.brokerId : null,
     completion_date: date,
-    contract: trim(body.contract, 150),
+    contract: contractForWrite(trim(body.contract, 150), body.contractAuto),
     contract_date: toISODate(body.contractDate),
-    contract_status: trim(body.contractStatus, 50),
+    contract_status: normalizeContractStatus(trim(body.contractStatus, 50)),
     payment: trim(body.payment, 50),
     notes: trim(body.notes, 5000),
     documents: JSON.stringify(documents.map(file => ({ name: trim(file.name, 250), url: trim(file.url, 2000) }))),
@@ -138,6 +141,7 @@ export async function POST(request: NextRequest) {
     ? await serviceClient.rpc("crm_complete_deal_with_rental", { ...rpcArgs, p_key: items[0].key, p_input: items[0].input })
     : await serviceClient.rpc("crm_complete_client_deals", { ...rpcArgs, p_items: items });
   if (error) {
+    if (error.code === "PT409") return NextResponse.json({ error: error.message }, { status: 409 });
     if (error.code === "P0001" || error.code === "22007" || error.code === "22008") {
       return NextResponse.json({ error: error.code === "P0001" ? error.message : "Проверьте дату сделки и договора" }, { status: 400 });
     }

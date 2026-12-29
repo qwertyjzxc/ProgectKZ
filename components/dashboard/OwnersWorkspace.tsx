@@ -1,4 +1,5 @@
 "use client";
+import PartnerBadge from "@/components/PartnerBadge";
 
 import { DataTable, TableFrame } from "@/components/ui/data-table";
 import { Select, SelectOption } from "@/components/ui/select";
@@ -253,6 +254,7 @@ export function OwnerCard({ owner, editing, revision, onClose, onEdit, onChanged
             <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl bg-blue-50 font-semibold text-blue-700">{getInitials(owner.name)}</span>
             <div className="min-w-0 space-y-1">
               <h2 className="text-xl font-semibold tracking-tight break-words">{owner.name || "Без имени"}</h2>
+              <PartnerBadge phone={owner.phone} />
               <p className="text-sm text-gray-500">{[owner.party_type, owner.source, owner.broker].filter(Boolean).join(" · ")}</p>
               <OwnerStatus owner={owner} />
             </div>
@@ -393,15 +395,17 @@ export default function OwnersWorkspace() {
   const { allProfiles } = useProfile();
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
-  const [list, setList] = useState<CrmOwner[]>();
+  const [pageData, setPageData] = useState<{ query: string; rows: CrmOwner[] }>();
   const [listError, setListError] = useState("");
   const [detail, setDetail] = useState<{ key: string; owner?: CrmOwner; error?: string }>();
   const [editor, setEditor] = useState<false | null | CrmOwner>(false);
-  const listQuery = new URLSearchParams({ q: query, type: kind, status, direction, sort, broker, limit: "50", offset: String(offset) }).toString();
+  const listQuery = new URLSearchParams({ q: query, type: kind, status, direction, sort, broker, limit: "51", offset: String(offset) }).toString();
   const detailPath = view ? "/api/owners/" + encodeURIComponent(view) : "";
   const detailQuery = new URLSearchParams({ section: "profile", ...(oldCategory ? { category: oldCategory } : {}) });
   const detailKey = detailPath ? detailPath + "?" + detailQuery.toString() : "";
   const current = detail?.key === detailKey ? detail : undefined;
+  const list = pageData?.query === listQuery ? pageData.rows.slice(0, 50) : undefined;
+  const hasNext = pageData?.query === listQuery && pageData.rows.length > 50;
   // The scoped list already includes the full owner record.
   const listedOwner = view && !oldCategory ? list?.find(owner => String(owner.id) === view) : undefined;
   const currentOwner = current?.owner ?? listedOwner;
@@ -410,7 +414,7 @@ export default function OwnersWorkspace() {
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       requestJson("/api/owners?" + listQuery, { signal: ctrl.signal })
-        .then(data => { if (!ctrl.signal.aborted) { setList(data); setListError(""); } })
+        .then(data => { if (!ctrl.signal.aborted) { setPageData({ query: listQuery, rows: data }); setListError(""); } })
         .catch(e => { if (!ctrl.signal.aborted) setListError(e.message); });
     }, 200);
     return () => { clearTimeout(timer); ctrl.abort(); };
@@ -499,6 +503,7 @@ export default function OwnersWorkspace() {
                           openOwner(owner.id);
                         }} className="font-medium text-foreground hover:text-blue-600 hover:underline">{owner.name || "Без имени"}</a>
                         <p className="text-xs text-gray-500 tabular-nums">{owner.phone ? formatPhone(owner.phone) : "—"}</p>
+                        <PartnerBadge phone={owner.phone} />
                         {owner.party_type && <p className="text-xs text-gray-500">{owner.party_type}</p>}
                       </div>
                       <div className="shrink-0" onClick={e => e.stopPropagation()}><TableWhatsApp phone={owner.phone} /></div>
@@ -517,9 +522,9 @@ export default function OwnersWorkspace() {
           </DataTable>
         </TableFrame>
       )}
-      {(offset> 0 || list?.length === 50) && <div className="flex justify-end gap-2">
+      {(offset> 0 || hasNext) && <div className="flex justify-end gap-2">
         <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Назад</Button>
-        <Button size="sm" variant="outline" disabled={list?.length !== 50} onClick={() => setOffset(offset + 50)}>Далее</Button>
+        <Button size="sm" variant="outline" disabled={!hasNext} onClick={() => setOffset(offset + 50)}>Далее</Button>
       </div>}
       {view && (currentOwner ? <OwnerCard key={currentOwner.id} owner={currentOwner} editing={editor !== false}
         revision={revision} onClose={closeOwner} onEdit={() => setEditor(currentOwner)} onChanged={refresh} /> : (
@@ -532,7 +537,7 @@ export default function OwnersWorkspace() {
       {editor !== false && <OwnerEditor owner={editor} onClose={() => setEditor(false)} onSaved={owner => {
         setEditor(false);
         setDetail({ key: "/api/owners/" + owner.id + "?section=profile", owner });
-        setList(previous => previous?.map(row => row.id === owner.id ? owner : row));
+        setPageData(previous => previous && { ...previous, rows: previous.rows.map(row => row.id === owner.id ? owner : row) });
         refresh();
         openOwner(owner.id);
       }} />}
